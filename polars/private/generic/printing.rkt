@@ -23,19 +23,26 @@
 
 (provide series->printed series->string)
 
-(define (time-unit-label unit)
-  (case unit
-    [(milliseconds) "ms"]
-    [(microseconds) "us"]
-    [(nanoseconds)  "ns"]
-    [else (format "~a" unit)]))
+(define time-unit-labels
+  #hasheq((milliseconds . "ms") (microseconds . "us") (nanoseconds . "ns")))
 
-(define (array-dims dt)
+(define (time-unit-label unit)
+  (hash-ref time-unit-labels unit))
+
+(define (array-leaf dt)
   (match dt
-    [(list 'array element width)
-     (define-values (leaf dims) (array-dims element))
-     (values leaf (cons width dims))]
-    [_ (values dt '())]))
+    [(list 'array element _) (array-leaf element)]
+    [_ dt]))
+
+(define (array-widths dt)
+  (match dt
+    [(list 'array element width) (cons width (array-widths element))]
+    [_ '()]))
+
+(define (widths-label widths)
+  (match widths
+    [(list width) (number->string width)]
+    [_ (format "(~a)" (string-join (map number->string widths) ", "))]))
 
 (define (dtype->polars-label dt)
   (match dt
@@ -55,11 +62,9 @@
     [(list 'duration unit _ ...) (format "duration[~a]" (time-unit-label unit))]
     [(list 'list element) (format "list[~a]" (dtype->polars-label element))]
     [(list 'array _ _)
-     (define-values (leaf dims) (array-dims dt))
-     (format "array[~a, ~a]" (dtype->polars-label leaf)
-             (match dims
-               [(list width) width]
-               [_ (format "(~a)" (string-join (map number->string dims) ", "))]))]
+     (format "array[~a, ~a]"
+             (dtype->polars-label (array-leaf dt))
+             (widths-label (array-widths dt)))]
     [(list 'struct fields ...) (format "struct[~a]" (length fields))]
     [_ (format "~a" dt)]))
 
