@@ -517,7 +517,7 @@
                  (and (exn:fail:contract:blame? e)
                       (string-prefix? (exn-message e)
                                       (string-append "series: contract violation;\n cannot build a"
-                                                     " nested series from Racket values until N3"
+                                                     " nested series from Racket values yet"
                                                      " (#410); cast an existing column instead\n"
                                                      "  dtype: '(list i64)\n"))))
                (lambda () (series '((1 2) (3)) #:dtype '(list i64))))))

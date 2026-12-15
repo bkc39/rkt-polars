@@ -107,7 +107,7 @@
    (lambda (elements)
      (lambda (blame)
        (raise-blame-error blame elements
-                          '("cannot build a nested series from Racket values until N3 (#410);"
+                          '("cannot build a nested series from Racket values yet (#410);"
                             " cast an existing column instead\n  dtype: ~e\n  given: ~e")
                           dtype elements)))
    #:name 'series-elements/c))

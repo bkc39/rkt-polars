@@ -518,7 +518,7 @@
                (and (exn:fail:contract:blame? e)
                     (string-prefix? (exn-message e)
                                     (string-append "dataframe: contract violation;\n cannot build a"
-                                                   " nested series from Racket values until N3"
+                                                   " nested series from Racket values yet"
                                                    " (#410); cast an existing column instead\n"
                                                    "  dtype: '(list i64)\n  given: '((1 2))\n"
                                                    "  in: the values argument of\n"))))

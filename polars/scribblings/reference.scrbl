@@ -2148,7 +2148,7 @@ an implementation detail and not part of the public series API.)
   A name may hold any character, a NUL included, as in Python, and may be a
   byte string or path whose bytes are UTF-8, as every @racket[utf-8-name/c] may.
   API gap: a @tech{nested dtype} as @racket[#:dtype] is a contract violation
-  whatever the elements, until N3 (#410) builds nested series; cast an
+  whatever the elements, until nested series can be built (#410); cast an
   existing column instead (@secref["ref-nested"]). So is a nested
   @racket[#:dtype] in a @racket[dataframe] clause whose values are not a
   series.
@@ -2539,7 +2539,7 @@ Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value and
 string, must be distinct. A cast of a list column to an @racket[array]
 fails unless every row has @racket[width] elements; a struct cast matches
 fields by name, so a field the source lacks is null. Building a nested series
-from Racket values is not available until N3 (#410) (API gap; @racket[series]
+from Racket values is not available yet (#410; API gap: @racket[series]
 refuses a nested @racket[#:dtype]): read one, aggregate one, or cast a column.
 
 @examples[#:eval ev #:label #f

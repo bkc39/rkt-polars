@@ -451,7 +451,7 @@
 
   (define (gap-message dtype-text given-text)
     (string-append "series: contract violation;\n cannot build a nested series from Racket values"
-                   " until N3 (#410); cast an existing column instead\n  dtype: " dtype-text
+                   " yet (#410); cast an existing column instead\n  dtype: " dtype-text
                    "\n  given: " given-text "\n  in: the elements argument of\n"))
   (define (check-gap dtype-text given-text thunk)
     (check-exn (lambda (e)
