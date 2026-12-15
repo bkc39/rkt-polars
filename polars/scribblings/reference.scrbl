@@ -622,8 +622,13 @@ total
                         '(datetime microseconds "Europe/Brussels")))
 far-zoned
 (eval:error (ref far-zoned 0))
-(dtype (cast (series '("a" "b")) '(list str)))
-(eval:error (cast (series '("x")) '(list (enum a b))))]}
+(define letter-lists
+  (~> (dataframe ["g" '(1 1)] ["s" '("a" "z")])
+      (group-by "g")
+      (agg (col "s"))
+      (ref "s")))
+(dtype (cast letter-lists '(list categorical)))
+(eval:error (cast letter-lists '(list (enum a b))))]}
 
 @defproc[(vstack [top dataframe?] [bottom dataframe?]) dataframe?]{
   Stacks the rows of @racket[bottom] beneath those of @racket[top], which must

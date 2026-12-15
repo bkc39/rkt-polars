@@ -4,7 +4,7 @@
   (require rackunit (only-in threading ~>)
            racket/runtime-path
            (only-in racket/contract exn:fail:contract:blame?)
-           (only-in racket/match match match-define)
+           (only-in racket/match match match* match-define)
            (only-in racket/string string-contains?)
            (only-in polars/private/bulk series->list)
            (only-in polars/private/csv lazyframe-scan-csv)
@@ -25,6 +25,7 @@
            (only-in polars/tests/generic/test-fixtures
                     check-cells col column explain-failure expr-add frame named-frame nul-frame
                     nul-names ops-df polars-null series-cells settle! v64)
+           (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
            (only-in polars/tests/test-helpers random-nested-dtype with-default-polars-format)
            (only-in polars/private/generic/reshape
                     collect drop-nulls filter grouped? lazy rename! reverse select unique
@@ -433,36 +434,56 @@
   (define nested-record
     (call-with-input-file (build-path data-dir "nested-dtype-expected.rktd") read))
 
-  (define (check-cast-outcome thunk who outcome label)
-    (match outcome
-      [(list 'ok expected) (check-equal? (dtype (thunk)) expected label)]
-      [(list 'error fragment)
-       (define message
-         (with-handlers ([exn:fail? exn-message])
-           (thunk)
-           #f))
+  (define (check-cast-outcome result who outcome label)
+    (match* (outcome result)
+      [((list 'ok expected) _) (check-equal? result (list 'ok expected) label)]
+      [((list 'error fragment) (list 'error message))
        (check-regexp-match (regexp (string-append "^" (regexp-quote (format "~a: " who))))
                            message label)
        (check-true (string-contains? message (or (enum-cast-reason fragment) fragment))
-                   (format "~a: ~s" label message))]))
+                   (format "~a: ~s" label message))]
+      [(_ _) (fail (format "~a: expected ~s, gave ~s" label outcome result))]))
+
+  (define deprecated-wraps '(id-list))
 
   (test-case "nested casts of real data give Python's outcomes"
-    (for ([row (in-list (hash-ref nested-record 'casts))])
-      (match-define (list name file column target outcome) row)
-      (define frame (read-ndjson (build-path data-dir file)))
-      (check-cast-outcome (lambda () (cast (ref frame column) target)) 'cast outcome name)
-      (check-cast-outcome (lambda () (ref (select frame (cast column target)) column))
-                          'select outcome (format "~a in a plan" name))))
+    (define cases
+      (for*/list ([row (in-list (hash-ref nested-record 'casts))]
+                  [in-plan? (in-list '(#f #t))])
+        (cons row in-plan?)))
+    (define forms
+      (for/list ([case (in-list cases)])
+        (match-define (cons (list _ file column target _) in-plan?) case)
+        (define frame `(read-ndjson ,(path->string (build-path data-dir file))))
+        `(with-handlers ([exn:fail? (lambda (e) (list 'error (exn-message e)))])
+           (list 'ok (dtype ,(if in-plan?
+                                 `(ref (select ,frame (cast ,column ',target)) ,column)
+                                 `(cast (ref ,frame ,column) ',target)))))))
+    (define-values (status runs completed errors)
+      (call-each-in-child '((only-in polars cast dtype read-ndjson ref select)) forms
+                          #:timeout 300))
+    (check-equal? status 0 errors)
+    (check-equal? completed (length forms) errors)
+    (for ([run (in-list (or runs '()))]
+          [case (in-list cases)])
+      (match-define (list result stderr) run)
+      (match-define (cons (list name _ _ _ outcome) in-plan?) case)
+      (define label (format "~a~a" name (if in-plan? " in a plan" "")))
+      (check-cast-outcome result (if in-plan? 'select 'cast) outcome label)
+      (if (memq name deprecated-wraps)
+          (check-regexp-match #rx"to list type is deprecated" stderr label)
+          (check-equal? stderr "" label))))
+
+  (define tags (ref (read-ndjson (build-path data-dir "nested.ndjson")) "tags"))
 
   (test-case "a target holding an enum anywhere casts strictly"
-    (define strings (cast (series '("a" "z")) '(list str)))
-    (check-equal? (dtype strings) '(list string))
-    (check-exn #rx"^cast: " (lambda () (cast strings '(list (enum a b)))))
+    (check-equal? (dtype tags) '(list string))
+    (check-exn #rx"^cast: " (lambda () (cast tags '(list (enum a b)))))
     (check-exn #rx"^select: "
-               (lambda () (select (dataframe ["s" strings]) (cast "s" '(list (enum a b))))))
-    (check-equal? (dtype (cast strings '(list (enum a b z)))) '(list (enum a b z)))
-    (check-equal? (dtype (cast strings '(list i64))) '(list int64))
-    (check-equal? (null-count (cast strings '(list i64))) 0))
+               (lambda () (select (dataframe ["s" tags]) (cast "s" '(list (enum a b))))))
+    (check-equal? (dtype (cast tags '(list (enum a b z)))) '(list (enum a b z)))
+    (check-equal? (dtype (cast tags '(list i64))) '(list int64))
+    (check-equal? (null-count (cast tags '(list i64))) 1))
 
   (test-case "the reference's nested examples"
     (define grouped
@@ -481,13 +502,18 @@
                   '(list (datetime milliseconds "Europe/Brussels")))
     (check-exn (lambda (e) (and (exn:fail:contract:blame? e)
                                 (regexp-match? #rx"^cast: contract violation\n" (exn-message e))))
-               (lambda () (cast nothing '(struct [a i64] ["a" str]))))
+               (lambda () (contracted:cast nothing '(struct [a i64] ["a" str]))))
     (check-equal? (column-names (select grouped (col '(list i64)))) '("v"))
     (check-equal? (dtype (cast (series (list polars-null)) '(list i64))) '(list int64))
     (check-true (dtype-spec? '(struct [a i64] [b (list str)])))
     (check-false (dtype-spec? '(struct [a i64] ["a" str])))
-    (check-equal? (dtype (cast (series '("a" "b")) '(list str))) '(list string))
-    (check-exn #rx"^cast: " (lambda () (cast (series '("x")) '(list (enum a b)))))
+    (define letter-lists
+      (~> (dataframe ["g" '(1 1)] ["s" '("a" "z")])
+          (group-by "g")
+          (agg (col "s"))
+          (ref "s")))
+    (check-equal? (dtype (cast letter-lists '(list categorical))) '(list categorical))
+    (check-exn #rx"^cast: " (lambda () (cast letter-lists '(list (enum a b)))))
     (check-exn (lambda (e)
                  (and (exn:fail:contract? e)
                       (equal? (exn-message e)

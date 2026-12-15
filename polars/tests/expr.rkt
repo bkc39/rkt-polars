@@ -1148,7 +1148,7 @@
       (check-false (expr-dtype-col-text/raw "(list i64)")))
     (check-equal? (drops-during expr-drop-count refuse) 0)
     (define nested
-      (dataframe-select-exprs df (list (expr-alias (expr-cast (col "x") '(list i64)) "l"))))
+      (dataframe-select-exprs df (list (expr-alias (expr-cast (lit polars-null) '(list i64)) "l"))))
     (check-equal? (series-dtype (dataframe-column nested "l")) '(list int64))
     (check-equal? (dataframe-column-names
                    (dataframe-select-exprs nested (list (expr-dtype-col '(list i64)))))

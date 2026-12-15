@@ -59,6 +59,7 @@
            (only-in polars/private/expr col expr-meta-output-name/raw expr-meta-root-names)
            (only-in polars/private/enum-misses enum-misses-shown)
            (only-in polars/private/dtype-text dtype->text)
+           (only-in polars/private/json dataframe-read-json-lines)
            (only-in (submod polars/private/foreign internal)
                     block-reader dataframe-drop dataframe-head dataframe-hstack dataframe-join
                     dataframe-select/who
@@ -582,7 +583,7 @@
     (define casted (series-cast (series-new-i32 "small" '(1 2 3)) dtype))
     (check-equal? (series-dtype casted) dtype)
     (check-equal? (series-ref casted 1) (if (eq? dtype 'float32) 2.0 2)))
-  (for ([dtype (in-list '((list int32) nope (duration milliseconds "UTC") (duration ms x y z)
+  (for ([dtype (in-list '((list int33) nope (duration milliseconds "UTC") (duration ms x y z)
                           (datetime microseconds "a\u0000b")))])
     (check-exn #rx"^series-cast: contract violation" (lambda () (series-cast batch2-x dtype))))
   (check-equal? (series-n-unique (series-cast (series-new-f64 "r" '(1.5 1.7 2.2)) 'i64)) 2)
@@ -1197,6 +1198,7 @@
                          (series-new-i32 "v" '(10 20 30)))))
   (define owned-mask (series-new-bool "m" '(#t #f #t)))
   (define owned-extra (series-new-i32 "e" '(7 8 9)))
+  (define owned-null (series-new-null "n" 2))
 
   (define series-cases
     (list (list 'series-empty series-empty)
@@ -1230,7 +1232,7 @@
           (list 'series-ne-str (lambda () (series-ne-str owned-str "a")))
           (list 'series-cast (lambda () (series-cast owned-i32 'float64)))
           (list 'series-cast/categorical (lambda () (series-cast owned-str 'categorical)))
-          (list 'series-cast-text/raw (lambda () (series-cast owned-i32 '(list int64))))
+          (list 'series-cast-text/raw (lambda () (series-cast owned-null '(list int64))))
           (list 'series-cast-enum/raw (lambda () (series-cast owned-str '(enum a b c))))
           (list 'series-enum-categories/raw
                 (lambda () (series-enum-categories/raw owned-enum)))
@@ -1687,8 +1689,10 @@
                   1))
 
   (test-case "a refused nested cast releases nothing"
-    (define listed (series-cast (series-new-str "s" '("a" "z")) '(list str)))
-    (define ragged (series-cast (series-new-i32 "w" '(1)) '(list i64)))
+    (define nested
+      (dataframe-read-json-lines (build-path polars-dir "scribblings" "data" "nested.ndjson")))
+    (define listed (dataframe-column nested "tags"))
+    (define ragged (dataframe-column nested "scores"))
     (define (refuse)
       (check-exn #rx"^series-cast: " (lambda () (series-cast listed '(list (enum a b)))))
       (check-exn #rx"^series-cast: cannot cast to \\(array i64 2\\): "
