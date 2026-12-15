@@ -26,8 +26,56 @@
     [(list 'struct (list (? string?) elements) ...) (andmap dtype-datum? elements)]
     [_ #f]))
 
+(define (quoted s)
+  (define escaped
+    (for/list ([c (in-string s)])
+      (if (memv c '(#\" #\\)) (string #\\ c) (string c))))
+  (apply string-append `("\"" ,@escaped "\"")))
+
+(define (form head items)
+  (apply string-append `("(" ,head ,@(for/list ([item (in-list items)]) (string-append " " item))
+                         ")")))
+
 (define (dtype->text dtype)
-  (error 'unimplemented))
+  (match dtype
+    [(? symbol?) (symbol->string dtype)]
+    [(list 'datetime unit zone)
+     (form "datetime" (list (symbol->string unit) (if zone (quoted zone) "#f")))]
+    [(list 'duration unit) (form "duration" (list (symbol->string unit)))]
+    [(list 'decimal precision scale)
+     (form "decimal" (list (number->string precision) (number->string scale)))]
+    [(cons 'enum categories)
+     (form "enum" (for/list ([category (in-list categories)]) (quoted (symbol->string category))))]
+    [(list 'list element) (form "list" (list (dtype->text element)))]
+    [(list 'array element width) (form "array" (list (dtype->text element) (number->string width)))]
+    [(cons 'struct (list (list names elements) ...))
+     (form "struct" (for/list ([name (in-list names)] [element (in-list elements)])
+                      (form (quoted name) (list (dtype->text element)))))]))
+
+(define (enum-strings->symbols v)
+  (match v
+    [(cons 'enum (list (? string? categories) ...)) (cons 'enum (map string->symbol categories))]
+    [(list (and head (or 'list 'array)) element rest ...)
+     (list* head (enum-strings->symbols element) rest)]
+    [(cons 'struct (list (list names elements) ...))
+     (cons 'struct (map (lambda (name element) (list name (enum-strings->symbols element)))
+                        names elements))]
+    [_ v]))
+
+(define (read-one text)
+  (parameterize ([read-accept-graph #f]
+                 [read-accept-box #f]
+                 [read-accept-compiled #f]
+                 [read-accept-reader #f]
+                 [read-accept-lang #f])
+    (define in (open-input-string text))
+    (define datum (read in))
+    (and (eof-object? (read-char in)) (enum-strings->symbols datum))))
 
 (define (text->dtype text)
-  (error 'unimplemented))
+  (define dtype
+    (with-handlers ([exn:fail:read? (lambda (_) #f)])
+      (call-with-default-reading-parameterization (lambda () (read-one text)))))
+  (if (and (dtype-datum? dtype) (equal? (dtype->text dtype) text))
+      dtype
+      (error 'series-dtype "libcompat sent a malformed dtype text: ~s" text)))

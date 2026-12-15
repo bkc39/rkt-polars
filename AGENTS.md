@@ -12,9 +12,11 @@ need no Rust toolchain. The
 Parquet), not built, and because 0.55.2's `sign` does not compile without
 it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
-`dtype-categorical` carries Categorical and Enum. Every IO feature of the
-crate is on (#176): `csv`, `parquet`, `json`, `ipc`, `ipc_streaming`, `avro`,
-`scan_lines`, `decompress` (gzip, zlib and zstd input) and the cloud sources
+`dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
+`dtype-array` the nested dtypes, List aside, which needs no feature
+(#407). Every IO feature of the crate is on (#176): `csv`, `parquet`,
+`json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
+zlib and zstd input) and the cloud sources
 `http`, `aws`, `gcp` and `azure`, which bring `cloud`, `async` and the file
 cache. The `polars` crate has no `catalog` feature; Unity Catalog is reachable
 only through direct `polars-lazy` and `polars-io` dependencies with theirs
@@ -107,8 +109,11 @@ roughly daily, not on each merge.
      (membership, gathers, sorts, slices), `expr-str.rkt`, `expr-dt.rkt`
      and `lazyframe.rkt` (plans);
    - `dtype-spelling.rkt`, the dtype spellings `series #:dtype` and `cast`
-     take (`dtype-spec?`, `normalize-dtype`); `expr.rkt` re-exports
-     `dtype-spec?` through `expr-core.rkt`, `foreign.rkt` neither;
+     take (`dtype-spec?`, `flat-dtype-spec?`, `nested-dtype-spec?`,
+     `normalize-dtype`); `expr.rkt` re-exports `dtype-spec?` through
+     `expr-core.rkt`, `foreign.rkt` neither;
+   - `dtype-text.rkt`, the printer and reader of a nested dtype's text
+     (`dtype->text`, `text->dtype`), the form in which one crosses;
    - `bulk.rkt`, the column copies behind `series->list`,
      `in-dataframe-rows` and their siblings.
 
@@ -288,7 +293,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   `series_sort_with_options`, `series_new_str_packed`, the `_v2`
   constructors (`series_new_<dtype>_v2` and `series_new_opt_<dtype>_v2` over
   the ten numeric dtypes, `bool` and `ymdhms`, and `series_new_null_v2`),
-  `series_enum_categories_v2`, `expr_lit_temporal_v2`,
+  `series_enum_categories_v2`, `expr_lit_temporal_v2`, the three that take
+  a dtype's text (`series_cast_text`, `expr_cast_text`,
+  `expr_dtype_col_text`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -828,7 +835,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   Python panics on 0. An override naming a column absent from the file (or
   from `#:schema`) is an error, as in Python, reworded from 0.55's bare
   `SchemaFieldNotFound`. The schema dtypes are `series`' `#:dtype` spellings
-  but an Enum, which `CompatDType` cannot carry.
+  but an Enum and a nested dtype, which `CompatDType` cannot carry.
   `write-json` refuses a binary column, where polars hits a `todo!()`.
 - Every writer goes through `write_checked_frame` (`write_frame` when there
   is nothing to check; `rust/src/dataframe/io.rs`).
@@ -854,10 +861,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   file in it, and they must share one extension (a README or `.DS_Store`
   fails with "directory contained paths with different file extensions",
   in Python too). Its schema dtypes exclude Int8, Int16, UInt8, UInt16, Time,
-  Duration and Enum: 0.55's NDJSON buffer panics on the first six, which
-  Python passes through. Null is allowed, as in `read-json`: a column the
-  file lacks reads as nulls, and a value for a Null column is an error, as
-  in Python. `#:batch-size` and `#:low-memory` reach
+  Duration, Enum and the nested dtypes: 0.55's NDJSON buffer panics on the
+  first six, which Python passes through. Null is allowed, as in
+  `read-json`: a column the file lacks reads as nulls, and a value for a
+  Null column is an error, as in Python. `#:batch-size` and `#:low-memory` reach
   `LazyJsonLineReader` as in Python, and 0.55 reads neither.
   `#:row-index-name` and `#:include-file-paths` must differ (polars panics
   otherwise). With `#:schema`, `#:schema-overrides` is applied to it in
@@ -1238,6 +1245,29 @@ it. Racket side: `define-compat` with `#:c-id`.
 - A Decimal is `'(decimal precision scale)`, which `CompatDType` carries in
   `array_width` and `time_unit`; its values read as exact rationals. It has no
   `#:dtype` or cast-target spelling.
+- A nested dtype (#408) is spelled `(list T)`, `(array T width)` or
+  `(struct [name T] ...)`, a name a symbol or a string, distinct once a
+  symbol is read as its string, and `T` any flat spelling, `'binary`,
+  `'duration` or a nested one. `dtype` returns the canonical datum: long
+  leaf names, string field names, a datetime's unit and zone written out
+  (`'(list (struct ("a" int64)))`), so a nested leaf is `equal?` to the
+  same column's flat `dtype`. `CompatDType` tags a List, Array or Struct
+  column without its children, so `series-dtype` then reads the dtype's
+  text, `series_dtype_text`; a cast or a selection sends it
+  (`series_cast_text`, `expr_cast_text`, `expr_dtype_col_text`). The text
+  is the canonical datum's Racket syntax with single spaces, enum
+  categories as strings, strings escaping only `"` and `\`, and at most
+  256 levels; `dtype-text.rkt` and `rust/src/types/dtype_text.rs` print
+  and read it, and a dtype Rust cannot spell prints as `unknown`, which
+  no cast takes. A target with an Enum anywhere casts strictly, as a cast
+  to an Enum does (Rust's `holds_enum`), and every other nested cast
+  non-strictly; polars has one flag per cast. `series` and a `dataframe`
+  clause refuse a nested `#:dtype` whatever the elements (the gap #410
+  closes); a series value with one is a cast. The reader schemas
+  (`csv-dtype/c`, `json-dtype/c`, `ndjson-dtype/c`) take flat dtypes only.
+  The series printer's header labels a nested dtype as Python does, but
+  with `us` for `μs`, as the flat labels do. `ref` and the conversions
+  refuse a nested column, naming its datum.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads
