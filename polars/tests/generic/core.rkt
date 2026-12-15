@@ -446,4 +446,15 @@
   (check-equal? (column-names (dataframe [a '(1)] ["a\u0000b" '(2)]))
                 '("a" "a\u0000b"))
   (check-equal? (width (dataframe ["a\u0000x" '(1)] ["a\u0000y" '(1)]))
-                2))
+                2)
+
+  (define (gap-message who dtype-text)
+    (string-append who ": cannot build a nested series from Racket values yet; cast an existing"
+                   " column instead\n  dtype: " dtype-text))
+  (define (check-gap who dtype-text thunk)
+    (check-exn (lambda (e) (and (exn:fail:contract? e)
+                                (equal? (exn-message e) (gap-message who dtype-text))))
+               thunk))
+  (check-gap "series" "'(list int64)" (lambda () (series '((1 2)) #:dtype '(list i64))))
+  (check-gap "series" "'(list int64)" (lambda () (series '() #:dtype '(list i64))))
+  (check-gap "series" "'(struct)" (lambda () (series (list polars-null) #:dtype '(struct)))))

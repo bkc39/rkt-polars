@@ -10,6 +10,7 @@ mod reshape;
 mod time_zone;
 
 pub use self::access::*;
+pub(crate) use self::cast::dtype_text_arg;
 pub use self::cast::*;
 #[cfg(test)]
 pub(crate) use self::categorical::enum_cast_checked;
@@ -30,5 +31,5 @@ pub use self::reshape::*;
 pub use self::time_zone::*;
 pub(crate) use self::time_zone::{
     ambiguous_name, datetime_tz_dtype, named_time_zone, optional_time_zone,
-    tz_resolution,
+    time_zone_from_name, tz_resolution,
 };

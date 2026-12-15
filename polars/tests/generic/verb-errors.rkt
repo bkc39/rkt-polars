@@ -8,15 +8,17 @@
            (only-in gregor date datetime)
            (only-in gregor/time time)
            (prefix-in rkt: (only-in racket/base max min))
+           (only-in racket/contract exn:fail:contract:blame?)
            (only-in racket/contract/base contract-name has-contract? or/c)
            (only-in racket/future processor-count)
            (only-in racket/list remove-duplicates take)
            (only-in racket/string string-contains? string-join string-prefix?)
            (only-in polars/private/bulk series->list)
            (only-in polars/private/c-integer int64/c size/c uint32/c)
-           (only-in polars/private/expr-core expr->string lit lit-integer/c)
+           (only-in polars/private/expr-core expr->string expr-drop-count lit lit-integer/c)
            (only-in polars/private/foreign
                     dataframe->string last-error-message polars-null series-add/who series-cast
+                    series-drop-count
                     series-cast-datetime-tz/raw series-dt-convert-time-zone/raw
                     series-dt-replace-time-zone/raw series-name time-unit-symbol->code
                     time-zone-name/c)
@@ -71,7 +73,8 @@
            (only-in polars/tests/generic/test-fixtures nul-expected)
            (only-in (submod polars/tests/generic/test-fixtures test) call-in-child)
            (only-in polars/tests/test-helpers
-                    make-moment not-utf-8-expected not-utf-8-names refusal refusal-misses refused
+                    drops-during make-moment not-utf-8-expected not-utf-8-names refusal
+                    refusal-misses refused
                     who-prefix with-default-polars-format with-environment-variable))
 
   (define (raised thunk)
@@ -960,4 +963,31 @@
     (match-define (cons who thunk) call)
     (check-raises 'contract (regexp (string-append (who-prefix who) "contract violation\n")) thunk))
   (check-false (has-contract? p-log))
-  (check-equal? (p-log 8 #:base 2) 3.0))
+  (check-equal? (p-log 8 #:base 2) 3.0)
+
+  (test-case "a malformed nested dtype is the caller's contract violation"
+    (define malformed
+      '((list i65) (array i64 -1) (array i64 1.5) (array i64) (struct [a i64] ["a" str])
+        (struct (a)) (struct [5 i64]) (list) (list i64 i64) (list (datetime microseconds ""))
+        (struct [a (list (datetime microseconds "a\u0000b"))]) (list (enum a a))))
+    (define nothing (series (list polars-null polars-null)))
+    (define (blames-caller? who)
+      (lambda (e)
+        (and (exn:fail:contract:blame? e)
+             (regexp-match? (regexp (string-append (who-prefix who) "contract violation\n"))
+                            (exn-message e))
+             (regexp-match? #rx"\n  blaming: [^\n]*verb-errors\\.rkt" (exn-message e)))))
+    (define (refuse-all)
+      (for ([spec (in-list malformed)])
+        (for ([who+thunk (in-list
+                          (calls (cast nothing spec)
+                                 (cast "n" spec)
+                                 (series (list polars-null) #:dtype spec)
+                                 (dataframe ["n" (list polars-null) #:dtype spec])
+                                 (col spec)))])
+          (check-exn (blames-caller? (car who+thunk)) (cdr who+thunk)
+                     (format "~a ~s" (car who+thunk) spec)))))
+    (define expr-drops #f)
+    (define (count-expr-drops) (set! expr-drops (drops-during expr-drop-count refuse-all)))
+    (check-equal? (drops-during series-drop-count count-expr-drops) 0)
+    (check-equal? expr-drops 0)))

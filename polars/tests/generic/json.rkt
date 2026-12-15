@@ -502,4 +502,26 @@
                                                         (#:include-file-paths . ,n2))))
                    (list n "s" n2) label)))
 
+
+  (define nested-record
+    (call-with-input-file (build-path data-dir "nested-dtype-expected.rktd") read))
+  (for ([schema (in-list (hash-ref nested-record 'schemas))])
+    (define path (build-path data-dir (car schema)))
+    (define frame
+      (if (regexp-match? #rx"ndjson$" (car schema)) (read-ndjson path) (read-json path)))
+    (check-equal? (dtypes-of frame) (cadr schema) (car schema)))
+  (check-equal? (dtype (ref (read-json (build-path data-dir "nested.json")) "empty")) '(struct))
+
+  (define missing (build-path scratch "absent.json"))
+  (for ([call (in-list
+               (list (lambda () (contracted:read-json missing #:schema '(("p" . (struct [x i64])))))
+                     (lambda () (contracted:read-json missing
+                                                      #:schema-overrides '(("p" . (list i64)))))
+                     (lambda () (contracted:read-ndjson missing
+                                                        #:schema '(("p" . (struct [x i64])))))
+                     (lambda ()
+                       (contracted:scan-ndjson missing #:schema-overrides '(("p" . (list i64)))))))]
+        [who (in-list '(read-json read-json read-ndjson scan-ndjson))])
+    (check-exn (contract-violation-of who) call (format "~a" who)))
+
   (delete-directory/files scratch))

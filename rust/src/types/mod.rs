@@ -1,5 +1,6 @@
 mod csv;
 mod dtype;
+mod dtype_text;
 mod json;
 mod ndjson;
 mod optionals;
@@ -14,6 +15,9 @@ pub(crate) use self::dtype::{
     compat_dtype_from_polars, polars_dtype_from_compat,
 };
 pub use self::dtype::{CompatDType, CompatDTypeTag, CompatTimeUnit};
+#[cfg(test)]
+pub(crate) use self::dtype_text::MAX_DTYPE_TEXT_DEPTH;
+pub(crate) use self::dtype_text::{dtype_from_text, dtype_to_text, holds_enum};
 pub use self::json::CompatJsonOptions;
 pub use self::ndjson::CompatNdjsonOptions;
 pub use self::optionals::{

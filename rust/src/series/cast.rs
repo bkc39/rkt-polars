@@ -18,6 +18,21 @@ pub extern "C" fn series_cast(
         .map_or(ptr::null_mut(), |out| Box::into_raw(Box::new(out)))
 }
 
+/// The dtype a `_str` block spells in `dtype_text.rs`'s grammar.
+pub(crate) fn dtype_text_arg(target: StrArg) -> PolarsResult<DataType> {
+    dtype_from_text(unsafe { name_arg(target, "dtype text") }?)
+}
+
+/// The series cast to the dtype `target` spells: strictly when an Enum is
+/// anywhere in it, as a cast to an Enum is, and otherwise as `series_cast`.
+#[no_mangle]
+pub extern "C" fn series_cast_text(
+    s_ptr: *const Series,
+    target: StrArg,
+) -> *mut Series {
+    unimplemented!("series_cast_text {s_ptr:?} {target:?}")
+}
+
 #[no_mangle]
 pub extern "C" fn series_std_v2(
     s_ptr: *const Series,

@@ -41,15 +41,20 @@ pub(crate) use ffi::{str_arg, StrError};
 #[cfg(test)]
 pub(crate) use series::ymdhms_to_naive_datetime;
 pub(crate) use series::{
-    ambiguous_name, datetime_tz_dtype, enum_dtype, name_from_ptr,
-    named_time_zone, optional_time_zone, series_new, tz_resolution,
-    valid_slices,
+    ambiguous_name, datetime_tz_dtype, dtype_text_arg, enum_dtype,
+    name_from_ptr, named_time_zone, optional_time_zone, series_new,
+    time_zone_from_name, tz_resolution, valid_slices,
 };
 #[cfg(test)]
 pub(crate) use series::{enum_cast_checked, ENUM_MISSES_TAG};
 #[cfg(test)]
 pub(crate) use types::compat_time_unit_from_polars;
-pub(crate) use types::{compat_dtype_from_polars, polars_dtype_from_compat};
+#[cfg(test)]
+pub(crate) use types::MAX_DTYPE_TEXT_DEPTH;
+pub(crate) use types::{
+    compat_dtype_from_polars, dtype_from_text, dtype_to_text, holds_enum,
+    polars_dtype_from_compat,
+};
 
 #[cfg(test)]
 mod tests;

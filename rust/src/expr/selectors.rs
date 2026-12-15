@@ -78,3 +78,8 @@ pub extern "C" fn expr_dtype_col_datetime_tz(
         Box::into_raw(Box::new(dtype_col(&dt).as_selector().as_expr()))
     })
 }
+
+#[no_mangle]
+pub extern "C" fn expr_dtype_col_text(target: StrArg) -> *mut Expr {
+    unimplemented!("expr_dtype_col_text {target:?}")
+}

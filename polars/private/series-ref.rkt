@@ -20,7 +20,8 @@
          (only-in polars/private/owned Series-ptr? _Series-ptr)
          (only-in polars/private/reason respell)
          (only-in polars/private/series-core series-cast-datetime-tz
-                  series-dt-replace-time-zone/raw series-dtype/raw series-len series-time-zone)
+                  series-dt-replace-time-zone/raw series-dtype series-dtype/raw series-len
+                  series-time-zone)
          (only-in (submod polars/private/owned internal) series-drop)
          (only-in (submod polars/private/reason internal) call/reason)
          (only-in (submod polars/private/series-core internal) series-strings)
@@ -242,7 +243,7 @@
                               (series-ref-datetime who s index unit (and zoned (series-time-zone s))
                                                   unreadable))]
           [`(decimal ,_ ,scale) (require-ref-value who dtype (series-ref-decimal s index scale))]
-          [_ (series-ref-unsupported who dtype)])])]
+          [_ (series-ref-unsupported who (series-dtype s))])])]
     [else (error who "could not read null state at index ~a" index)]))
 
 (module+ internal

@@ -511,4 +511,17 @@
                (lambda () (run-text "(dataframe [a '(1 2)] [b '(3)])")))
     (check-exn (lambda (e) (and (exn:fail:contract:blame? e)
                                 (regexp-match? #rx"^dataframe: contract violation" (exn-message e))))
-               (lambda () (run-text "(dataframe [a \"abc\"])")))))
+               (lambda () (run-text "(dataframe [a \"abc\"])"))))
+
+  (check-exn (lambda (e)
+               (and (exn:fail:contract? e)
+                    (equal? (exn-message e)
+                            (string-append "dataframe: cannot build a nested series from Racket"
+                                           " values yet; cast an existing column instead\n"
+                                           "  dtype: '(list int64)"))))
+             (lambda () (dataframe ["v" '((1 2)) #:dtype '(list i64)])))
+  (define nothing (series (list polars-null polars-null)))
+  (define nested-frame (dataframe ["v" nothing #:dtype '(list i64)]))
+  (check-equal? (dtype (ref nested-frame "v")) '(list int64))
+  (check-equal? (len (ref nested-frame "v")) 2)
+  (check-equal? (dtype nothing) 'null))

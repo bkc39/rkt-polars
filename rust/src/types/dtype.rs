@@ -69,8 +69,8 @@ pub(crate) fn compat_time_unit_from_polars(
 /// Duration default to Microseconds when the time-unit field is None;
 /// a Datetime lifts naive, since the zone's name crosses only through the
 /// `_datetime_tz` entry points.
-/// Returns None for unknown tags or for nested/parameterized dtypes
-/// that we don't yet expose for input.
+/// Returns None for unknown tags and for the nested and parameterized
+/// tags: a nested dtype crosses as text (`dtype_text.rs`).
 pub(crate) fn polars_dtype_from_compat(c: &CompatDType) -> Option<DataType> {
     use CompatDTypeTag as Tag;
     let tu = match c.time_unit {
@@ -105,12 +105,9 @@ pub(crate) fn polars_dtype_from_compat(c: &CompatDType) -> Option<DataType> {
     })
 }
 
-#[allow(unexpected_cfgs)]
 pub(crate) fn compat_dtype_from_polars(dtype: &DataType) -> CompatDType {
     use CompatDTypeTag as Tag;
 
-    // TODO: Preserve nested/parameterized dtype payloads for List/Array/Struct
-    // instead of exposing only the top-level constructor and array width.
     match dtype {
         DataType::Boolean => CompatDType {
             tag: Tag::Boolean as i32,
@@ -230,7 +227,6 @@ pub(crate) fn compat_dtype_from_polars(dtype: &DataType) -> CompatDType {
             flags: 0,
             array_width: 0,
         },
-        #[cfg(feature = "dtype-array")]
         DataType::Array(_, width) => CompatDType {
             tag: Tag::Array as i32,
             time_unit: CompatTimeUnit::None as i32,

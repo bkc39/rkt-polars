@@ -2,17 +2,21 @@
 
 (module+ test
   (require rackunit racket/list
+           (for-syntax racket/base)
+           (only-in racket/runtime-path define-runtime-path)
            (only-in polars/private/expr dataframe-group-by-agg)
            (only-in polars/private/expr-core col expr-drop-count lazyframe-drop-count)
-           (only-in racket/string string-contains? string-split)
+           (only-in racket/match match-define)
+           (only-in racket/string string-contains? string-replace string-split)
            (only-in polars/private/foreign
                     dataframe-column dataframe-new series-cast series-new-i32 series-new-i64
                     series-new-null series-new-str series-slice polars-null)
            (only-in polars/private/generic/printing series->printed series->string)
-           (only-in (submod polars/private/generic/printing internal) cell)
+           (only-in (submod polars/private/generic/printing internal) cell dtype->polars-label)
            (only-in polars/private/generic/reshape explain lazy select)
            (only-in polars/tests/generic/test-fixtures named-frame nul-names)
-           (only-in polars/tests/test-helpers settle! with-environment-variable)
+           (only-in polars/tests/test-helpers
+                    random-nested-dtype settle! with-environment-variable)
            (only-in threading ~>))
   (define ints (series-new-i32 "ints" '(1 2 3 4)))
   (check-equal? (series->string (series-new-null "nothing" 3))
@@ -185,4 +189,19 @@
                       (series->string (dataframe-column nested "v")))
   (check-regexp-match #rx"^#<series: cannot print: Series-ptr->C: " (series->printed 'not-a-series))
   (for ([n (in-list nul-names)])
-    (check-true (string-contains? (~> (named-frame n) lazy (select (col n)) explain) n))))
+    (check-true (string-contains? (~> (named-frame n) lazy (select (col n)) explain) n)))
+
+  (define-runtime-path nested-record "../../scribblings/data/nested-dtype-expected.rktd")
+  (define nested-labels
+    (hash-ref (call-with-input-file nested-record read) 'labels))
+  (for ([row (in-list nested-labels)])
+    (match-define (list datum label) row)
+    (check-equal? (dtype->polars-label datum) (string-replace label "μs" "us") (format "~s" datum)))
+  (random-seed 408)
+  (for ([_ (in-range 100)])
+    (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+    (define header
+      (format "Series: 'n' [~a]" (dtype->polars-label canonical)))
+    (check-true (string-contains? (series->string (series-cast (series-new-null "n" 2) spelling))
+                                  header)
+                (format "~s" spelling))))

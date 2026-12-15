@@ -18,7 +18,8 @@
                   printed-or-placeholder sort-flags-mismatch sort-flags/c time-unit-symbol->code
                   write-owned zoned-datetime-dtype?)
          (only-in (submod polars/private/foreign internal) define-reasoned)
-         (only-in polars/private/dtype-spelling dtype-spec? normalize-dtype)
+         (only-in polars/private/dtype-spelling dtype-spec? nested-dtype-spec? normalize-dtype)
+         (only-in polars/private/dtype-text dtype->text)
          (only-in polars/private/resource _str _str-list)
          (only-in polars/private/series zoned-temporal-encoder)
          (only-in polars/private/temporal temporal-value-dtype))
@@ -244,11 +245,21 @@
   #:c-id expr_dtype_col_datetime_tz
   #:wrap (allocator expr-drop))
 
+(define-compat expr-dtype-col-text/raw
+  (_fun _str -> _Expr-ptr/null)
+  #:c-id expr_dtype_col_text
+  #:wrap (allocator expr-drop))
+
 (define (expr-dtype-col dtype)
   (dtype-col 'expr-dtype-col dtype))
 
 (define (dtype-col who dtype)
   (match dtype
+    [(? nested-dtype-spec?)
+     (call/foreign-error who
+                         (lambda ()
+                           (expr-dtype-col-text/raw (dtype->text (normalize-dtype dtype who))))
+                         "cannot select ~v" dtype)]
     [(? enum-dtype?)
      (call/foreign-error who
                          (lambda () (expr-dtype-col-enum/raw (map symbol->string (cdr dtype))))
@@ -295,5 +306,5 @@
   (provide col expr->string expr-all expr-drop expr-dtype-col expr-exclude expr-exclude/who lit
            lit-value/c
            multi-column-expr?
-           expr-dtype-col-datetime-tz/raw expr-lit-datetime-tz/raw
+           expr-dtype-col-datetime-tz/raw expr-dtype-col-text/raw expr-lit-datetime-tz/raw
            expr-lit-temporal expr-lit-temporal/who))

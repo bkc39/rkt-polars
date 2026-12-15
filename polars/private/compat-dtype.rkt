@@ -85,9 +85,7 @@
     [(17) (list 'duration time-unit)]
     [(18) 'time]
     [(19) 'null]
-    [(20) '(todo nested-dtype-support list)]
-    [(21) (list 'todo 'nested-dtype-support 'array array-width)]
-    [(22) '(todo nested-dtype-support struct)]
+    [(20 21 22) 'nested]
     [(23) 'categorical]
     [(24) 'enum]
     [(25) (list 'decimal array-width (CompatDType-dtype-time-unit dtype))]
@@ -107,15 +105,27 @@
 (define time-zone-name/c
   (flat-named-contract 'time-zone-name/c (and/c non-empty-string? (not/c #rx"\0"))))
 
+(define time-zone-name? (flat-contract-predicate time-zone-name/c))
+
+(define (first-bad-zone v)
+  (match v
+    [(list 'datetime _ (and (? string?) (not (? time-zone-name?)) zone)) (box zone)]
+    [(list (or 'list 'array) element _ ...) (first-bad-zone element)]
+    [(list 'struct fields ...)
+     (for/or ([field (in-list fields)])
+       (match field
+         [(list _ element) (first-bad-zone element)]
+         [_ #f]))]
+    [_ #f]))
+
 (define datetime-zone/c
   (flat-contract-with-explanation
    (lambda (v)
-     (match v
-       [(list 'datetime _ (and (? string?) (not (? (flat-contract-predicate time-zone-name/c)))
-                               zone))
+     (match (first-bad-zone v)
+       [(box zone)
         (lambda (blame)
           (raise-blame-error blame zone '(expected: "time-zone-name/c" given: "~e") zone))]
-       [_ #t]))
+       [#f #t]))
    #:name 'datetime-zone/c))
 
 (define (zoned-datetime-dtype? v)

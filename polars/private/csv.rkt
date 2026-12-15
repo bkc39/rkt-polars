@@ -19,7 +19,7 @@
                   dataframe-drop dataframe-height dataframe-width glob-pattern?
                   path->complete-string polars-null? series-drop series-dtype
                   series-ref zoned-datetime-dtype?)
-         (only-in polars/private/dtype-spelling dtype-spec? normalize-dtype)
+         (only-in polars/private/dtype-spelling flat-dtype-spec? normalize-dtype)
          (only-in polars/private/io-contracts
                   column-name/c distinct-names? distinct? given positive-size/c row-index/c
                   size/c)
@@ -54,7 +54,7 @@
   (flat-named-contract
    'csv-dtype/c
    (lambda (v)
-     (and (dtype-spec? v)
+     (and (flat-dtype-spec? v)
           (not (zoned-datetime-dtype? v))
           (match v
             [(or 'null (cons (or 'duration 'enum) _)) #f]

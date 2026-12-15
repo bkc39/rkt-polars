@@ -4,6 +4,7 @@
          (only-in file/gzip gzip-through-ports)
          (only-in gregor/private/moment-base make-moment)
          (only-in json write-json)
+         (only-in polars/private/compat-dtype dtype-short-names)
          (only-in polars/private/native-location
                   current-native-platform library-file manifest-jsexpr)
          (only-in polars/private/resource with-release)
@@ -11,6 +12,7 @@
          (only-in racket/file
                   delete-directory/files display-to-file file->bytes make-directory*
                   make-temporary-directory)
+         (only-in racket/list shuffle take)
          (only-in racket/match match-define)
          (only-in racket/path path-has-extension?)
          (only-in racket/port with-output-to-string)
@@ -21,7 +23,8 @@
 (provide apply-keywords contains-all? contract-violation-of drops-during drops-once
          explain-failure gzip-file keyword-rejected? make-moment make-native-package! message-of
          module-text native-package-main not-utf-8-expected not-utf-8-names polars-dir
-         polars-sources read-source refusal refusal-misses refused scratch-file settle! staging-files
+         polars-sources random-nested-dtype read-source refusal refusal-misses refused scratch-file
+         settle! staging-files
          who-prefix
          with-default-polars-format with-environment-variable with-native-collections
          with-planted-sources)
@@ -218,3 +221,54 @@
        (lambda (out) (write-json (manifest-jsexpr libs version "tree" "commit") out)))]
     [else (void)])
   root)
+
+(define nested-dtype-leaves
+  (append
+   (for*/list ([short (in-list (sort (hash-keys dtype-short-names) symbol<?))]
+               [spelling (in-list (list short (hash-ref dtype-short-names short)))])
+     (cons spelling (hash-ref dtype-short-names short)))
+   (for*/list ([unit (in-list '(nanoseconds microseconds milliseconds))]
+               [pair (in-list `(((duration ,unit) . (duration ,unit))
+                                ((duration ,unit #f) . (duration ,unit))
+                                ((datetime ,unit) . (datetime ,unit #f))
+                                ((datetime ,unit #f) . (datetime ,unit #f))
+                                ((datetime ,unit "UTC") . (datetime ,unit "UTC"))
+                                ((datetime ,unit "Europe/London")
+                                 . (datetime ,unit "Europe/London"))))])
+     pair)
+   '((binary . binary) (date . date) (time . time) (null . null) (categorical . categorical)
+     (duration . (duration microseconds)) (datetime . (datetime microseconds #f))
+     ((datetime #f) . (datetime microseconds #f)) ((datetime none #f) . (datetime microseconds #f))
+     ((enum a b) . (enum a b)))))
+
+(define nested-field-names
+  '("a" "b" "first name" "" "\u0000" "λ" "\U1F600" "\"" "\\" "x\ny"))
+
+(define (field-spelling name)
+  (define sym (string->symbol name))
+  (define round-trips?
+    (equal? sym (read (open-input-string (format "~s" sym)))))
+  (if (and round-trips? (zero? (random 2))) sym name))
+
+(define (random-element depth)
+  (if (or (zero? depth) (zero? (random 3)))
+      (let ([leaf (list-ref nested-dtype-leaves (random (length nested-dtype-leaves)))])
+        (values (car leaf) (cdr leaf)))
+      (random-nested-dtype depth)))
+
+(define (random-nested-dtype depth)
+  (case (random 3)
+    [(0)
+     (define-values (spelling canonical) (random-element (sub1 depth)))
+     (values (list 'list spelling) (list 'list canonical))]
+    [(1)
+     (define width (random 5))
+     (define-values (spelling canonical) (random-element (sub1 depth)))
+     (values (list 'array spelling width) (list 'array canonical width))]
+    [else
+     (define names (take (shuffle nested-field-names) (random 4)))
+     (define-values (spellings canonicals)
+       (for/lists (spellings canonicals) ([name (in-list names)])
+         (define-values (spelling canonical) (random-element (sub1 depth)))
+         (values (list (field-spelling name) spelling) (list name canonical))))
+     (values (cons 'struct spellings) (cons 'struct canonicals))]))

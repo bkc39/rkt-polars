@@ -2,8 +2,22 @@ use crate::prelude::*;
 use crate::*;
 use std::ffi::CStr;
 
-/// The zone a caller names, in polars' canonical spelling (`+01:00` is
-/// `Etc/GMT-1`) and known to chrono-tz's database; `None` records why not.
+/// The zone `name` names, in polars' canonical spelling (`+01:00` is
+/// `Etc/GMT-1`) and known to chrono-tz's database.
+pub(crate) fn time_zone_from_name(name: &str) -> PolarsResult<TimeZone> {
+    match TimeZone::opt_try_new(Some(name))? {
+        // opt_try_new accepts any name when POLARS_IGNORE_TIMEZONE_PARSE_ERROR
+        // is set; validate_time_zone does not read it.
+        Some(tz) if tz.as_str() != "*" => {
+            TimeZone::validate_time_zone(tz.as_str())?;
+            Ok(tz)
+        }
+        _ => polars_bail!(ComputeError: "not a time zone: '{}'", name),
+    }
+}
+
+/// The zone a caller names, as `time_zone_from_name`; `None` records why
+/// not.
 pub(crate) fn named_time_zone(name: *const c_char) -> Option<TimeZone> {
     if name.is_null() {
         set_last_error("time zone is null");
@@ -14,18 +28,7 @@ pub(crate) fn named_time_zone(name: *const c_char) -> Option<TimeZone> {
             .to_str()
             .map_err(|err| format!("time zone is not valid UTF-8: {err}")),
     )?;
-    match record(TimeZone::opt_try_new(Some(name)))? {
-        // opt_try_new accepts any name when POLARS_IGNORE_TIMEZONE_PARSE_ERROR
-        // is set; validate_time_zone does not read it.
-        Some(tz) if tz.as_str() != "*" => {
-            record(TimeZone::validate_time_zone(tz.as_str()))?;
-            Some(tz)
-        }
-        _ => {
-            set_last_error(format!("not a time zone: '{name}'"));
-            None
-        }
-    }
+    record(time_zone_from_name(name))
 }
 
 pub(crate) fn datetime_tz_dtype(

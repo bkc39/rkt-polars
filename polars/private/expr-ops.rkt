@@ -11,7 +11,9 @@
          (only-in polars/private/foreign
                   ->compat-dtype _CompatDType _c-string _rsstr _rsstr-list call/foreign-error
                   datetime-zone/c enum-dtype? time-unit-symbol->code zoned-datetime-dtype?)
-         (only-in polars/private/resource _str-list)
+         (only-in polars/private/dtype-spelling nested-dtype-spec? normalize-dtype)
+         (only-in polars/private/dtype-text dtype->text)
+         (only-in polars/private/resource _str _str-list)
          (for-syntax racket/base racket/syntax))
 
 (provide expr-meta-output-name expr-meta-output-name/raw expr-meta-output-name/who
@@ -252,11 +254,21 @@
   #:c-id expr_cast_datetime_tz
   #:wrap (allocator expr-drop))
 
+(define-compat expr-cast-text/raw
+  (_fun _Expr-ptr _str -> _Expr-ptr/null)
+  #:c-id expr_cast_text
+  #:wrap (allocator expr-drop))
+
 (define (expr-cast e dtype)
   (expr-cast-to 'expr-cast e dtype))
 
 (define (expr-cast-to who e dtype)
   (cond
+    [(nested-dtype-spec? dtype)
+     (call/foreign-error who
+                         (lambda ()
+                           (expr-cast-text/raw e (dtype->text (normalize-dtype dtype who))))
+                         "cannot cast to ~s" dtype)]
     [(enum-dtype? dtype)
      (call/foreign-error who
                          (lambda () (expr-cast-enum/raw e (map symbol->string (cdr dtype))))
@@ -270,4 +282,5 @@
     [else (expr-cast/c e (->compat-dtype dtype))]))
 
 (module+ internal
-  (provide expr-cast-datetime-tz/raw expr-diff expr-forward-fill expr-round expr-shift))
+  (provide expr-cast-datetime-tz/raw expr-cast-text/raw expr-diff expr-forward-fill expr-round
+           expr-shift))

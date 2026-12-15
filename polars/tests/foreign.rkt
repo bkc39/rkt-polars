@@ -48,7 +48,7 @@
                     series-reverse series-sub series-sub-f64 series-sum-f32 series-sum-f64
                     series-sum-i16 series-sum-i32 series-sum-i64 series-sum-i8 series-sum-u16
                     series-sum-u32 series-sum-u64 series-sum-u8 series-time-zone series-unique
-                    series-xor str-block-drop-count last-error-message
+                    series-xor str-block-drop-count last-error-message series-dtype-text/raw
                     _c-string _c-string/null)
            (only-in polars/private/foreign
                     _CompatOptBool _CompatOptF32 _CompatOptF64 _CompatOptI16 _CompatOptI32
@@ -58,6 +58,7 @@
                     make-YMD)
            (only-in polars/private/expr col expr-meta-output-name/raw expr-meta-root-names)
            (only-in polars/private/enum-misses enum-misses-shown)
+           (only-in polars/private/dtype-text dtype->text)
            (only-in (submod polars/private/foreign internal)
                     block-reader dataframe-drop dataframe-head dataframe-hstack dataframe-join
                     dataframe-select/who
@@ -79,7 +80,8 @@
            (only-in racket/contract exn:fail:contract:blame?)
            (prefix-in contracted: polars/private/foreign)
            (only-in polars/tests/test-helpers
-                    drops-during not-utf-8-expected polars-dir polars-sources read-source refusal
+                    drops-during not-utf-8-expected polars-dir polars-sources random-nested-dtype
+                    read-source refusal
                     refusal-misses
                     refused settle!
                     with-planted-sources)
@@ -1228,6 +1230,7 @@
           (list 'series-ne-str (lambda () (series-ne-str owned-str "a")))
           (list 'series-cast (lambda () (series-cast owned-i32 'float64)))
           (list 'series-cast/categorical (lambda () (series-cast owned-str 'categorical)))
+          (list 'series-cast-text/raw (lambda () (series-cast owned-i32 '(list int64))))
           (list 'series-cast-enum/raw (lambda () (series-cast owned-str '(enum a b c))))
           (list 'series-enum-categories/raw
                 (lambda () (series-enum-categories/raw owned-enum)))
@@ -1661,4 +1664,50 @@
     (check-exn #rx"^series-new-i32/vec: contract violation\n  expected: vector[?]"
                (lambda () (contracted:series-new-i32/vec "n" '(1 3))))
     (check-equal? (series-max-u16 (series-new-u16 "s" '(3 9 4))) 9)
-    (check-equal? (series-mean-f32 (series-new-f32 "s" '(1.0 2.0))) 1.5)))
+    (check-equal? (series-mean-f32 (series-new-f32 "s" '(1.0 2.0))) 1.5))
+
+  (test-case "a nested dtype crosses as text"
+    (define (nothing) (series-new-null "n" 2))
+    (random-seed 408)
+    (for ([_ (in-range 300)])
+      (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+      (define cast-series (series-cast (nothing) spelling))
+      (check-equal? (series-dtype cast-series) canonical (format "~s" spelling))
+      (check-equal? (series-dtype-text/raw cast-series) (dtype->text canonical)
+                    (format "~s" spelling)))
+    (define flat (series-new-i32 "f" '(1 2)))
+    (define nested (series-cast (nothing) '(list i32)))
+    (check-equal? (drops-during str-block-drop-count
+                                (lambda () (for ([_ (in-range 100)]) (series-dtype flat))))
+                  0)
+    (check-equal? (drops-during str-block-drop-count
+                                (lambda () (for ([_ (in-range 100)]) (series-dtype nested))))
+                  100)
+    (check-equal? (drops-during str-block-drop-count (lambda () (series-dtype-text/raw nested)))
+                  1))
+
+  (test-case "a refused nested cast releases nothing"
+    (define listed (series-cast (series-new-str "s" '("a" "z")) '(list str)))
+    (define ragged (series-cast (series-new-i32 "w" '(1)) '(list i64)))
+    (define (refuse)
+      (check-exn #rx"^series-cast: " (lambda () (series-cast listed '(list (enum a b)))))
+      (check-exn #rx"^series-cast: cannot cast to \\(array i64 2\\): "
+                 (lambda () (series-cast ragged '(array i64 2)))))
+    (check-equal? (drops-during series-drop-count refuse) 0))
+
+  (test-case "a malformed nested dtype is the caller's contract violation at series-cast"
+    (define target (series-new-null "n" 1))
+    (define (refuse-all)
+      (for ([spec (in-list '((list i65) (array i64 -1) (array i64 1.5) (array i64)
+                             (struct [a i64] ["a" str]) (struct (a)) (struct [5 i64]) (list)
+                             (list i64 i64) (list (datetime microseconds ""))
+                             (struct [a (list (datetime microseconds "a\u0000b"))])
+                             (list (enum a a))))])
+        (check-exn (lambda (e)
+                     (and (exn:fail:contract:blame? e)
+                          (regexp-match? #rx"^series-cast: contract violation\n" (exn-message e))
+                          (regexp-match? #rx"\n  blaming: [^\n]*tests/foreign\\.rkt"
+                                         (exn-message e))))
+                   (lambda () (series-cast target spec))
+                   (format "~s" spec))))
+    (check-equal? (drops-during series-drop-count refuse-all) 0)))
