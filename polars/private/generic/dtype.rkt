@@ -13,7 +13,7 @@
          (only-in polars/private/c-integer
                   int16/c int32/c int64-min int64/c int8/c uint16/c uint32/c uint64-max uint64/c
                   uint8/c)
-         (only-in polars/private/dtype-spelling dtype-aliases)
+         (only-in polars/private/dtype-spelling dtype-aliases nested-dtype-spec?)
          polars/private/foreign
          (only-in polars/private/resource with-release)
          polars/private/series
@@ -102,9 +102,20 @@
     [(or 'categorical (? enum-dtype?)) category-element/c]
     [canonical (hash-ref integer-dtype-ranges canonical #f)]))
 
+(define (nested-elements/c dtype)
+  (flat-contract-with-explanation
+   (lambda (elements)
+     (lambda (blame)
+       (raise-blame-error blame elements
+                          '("cannot build a nested series from Racket values until N3 (#410);"
+                            " cast an existing column instead\n  dtype: ~e\n  given: ~e")
+                          dtype elements)))
+   #:name 'series-elements/c))
+
 (define (series-elements/c dtype)
   (cond
     [(or (unsupplied-arg? dtype) (not dtype)) (and/c elements/c inferred-integers/c)]
+    [(nested-dtype-spec? dtype) (nested-elements/c dtype)]
     [(element-range dtype)
      => (lambda (range)
           (and/c elements/c

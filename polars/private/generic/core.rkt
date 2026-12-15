@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require racket/generic
-         (only-in racket/contract/base ->i and/c contract-out flat-named-contract)
+         (only-in racket/contract/base ->i and/c contract-out)
          (only-in racket/list check-duplicates)
          syntax/parse/define
          (for-syntax racket/base)
@@ -12,14 +12,14 @@
          (only-in (submod polars/private/foreign internal) dataframe-column/who dataframe-select/who)
          (only-in polars/private/resource utf-8-name/c)
          polars/private/generic/dtype
-         (only-in polars/private/dtype-spelling nested-dtype-spec? normalize-dtype)
+         (only-in polars/private/dtype-spelling nested-dtype-spec/c normalize-dtype)
          polars/private/generic/printing)
 
 (provide (except-out (all-defined-out) series series-of)
          (contract-out
           [series (->i ([elements (dtype) (series-elements/c dtype)])
                        (#:name [name utf-8-name/c]
-                        #:dtype [dtype (and/c datetime-zone/c nested-spelling/c)])
+                        #:dtype [dtype (and/c datetime-zone/c nested-dtype-spec/c)])
                        [result series?])]))
 
 (define unset (gensym 'unset))
@@ -131,18 +131,8 @@
 ;; ---------------------------------------------------------------------------
 ;; series: keyword constructor with dtype inference (see dtype.rkt)
 
-(define nested-spelling/c
-  (flat-named-contract 'nested-dtype-spec?
-                       (lambda (v)
-                         (or (not (and (pair? v) (memq (car v) '(list array struct))))
-                             (nested-dtype-spec? v)))))
-
 (define (series-of who elements name dtype)
   (define canonical (if dtype (normalize-dtype dtype who) (infer-dtype who elements)))
-  (when (nested-dtype-spec? dtype)
-    (raise-arguments-error
-     who "cannot build a nested series from Racket values yet; cast an existing column instead"
-     "dtype" canonical))
   (define ctor (dtype->constructor who canonical (vector? elements)))
   (wrap-series (ctor name (coerce-elements canonical elements))))
 
