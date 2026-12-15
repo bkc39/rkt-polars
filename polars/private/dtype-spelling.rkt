@@ -1,15 +1,18 @@
 #lang racket/base
 
-(require (only-in racket/contract/base and/c flat-contract-predicate or/c)
+(require (only-in racket/contract/base
+                  -> and/c contract-out flat-contract-predicate flat-named-contract or/c)
          (only-in racket/list check-duplicates)
          racket/match
          (only-in polars/private/c-integer size/c)
          (only-in polars/private/compat-dtype
                   datetime-zone/c dtype-short-names enum-dtype? time-zone-name/c
-                  zoned-datetime-dtype?))
+                  zoned-datetime-dtype?)
+         (only-in polars/private/dtype-text dtype->text map-dtype-elements))
 
 (provide cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype-spec?
-         normalize-dtype)
+         nested-dtype-spec/c normalize-dtype
+         (contract-out [nested-dtype->text (-> nested-dtype-spec? string?)]))
 
 (define dtype-aliases
   (for/fold ([aliases dtype-short-names])
@@ -32,25 +35,33 @@
 
 (define width? (flat-contract-predicate size/c))
 
-(define (element-spec? v)
-  (or (flat-dtype-spec? v) (eq? v 'binary) (eq? v 'duration) (nested-dtype-spec? v)))
-
 (define (field-name->string name)
   (if (symbol? name) (symbol->string name) name))
 
 (define (nested-dtype-spec? v)
   (match v
-    [(list 'list element) (element-spec? element)]
-    [(list 'array element (? width?)) (element-spec? element)]
+    [(list 'list element) (cast-spelling? element)]
+    [(list 'array element (? width?)) (cast-spelling? element)]
     [(list 'struct (list (and (or (? symbol?) (? string?)) names) elements) ...)
-     (and (andmap element-spec? elements)
+     (and (andmap cast-spelling? elements)
           (not (check-duplicates (map field-name->string names))))]
     [_ #f]))
 
 (define (dtype-spec? v)
   (or (flat-dtype-spec? v) (nested-dtype-spec? v)))
 
-(define cast-target/c (and/c datetime-zone/c (or/c dtype-spec? 'binary 'duration)))
+(define nested-dtype-spec/c
+  (flat-named-contract 'nested-dtype-spec/c
+                       (lambda (v)
+                         (match v
+                           [(cons (or 'list 'array 'struct) _) (nested-dtype-spec? v)]
+                           [_ #t]))))
+
+(define cast-spelling/c (or/c dtype-spec? 'binary 'duration))
+
+(define cast-spelling? (flat-contract-predicate cast-spelling/c))
+
+(define cast-target/c (and/c datetime-zone/c cast-spelling/c))
 
 (define (canonical-unit unit)
   (if (memq unit '(#f none)) 'microseconds unit))
@@ -63,15 +74,13 @@
     [(list 'datetime unit (? string? zone)) (list 'datetime unit zone)]
     [(list* 'datetime unit _) (list 'datetime (canonical-unit unit) #f)]
     [(list* 'duration unit _) (list 'duration (canonical-unit unit))]
-    [(list 'list element) (list 'list (canonical-element element))]
-    [(list 'array element width) (list 'array (canonical-element element) width)]
-    [(list 'struct (list names elements) ...)
-     (cons 'struct (for/list ([name (in-list names)] [element (in-list elements)])
-                     (list (field-name->string name) (canonical-element element))))]
-    [_ v]))
+    [_ (map-dtype-elements canonical-element v #:field-name field-name->string)]))
 
 (define (normalize-dtype dt [who 'normalize-dtype])
   (cond
     [(flat-dtype-spec? dt) (if (symbol? dt) (hash-ref dtype-aliases dt) dt)]
     [(nested-dtype-spec? dt) (canonical-element dt)]
     [else (error who "unsupported dtype ~v" dt)]))
+
+(define (nested-dtype->text dtype)
+  (dtype->text (canonical-element dtype)))

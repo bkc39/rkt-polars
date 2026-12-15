@@ -5,7 +5,8 @@
          (only-in racket/contract flat-contract-with-explanation raise-blame-error)
          racket/match
          (only-in racket/list check-duplicates)
-         (only-in racket/string non-empty-string?))
+         (only-in racket/string non-empty-string?)
+         (only-in polars/private/dtype-text dtype-elements))
 
 (provide (all-defined-out))
 
@@ -110,13 +111,7 @@
 (define (first-bad-zone v)
   (match v
     [(list 'datetime _ (and (? string?) (not (? time-zone-name?)) zone)) (box zone)]
-    [(list (or 'list 'array) element _ ...) (first-bad-zone element)]
-    [(list 'struct fields ...)
-     (for/or ([field (in-list fields)])
-       (match field
-         [(list _ element) (first-bad-zone element)]
-         [_ #f]))]
-    [_ #f]))
+    [_ (ormap first-bad-zone (dtype-elements v))]))
 
 (define datetime-zone/c
   (flat-contract-with-explanation

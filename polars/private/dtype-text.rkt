@@ -1,11 +1,12 @@
 #lang racket/base
 
 (require (only-in racket/contract/base -> contract-out)
-         racket/match)
+         racket/match
+         (only-in racket/string string-join))
 
-(provide dtype-datum?
+(provide dtype-datum? dtype-elements map-dtype-elements
          (contract-out [dtype->text (-> dtype-datum? string?)]
-                       [text->dtype (-> string? dtype-datum?)]))
+                       [text->dtype (-> string? symbol? dtype-datum?)]))
 
 (define leaf-names
   '(boolean int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64
@@ -26,15 +27,25 @@
     [(list 'struct (list (? string?) elements) ...) (andmap dtype-datum? elements)]
     [_ #f]))
 
+(define (dtype-elements v)
+  (match v
+    [(list (or 'list 'array) element _ ...) (list element)]
+    [(list 'struct (list _ elements) ...) elements]
+    [_ '()]))
+
+(define (map-dtype-elements f v #:field-name [field-name values])
+  (match v
+    [(list (and head (or 'list 'array)) element rest ...) (list* head (f element) rest)]
+    [(list 'struct (list names elements) ...)
+     (cons 'struct (map (lambda (name element) (list (field-name name) (f element)))
+                        names elements))]
+    [_ v]))
+
 (define (quoted s)
-  (define escaped
-    (for/list ([c (in-string s)])
-      (if (memv c '(#\" #\\)) (string #\\ c) (string c))))
-  (apply string-append `("\"" ,@escaped "\"")))
+  (string-append "\"" (regexp-replace* #rx"[\"\\]" s "\\\\&") "\""))
 
 (define (form head items)
-  (apply string-append `("(" ,head ,@(for/list ([item (in-list items)]) (string-append " " item))
-                         ")")))
+  (string-append "(" (string-join (cons head items)) ")"))
 
 (define (dtype->text dtype)
   (match dtype
@@ -55,12 +66,7 @@
 (define (enum-strings->symbols v)
   (match v
     [(cons 'enum (list (? string? categories) ...)) (cons 'enum (map string->symbol categories))]
-    [(list (and head (or 'list 'array)) element rest ...)
-     (list* head (enum-strings->symbols element) rest)]
-    [(cons 'struct (list (list names elements) ...))
-     (cons 'struct (map (lambda (name element) (list name (enum-strings->symbols element)))
-                        names elements))]
-    [_ v]))
+    [_ (map-dtype-elements enum-strings->symbols v)]))
 
 (define (read-one text)
   (parameterize ([read-accept-graph #f]
@@ -72,10 +78,10 @@
     (define datum (read in))
     (and (eof-object? (read-char in)) (enum-strings->symbols datum))))
 
-(define (text->dtype text)
+(define (text->dtype text who)
   (define dtype
     (with-handlers ([exn:fail:read? (lambda (_) #f)])
       (call-with-default-reading-parameterization (lambda () (read-one text)))))
   (unless (and (dtype-datum? dtype) (equal? (dtype->text dtype) text))
-    (error 'series-dtype "libcompat sent a malformed dtype text: ~s" text))
+    (error who "libcompat sent a malformed dtype text: ~s" text))
   dtype)

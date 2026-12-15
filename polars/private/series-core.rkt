@@ -7,8 +7,9 @@
          (only-in polars/private/compat-dtype ->compat-dtype _CompatDType compat-dtype->datum
                   enum-dtype? time-unit-symbol->code zoned-datetime-dtype?)
          (only-in polars/private/compat-ffi _c-string _c-string/null _rsstr define-compat)
-         (only-in polars/private/dtype-spelling cast-target/c nested-dtype-spec? normalize-dtype)
-         (only-in polars/private/dtype-text dtype->text text->dtype)
+         (only-in polars/private/dtype-spelling
+                  cast-target/c nested-dtype->text nested-dtype-spec?)
+         (only-in polars/private/dtype-text text->dtype)
          (only-in polars/private/owned Series-ptr? _Series-ptr _Series-ptr/null)
          (only-in polars/private/reason call/foreign-error call/polars-reason)
          (only-in (submod polars/private/owned internal) series-drop)
@@ -53,7 +54,7 @@
   (match (compat-dtype->datum (series-dtype/raw series))
     ['enum (cons 'enum (series-enum-categories series))]
     [(list 'datetime unit 'zoned) (list 'datetime unit (series-time-zone series))]
-    ['nested (text->dtype (series-dtype-text/raw series))]
+    ['nested (text->dtype (series-dtype-text/raw series) 'series-dtype)]
     [dtype dtype]))
 
 (define-compat series-rename/raw
@@ -129,13 +130,14 @@
   #:c-id series_cast_text
   #:wrap (allocator series-drop))
 
+(define (series-cast-nested who s dtype)
+  (call/foreign-error who
+                      (lambda () (series-cast-text/raw s (nested-dtype->text dtype)))
+                      "cannot cast to ~s" dtype))
+
 (define (series-cast-to who s dtype)
   (cond
-    [(nested-dtype-spec? dtype)
-     (call/foreign-error who
-                         (lambda ()
-                           (series-cast-text/raw s (dtype->text (normalize-dtype dtype who))))
-                         "cannot cast to ~s" dtype)]
+    [(nested-dtype-spec? dtype) (series-cast-nested who s dtype)]
     [(enum-dtype? dtype) (series-cast-enum who s dtype)]
     [(zoned-datetime-dtype? dtype) (series-cast-datetime-tz who s dtype)]
     [else (call/foreign-error who (lambda () (series-cast/c s (->compat-dtype dtype)))
