@@ -76,6 +76,6 @@
   (define dtype
     (with-handlers ([exn:fail:read? (lambda (_) #f)])
       (call-with-default-reading-parameterization (lambda () (read-one text)))))
-  (if (and (dtype-datum? dtype) (equal? (dtype->text dtype) text))
-      dtype
-      (error 'series-dtype "libcompat sent a malformed dtype text: ~s" text)))
+  (unless (and (dtype-datum? dtype) (equal? (dtype->text dtype) text))
+    (error 'series-dtype "libcompat sent a malformed dtype text: ~s" text))
+  dtype)

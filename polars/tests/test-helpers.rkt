@@ -251,10 +251,11 @@
   (if (and round-trips? (zero? (random 2))) sym name))
 
 (define (random-element depth)
-  (if (or (zero? depth) (zero? (random 3)))
-      (let ([leaf (list-ref nested-dtype-leaves (random (length nested-dtype-leaves)))])
-        (values (car leaf) (cdr leaf)))
-      (random-nested-dtype depth)))
+  (cond
+    [(or (zero? depth) (zero? (random 3)))
+     (define leaf (list-ref nested-dtype-leaves (random (length nested-dtype-leaves))))
+     (values (car leaf) (cdr leaf))]
+    [else (random-nested-dtype depth)]))
 
 (define (random-nested-dtype depth)
   (case (random 3)

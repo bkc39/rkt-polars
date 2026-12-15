@@ -139,14 +139,12 @@
 
 (define (series-of who elements name dtype)
   (define canonical (if dtype (normalize-dtype dtype who) (infer-dtype who elements)))
-  (cond
-    [(nested-dtype-spec? dtype)
-     (raise-arguments-error
-      who "cannot build a nested series from Racket values yet; cast an existing column instead"
-      "dtype" canonical)]
-    [else
-     (define ctor (dtype->constructor who canonical (vector? elements)))
-     (wrap-series (ctor name (coerce-elements canonical elements)))]))
+  (when (nested-dtype-spec? dtype)
+    (raise-arguments-error
+     who "cannot build a nested series from Racket values yet; cast an existing column instead"
+     "dtype" canonical))
+  (define ctor (dtype->constructor who canonical (vector? elements)))
+  (wrap-series (ctor name (coerce-elements canonical elements))))
 
 (define (series elements #:name [name ""] #:dtype [dtype #f])
   (series-of 'series elements name dtype))
