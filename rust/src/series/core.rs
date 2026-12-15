@@ -55,7 +55,8 @@ pub extern "C" fn series_dtype(s_ptr: *mut Series) -> CompatDType {
 /// NULL series.
 #[no_mangle]
 pub extern "C" fn series_dtype_text(s_ptr: *const Series) -> StrOut {
-    unimplemented!("series_dtype_text {s_ptr:?}")
+    unsafe { s_ptr.as_ref() }
+        .map_or(ptr::null_mut(), |s| str_out(&dtype_to_text(s.dtype())))
 }
 
 #[no_mangle]

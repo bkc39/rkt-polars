@@ -81,5 +81,8 @@ pub extern "C" fn expr_dtype_col_datetime_tz(
 
 #[no_mangle]
 pub extern "C" fn expr_dtype_col_text(target: StrArg) -> *mut Expr {
-    unimplemented!("expr_dtype_col_text {target:?}")
+    boxed_unguarded(|| {
+        let dtype = dtype_text_arg(target)?;
+        Ok(dtype_col(&dtype).as_selector().as_expr())
+    })
 }

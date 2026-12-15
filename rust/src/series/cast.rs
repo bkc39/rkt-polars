@@ -30,7 +30,15 @@ pub extern "C" fn series_cast_text(
     s_ptr: *const Series,
     target: StrArg,
 ) -> *mut Series {
-    unimplemented!("series_cast_text {s_ptr:?} {target:?}")
+    boxed_result(|| {
+        let s = unsafe { deref_arg(s_ptr, "series") }?;
+        let dtype = dtype_text_arg(target)?;
+        if holds_enum(&dtype) {
+            s.strict_cast(&dtype)
+        } else {
+            s.cast(&dtype)
+        }
+    })
 }
 
 #[no_mangle]
