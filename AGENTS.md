@@ -1261,7 +1261,13 @@ it. Racket side: `define-compat` with `#:c-id`.
   and read it, and a dtype Rust cannot spell prints as `unknown`, which
   no cast takes. A target with an Enum anywhere casts strictly, as a cast
   to an Enum does (Rust's `holds_enum`), and every other nested cast
-  non-strictly; polars has one flag per cast. `series` and a `dataframe`
+  non-strictly; polars has one flag per cast. A flat column cast to a
+  list wraps each row, and 0.55 prints a deprecation on stderr for it,
+  where Python 1.42.1 prints none; a String one cast to a list of an Enum
+  skips the strict check and gives `'(list uint8)` of nulls, as Python's
+  does. So a test
+  or an example takes a list column from a reader, an `agg` or a Null
+  cast. `series` and a `dataframe`
   clause refuse a nested `#:dtype` whatever the elements (the gap #410
   closes); a series value with one is a cast. The reader schemas
   (`csv-dtype/c`, `json-dtype/c`, `ndjson-dtype/c`) take flat dtypes only.
