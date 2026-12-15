@@ -23,8 +23,8 @@
 (provide apply-keywords contains-all? contract-violation-of drops-during drops-once
          explain-failure gzip-file keyword-rejected? make-moment make-native-package! message-of
          module-text native-package-main not-utf-8-expected not-utf-8-names polars-dir
-         polars-sources random-nested-dtype read-source refusal refusal-misses refused scratch-file
-         settle! staging-files
+         nested-dtype-samples polars-sources read-source refusal refusal-misses refused
+         scratch-file settle! staging-files
          who-prefix
          with-default-polars-format with-environment-variable with-native-collections
          with-planted-sources)
@@ -253,8 +253,9 @@
 (define (random-element depth)
   (cond
     [(or (zero? depth) (zero? (random 3)))
-     (define leaf (list-ref nested-dtype-leaves (random (length nested-dtype-leaves))))
-     (values (car leaf) (cdr leaf))]
+     (match-define (cons spelling canonical)
+       (list-ref nested-dtype-leaves (random (length nested-dtype-leaves))))
+     (values spelling canonical)]
     [else (random-nested-dtype depth)]))
 
 (define (random-nested-dtype depth)
@@ -273,3 +274,10 @@
          (define-values (spelling canonical) (random-element (sub1 depth)))
          (values (list (field-spelling name) spelling) (list name canonical))))
      (values (cons 'struct spellings) (cons 'struct canonicals))]))
+
+(define (nested-dtype-samples count)
+  (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
+    (random-seed 408)
+    (for/list ([_ (in-range count)])
+      (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+      (list spelling canonical))))

@@ -3,6 +3,7 @@
 (module+ test
   (require rackunit
            (only-in racket/contract/base contract)
+           (only-in racket/match match-define)
            (only-in polars/private/compat-dtype
                     ->compat-dtype CompatDType->list compat-dtype->datum datetime-zone/c
                     enum-dtype? make-CompatDType zoned-datetime-dtype?))
@@ -20,10 +21,11 @@
                           ((struct [a (datetime microseconds "")]
                                    [b (datetime microseconds "a\u0000b")])
                            . "")))])
+    (match-define (cons spelling zone) case)
     (check-regexp-match (regexp (string-append "time-zone-name/c\n  produced: "
-                                               (regexp-quote (format "~e" (cdr case))) "\n"))
-                        (zone-refusal (car case))
-                        (format "~s" (car case))))
+                                               (regexp-quote (format "~e" zone)) "\n"))
+                        (zone-refusal spelling)
+                        (format "~s" spelling)))
   (for ([v (in-list '((list (datetime microseconds "UTC")) (struct) (struct (a)) (list) "x"
                       (array (datetime microseconds #f) 2) (struct [a (list i64)])))])
     (check-false (zone-refusal v) (format "~s" v)))

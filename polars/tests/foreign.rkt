@@ -81,7 +81,7 @@
            (only-in racket/contract exn:fail:contract:blame?)
            (prefix-in contracted: polars/private/foreign)
            (only-in polars/tests/test-helpers
-                    drops-during not-utf-8-expected polars-dir polars-sources random-nested-dtype
+                    drops-during nested-dtype-samples not-utf-8-expected polars-dir polars-sources
                     read-source refusal
                     refusal-misses
                     refused settle!
@@ -1670,9 +1670,8 @@
 
   (test-case "a nested dtype crosses as text"
     (define (nothing) (series-new-null "n" 2))
-    (random-seed 408)
-    (for ([_ (in-range 300)])
-      (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+    (for ([sample (in-list (nested-dtype-samples 300))])
+      (match-define (list spelling canonical) sample)
       (define cast-series (series-cast (nothing) spelling))
       (check-equal? (series-dtype cast-series) canonical (format "~s" spelling))
       (check-equal? (series-dtype-text/raw cast-series) (dtype->text canonical)

@@ -3,11 +3,12 @@
 (module+ test
   (require rackunit
            (only-in racket/contract/base flat-contract-predicate)
+           (only-in racket/match match-define)
            (only-in polars/private/compat-dtype dtype-short-names)
            (only-in polars/private/dtype-spelling
                     cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype-spec?
                     normalize-dtype)
-           (only-in polars/tests/test-helpers random-nested-dtype))
+           (only-in polars/tests/test-helpers nested-dtype-samples))
 
   (for ([(short canonical) (in-hash dtype-short-names)])
     (check-equal? (hash-ref dtype-aliases short) canonical)
@@ -63,9 +64,8 @@
   (check-equal? (normalize-dtype '(list (enum a b))) '(list (enum a b)))
   (check-equal? (normalize-dtype '(struct)) '(struct))
 
-  (random-seed 408)
-  (for ([_ (in-range 300)])
-    (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+  (for ([sample (in-list (nested-dtype-samples 300))])
+    (match-define (list spelling canonical) sample)
     (check-true (nested-dtype-spec? spelling) (format "~s" spelling))
     (check-true (cast-target? spelling) (format "~s" spelling))
     (check-equal? (normalize-dtype spelling) canonical (format "~s" spelling))

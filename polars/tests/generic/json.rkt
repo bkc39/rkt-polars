@@ -5,6 +5,7 @@
            racket/file
            racket/runtime-path
            (only-in racket/list make-list)
+           (only-in racket/match match-define)
            (only-in gregor date datetime moment)
            (prefix-in contracted: polars/private/generic/json)
            (only-in (submod polars/private/generic/json internal)
@@ -506,10 +507,10 @@
   (define nested-record
     (call-with-input-file (build-path data-dir "nested-dtype-expected.rktd") read))
   (for ([schema (in-list (hash-ref nested-record 'schemas))])
-    (define path (build-path data-dir (car schema)))
-    (define frame
-      (if (regexp-match? #rx"ndjson$" (car schema)) (read-ndjson path) (read-json path)))
-    (check-equal? (dtypes-of frame) (cadr schema) (car schema)))
+    (match-define (list file dtypes) schema)
+    (define path (build-path data-dir file))
+    (define frame (if (regexp-match? #rx"ndjson$" file) (read-ndjson path) (read-json path)))
+    (check-equal? (dtypes-of frame) dtypes file))
   (check-equal? (dtype (ref (read-json (build-path data-dir "nested.json")) "empty")) '(struct))
 
   (define missing (build-path scratch "absent.json"))

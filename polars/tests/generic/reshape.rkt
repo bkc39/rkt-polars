@@ -26,7 +26,7 @@
                     check-cells col column explain-failure expr-add frame named-frame nul-frame
                     nul-names ops-df polars-null series-cells settle! v64)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
-           (only-in polars/tests/test-helpers random-nested-dtype with-default-polars-format)
+           (only-in polars/tests/test-helpers nested-dtype-samples with-default-polars-format)
            (only-in polars/private/generic/reshape
                     collect drop-nulls filter grouped? lazy rename! reverse select unique
                     with-columns)
@@ -375,9 +375,8 @@
     (dtype (ref (select (dataframe ["n" (list polars-null polars-null)]) (cast "n" spelling)) "n")))
 
   (test-case "a nested cast of an all-null series gives the canonical datum"
-    (random-seed 408)
-    (for ([_ (in-range 300)])
-      (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+    (for ([sample (in-list (nested-dtype-samples 300))])
+      (match-define (list spelling canonical) sample)
       (define label (format "~s" spelling))
       (define r (cast nothing spelling))
       (check-equal? (dtype r) canonical label)

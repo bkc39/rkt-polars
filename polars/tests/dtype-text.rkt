@@ -2,8 +2,9 @@
 
 (module+ test
   (require rackunit
+           (only-in racket/match match-define)
            (only-in polars/private/dtype-text dtype->text dtype-datum? text->dtype)
-           (only-in polars/tests/test-helpers random-nested-dtype))
+           (only-in polars/tests/test-helpers nested-dtype-samples))
 
   (define flat-datums
     `(boolean int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64 string binary
@@ -16,9 +17,8 @@
     (check-true (dtype-datum? datum) (format "~s" datum))
     (check-equal? (text->dtype (dtype->text datum)) datum (format "~s" datum)))
 
-  (random-seed 408)
-  (for ([_ (in-range 300)])
-    (define-values (spelling canonical) (random-nested-dtype (add1 (random 4))))
+  (for ([sample (in-list (nested-dtype-samples 300))])
+    (match-define (list spelling canonical) sample)
     (check-true (dtype-datum? canonical) (format "~s" canonical))
     (check-equal? (text->dtype (dtype->text canonical)) canonical (format "~s" spelling)))
 
