@@ -45,7 +45,7 @@
   (string-append "\"" (regexp-replace* #rx"[\"\\]" s "\\\\&") "\""))
 
 (define (form head items)
-  (string-append "(" (string-join (cons head items)) ")"))
+  (string-join (cons head items) #:before-first "(" #:after-last ")"))
 
 (define (dtype->text dtype)
   (match dtype
