@@ -46,7 +46,10 @@ rust-lld's `--icf=all` through `cargo rustc`, since a target's `rustflags`
 would reach the build scripts too, naming rustc's `gcc-ld` wrapper for
 rust-lld, rustc's default linker on x86_64 Linux alone. Against the
 release's size gate, GitHub's 104,857,600-byte file limit
-(`scripts/release/gates.sh`), an x86_64 `dist-linux` build is 78,965,360 B,
+(`scripts/release/gates.sh`), an x86_64 `dist-linux` build is 79,977,848 B
+since the nested dtypes (#408), whose `dtype-array` feature added 991,872 B
+to the 78,985,976 B before them (CI's release builds of the two commits).
+Each profile setting's saving was measured against a 78,965,360 B build:
 6.2 MB under a thin-LTO `dist` build without the cloud
 crates' `opt-level` (fat LTO 4.8 MB, ICF 1.0 MB, the cloud crates 0.9 MB, each
 alone). Fat LTO's final step is single-threaded, about 15 minutes and 7 GiB
