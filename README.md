@@ -44,13 +44,17 @@ Here is a brief example:
 (require polars)
 
 (define df
-  (dataframe (list (series '(1 2 3 4)     #:name "x" #:dtype 'i64)
-                   (series '(10 20 30 40) #:name "y" #:dtype 'i64))))
+  (dataframe [x '(1 2 3 4)     #:dtype 'i64]
+             [y '(10 20 30 40) #:dtype 'i64]))
 
 (~> df
     (with-columns (~> (col "x") (* (col "y")) (alias "x_times_y"))
                   (~> (col "y") sqrt          (alias "sqrt_y"))))
 ```
+
+Each `[name values option ...]` clause is a column; clauses need 0.4. Version
+0.3.1, the one on the catalog until 0.4 is published, takes a list of series:
+`(dataframe (list (series '(1 2 3 4) #:name "x") ...))`, which 0.4 still accepts.
 
 ```text
 shape: (4, 4)
@@ -76,10 +80,9 @@ Build a query plan with `lazy`, chain the verbs, and execute it with `collect`.
 
 (define df
   (dataframe
-   (list (series '("setosa" "setosa" "versicolor" "versicolor" "virginica" "virginica")
-                 #:name "species")
-         (series '(5.1 4.9 7.0 6.4 6.3 5.8) #:name "sepal_length")
-         (series '(1.4 1.4 4.7 4.5 6.0 5.1) #:name "petal_length"))))
+   [species '("setosa" "setosa" "versicolor" "versicolor" "virginica" "virginica")]
+   [sepal_length '(5.1 4.9 7.0 6.4 6.3 5.8)]
+   [petal_length '(1.4 1.4 4.7 4.5 6.0 5.1)]))
 
 (~> df
     lazy
