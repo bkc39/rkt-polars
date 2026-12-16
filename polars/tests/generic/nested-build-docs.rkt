@@ -14,8 +14,8 @@
   (define (scores) (series '((1 2) (3) ()) #:dtype '(list u8)))
 
   (define (frame)
-    (dataframe [tags '(("a" "z") () ("q"))]
-               [point (list (hash "x" 1.5 "y" "p") polars-null (hash "x" -2.0))]))
+    (dataframe ["tags" '(("a" "z") () ("q"))]
+               ["point" (list (hash "x" 1.5 "y" "p") polars-null (hash "x" -2.0))]))
 
   (test-case "the reference and guide examples build what they show"
     (for ([row (in-list

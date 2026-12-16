@@ -2775,8 +2775,8 @@ renders it with no separate display call.
 (eval:error (dataframe [k '(1 2) #:name "n"]))
 (eval:error (dataframe [a '(1 2)] [b '(3)]))
 (eval:error (dataframe [a "abc"]))
-(dataframe [tags '(("a" "z") () ("q"))]
-           [point (list (hash "x" 1.5 "y" "p") polars-null (hash "x" -2.0))])]}
+(dataframe ["tags" '(("a" "z") () ("q"))]
+           ["point" (list (hash "x" 1.5 "y" "p") polars-null (hash "x" -2.0))])]}
 
 @deftogether[(@defproc[(shape [x has-shape?]) (listof exact-nonnegative-integer?)]
               @defproc[(shape/values [x has-shape?]) (values exact-nonnegative-integer? ...)]
