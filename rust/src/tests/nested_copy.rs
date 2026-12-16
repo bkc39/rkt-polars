@@ -529,7 +529,7 @@ fn every_refusal_records_its_reason_and_writes_nothing() {
             4,
             v,
             2,
-            "offsets buffer holds 4 of 3 entries".to_string(),
+            "offsets buffer is null".to_string(),
         ),
         (
             l,
@@ -552,9 +552,9 @@ fn every_refusal_records_its_reason_and_writes_nothing() {
             "validity buffer holds 1 of 3 rows".to_string(),
         ),
     ];
-    for (s, start, count, o, o_len, v, v_len, reason) in list_cases {
+    for (s, start, count, case_o, o_len, case_v, v_len, reason) in list_cases {
         refused(
-            series_copy_list(s, start, count, o, o_len, v, v_len),
+            series_copy_list(s, start, count, case_o, o_len, case_v, v_len),
             &reason,
         );
         assert_eq!(offsets, vec![-7i64; 4], "{reason}");
@@ -584,8 +584,8 @@ fn every_refusal_records_its_reason_and_writes_nothing() {
             "validity buffer holds 2 of 3 rows".to_string(),
         ),
     ];
-    for (s, start, count, v, v_len, reason) in struct_cases {
-        refused(series_copy_struct(s, start, count, v, v_len), &reason);
+    for (s, start, count, case_v, v_len, reason) in struct_cases {
+        refused(series_copy_struct(s, start, count, case_v, v_len), &reason);
         assert_eq!(valid, vec![9u8; 3], "{reason}");
         take_box(series_copy_struct(r, 0, 1, v, 1));
         assert_eq!(recorded_error(), None);

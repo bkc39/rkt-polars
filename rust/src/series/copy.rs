@@ -626,7 +626,11 @@ pub extern "C" fn series_copy_list(
         );
         let rows = window(s, start, count)?;
         polars_ensure!(
-            !offsets.is_null() && count < offsets_len,
+            !offsets.is_null(),
+            ComputeError: "offsets buffer is null"
+        );
+        polars_ensure!(
+            count < offsets_len,
             ComputeError: "offsets buffer holds {} of {} entries",
             offsets_len,
             count + 1
