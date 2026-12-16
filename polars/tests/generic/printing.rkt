@@ -7,7 +7,7 @@
            (only-in polars/private/expr dataframe-group-by-agg)
            (only-in polars/private/dtype-spelling nested-dtype-spec?)
            (only-in polars/private/expr-core col expr-drop-count lazyframe-drop-count)
-           (only-in racket/match match match-define)
+           (only-in racket/match match-define)
            (only-in racket/string string-contains? string-join string-replace string-split)
            (only-in polars/private/foreign
                     dataframe-column dataframe-new series-cast series-new-i32 series-new-i64
@@ -207,9 +207,8 @@
   (check-exn #rx"weeks" (lambda () (dtype->polars-label '(datetime weeks #f))))
 
   (define (python-repr repr)
-    (match (string-split repr "\n" #:trim? #f)
-      [(list* shape header cells)
-       (string-join (list* shape (string-replace header "μs" "us") cells) "\n")]))
+    (match-define (list* shape header cells) (string-split repr "\n" #:trim? #f))
+    (string-join (list* shape (string-replace header "μs" "us") cells) "\n"))
 
   (test-case "L12: a nested series prints as Python's repr"
     (with-default-polars-format

@@ -2,8 +2,8 @@
 
 (require racket/runtime-path
          (only-in racket/file file->value)
-         (only-in racket/list make-list range remove-duplicates)
-         (only-in racket/match == match match* match-define match-let)
+         (only-in racket/list first make-list range remove-duplicates)
+         (only-in racket/match == match match* match-define)
          (only-in racket/promise delay force)
          (only-in gregor moment)
          (only-in polars
@@ -88,9 +88,8 @@
 
 (define (load-corpus)
   (define rows (nested-section 'columns))
-  (define (source-of row) (match-let ([(cons source _) row]) source))
-  (for/list ([source (in-list (remove-duplicates (map source-of rows)))])
-    (define mine (filter (lambda (row) (equal? (source-of row) source)) rows))
+  (for/list ([source (in-list (remove-duplicates (map first rows)))])
+    (define mine (filter (lambda (row) (equal? (first row) source)) rows))
     (corpus-source source
                    (cast-frame (source-frame source) mine)
                    (for/list ([row (in-list mine)])
