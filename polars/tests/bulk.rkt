@@ -148,14 +148,15 @@
   (define (drop-counts)
     (list (series-drop-count) (dataframe-drop-count)))
 
+  (define release-cases
+    (for/list ([row (in-list (labelled-columns))])
+      (match-define (labelled-column label c column-dtype _) row)
+      (list label c (copies column-dtype) (and (>= (len c) 5) (head c 5)))))
+
   (test-case "a nested read releases each inner series and frame before it returns"
-    (define columns
-      (for/list ([row (in-list (labelled-columns))])
-        (match-define (labelled-column label c column-dtype _) row)
-        (list label c (copies column-dtype) (and (>= (len c) 5) (head c 5)))))
     (settle!)
     (define before (drop-counts))
-    (for ([row (in-list columns)])
+    (for ([row (in-list release-cases)])
       (match-define (list label c cost five) row)
       (define start (drop-counts))
       (series->list c)
