@@ -20,8 +20,7 @@
            (only-in polars/private/resource with-raw-buffer)
            (only-in polars/tests/gc-pressure call-with-collections)
            (only-in polars/tests/generic/nested-fixtures
-                    corpus corpus-column corpus-frame corpus-source corpus-source-columns
-                    nested-data-dir)
+                    corpus-frame labelled-column labelled-columns nested-data-dir)
            (only-in polars/tests/test-helpers drops-during drops-once settle!))
 
   (define (gappy-ints n)
@@ -124,13 +123,6 @@
   (define tags (ref nested-frame "tags"))
   (define point (ref nested-frame "point"))
 
-  (define (nested-columns)
-    (for*/list ([entry (in-list (corpus))]
-                [column (in-list (corpus-source-columns entry))])
-      (match-define (corpus-source source frame _) entry)
-      (match-define (corpus-column name column-dtype _) column)
-      (list (format "~a ~a" source name) (ref frame name) column-dtype)))
-
   (define prices (ref (read-parquet (build-path nested-data-dir "produce.parquet")) "price"))
   (define flat-costs (make-hash))
   (define (flat-cost leaf)
@@ -156,10 +148,10 @@
   (define (drop-counts)
     (list (series-drop-count) (dataframe-drop-count)))
 
-  (test-case "L9: a nested read releases each inner series and frame before it returns"
+  (test-case "a nested read releases each inner series and frame before it returns"
     (define columns
-      (for/list ([row (in-list (nested-columns))])
-        (match-define (list label c column-dtype) row)
+      (for/list ([row (in-list (labelled-columns))])
+        (match-define (labelled-column label c column-dtype _) row)
         (list label c (copies column-dtype) (and (>= (len c) 5) (head c 5)))))
     (settle!)
     (define before (drop-counts))
@@ -177,21 +169,24 @@
     (settle!)
     (check-equal? (drop-counts) after (format "left to the collector, from ~a" before)))
 
+  (define refused-columns
+    (list (cast tags '(list binary))
+          (cast (series (list polars-null)) '(array (list binary) 2))))
+
   (test-case "a refused nested dtype allocates nothing"
-    (for ([refused (list (cast tags '(list binary))
-                         (cast (series (list polars-null)) '(array (list binary) 2)))])
+    (for ([refused (in-list refused-columns)])
       (settle!)
       (define before (drop-counts))
       (check-exn #rx"unsupported dtype" (lambda () (series->list refused)))
-      (check-equal? (drop-counts) before)))
+      (check-equal? (drop-counts) before)
+      (settle!)
+      (check-equal? (drop-counts) before "left to the collector")))
 
   (test-case "series-nested-value reads one row, as ref returns it"
     (check-equal? (series-nested-value 'ref tags 0) '("a" "z"))
     (check-equal? (series-nested-value 'ref tags 1) '())
     (check-equal? (series-nested-value 'ref point 2) (hash "x" -2.0 "y" "q"))
-    (check-exn (lambda (e)
-                 (and (not (exn:fail:contract? e))
-                      (equal? (exn-message e) "ref: unsupported dtype '(list binary)")))
+    (check-exn #rx"^ref: unsupported dtype '\\(list binary\\)$"
                (lambda () (series-nested-value 'ref (cast tags '(list binary)) 0))))
 
   (test-case "the nested copies refuse a bad window under the verb, naming the reason"

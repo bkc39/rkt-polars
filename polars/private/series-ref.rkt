@@ -32,9 +32,9 @@
          (for-syntax racket/base racket/syntax syntax/parse))
 
 (provide (except-out (all-defined-out)
-                     define-copies define-series-refs series-cell-text series-cell-text/raw
-                     series-date-ref series-index/c series-ref-bytes series-ref-cat
-                     series-ref-str series-ref-string
+                     define-copies define-series-refs refuse-nested series-cell-text
+                     series-cell-text/raw series-date-ref series-index/c series-ref-bytes
+                     series-ref-cat series-ref-str series-ref-string
                      (matching-identifiers-out #rx"^series-ref-.*/raw$" (all-defined-out)))
          (contract-out
           [series-ref-bytes
@@ -208,7 +208,12 @@
 (define (series-ref s index)
   (series-value 'series-ref s index))
 
-(define (series-value who s index #:unreadable [unreadable #f] #:nested [nested #f])
+(define (refuse-nested who s _index)
+  (series-ref-unsupported who (series-dtype s)))
+
+(define (series-value who s index
+                      #:unreadable [unreadable #f]
+                      #:read-nested [read-nested refuse-nested])
   (unless (exact-nonnegative-integer? index)
     (error who "index must be an exact nonnegative integer, got ~v" index))
   (define len (series-len s))
@@ -238,9 +243,7 @@
        [(categorical enum)
         (string->symbol (require-ref-value who dtype (series-ref-cat s index)))]
        [(date) (require-ref-value who dtype (series-date-ref s index))]
-       [(nested) (if nested
-                     (nested who s index)
-                     (series-ref-unsupported who (series-dtype s)))]
+       [(nested) (read-nested who s index)]
        [(time)
         (define raw (compat-opt-i64->datum (series-ref-time/raw s index)))
         (require-ref-value who dtype (and raw (nanoseconds->time raw)))]

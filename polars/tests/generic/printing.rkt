@@ -210,7 +210,7 @@
     (match-define (list* shape header cells) (string-split repr "\n" #:trim? #f))
     (string-join (list* shape (string-replace header "μs" "us") cells) "\n"))
 
-  (test-case "L12: a nested series prints as Python's repr"
+  (test-case "a nested series prints as Python's repr"
     (with-default-polars-format
       (for ([row (in-list (print-cases))])
         (match-define (list label s repr) row)

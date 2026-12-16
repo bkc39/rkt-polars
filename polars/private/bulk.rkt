@@ -5,7 +5,7 @@
                   _uint16 _uint32 _uint64 _uint8 ptr-add ptr-ref)
          (only-in ffi/unsafe/alloc allocator)
          (only-in ffi/vector _f64vector f64vector-length make-f64vector)
-         (only-in racket/match match match-define)
+         (only-in racket/match match)
          (only-in racket/vector vector-copy)
          syntax/parse/define
          (only-in threading ~>>)
@@ -17,7 +17,8 @@
                   series-copy-f32 series-copy-f64 series-copy-i16 series-copy-i32
                   series-copy-i64 series-copy-i8 series-copy-str series-copy-u16
                   series-copy-u32 series-copy-u64 series-copy-u8 series-drop series-dtype
-                  series-len series-name series-null-count series-str-byte-len)
+                  series-len series-name series-null-count series-ref-unsupported
+                  series-str-byte-len)
          (only-in polars/private/resource with-raw-buffer with-release with-releases)
          (only-in polars/private/temporal
                   days->date epoch->datetime epoch->moment nanoseconds->time))
@@ -78,10 +79,12 @@
 (define (reject who message field s dtype)
   (raise-arguments-error who message field (series-name s) "dtype" dtype))
 
-(define (convertible-dtype who field s)
+(define (convertible-dtype who field s
+                           #:refuse [refuse (lambda (who dtype)
+                                              (reject who "unsupported dtype" field s dtype))])
   (define dtype (series-dtype s))
   (unless (convertible? dtype)
-    (reject who "unsupported dtype" field s dtype))
+    (refuse who dtype))
   dtype)
 
 (define (has-nulls? s)
@@ -180,21 +183,22 @@
     (checked who dtype (series-copy-decimal s start count words (* 2 count) valid (valid-len valid)))
     (collect shape count valid null-value i (decimal-ref words i scale))))
 
+(define (copy-nested who dtype copy)
+  (call/foreign-error who copy "could not copy a series of dtype ~v" dtype))
+
 (define (series-copy-list who s dtype start count offsets valid)
-  (call/foreign-error who
-                      (lambda ()
-                        (series-copy-list/raw s start count offsets (add1 count)
-                                              valid (valid-len valid)))
-                      "could not copy a series of dtype ~v" dtype))
+  (copy-nested who dtype
+               (lambda ()
+                 (series-copy-list/raw s start count offsets (add1 count)
+                                       valid (valid-len valid)))))
 
 (define (series-copy-struct who s dtype start count valid)
-  (call/foreign-error who
-                      (lambda () (series-copy-struct/raw s start count valid (valid-len valid)))
-                      "could not copy a series of dtype ~v" dtype))
+  (copy-nested who dtype
+               (lambda () (series-copy-struct/raw s start count valid (valid-len valid)))))
 
 (define (span cell-shape elements from to)
   (if (eq? cell-shape 'list)
-      (for/list ([j (in-range from to)]) (vector-ref elements j))
+      (for/list ([x (in-vector elements from to)]) x)
       (vector-copy elements from to)))
 
 (define (list-rows shape cell-shape who s dtype inner start count valid null-value)
@@ -206,17 +210,18 @@
       (collect shape count valid null-value i
                (span cell-shape elements (offset i) (offset (add1 i)))))))
 
-(define (struct-rows shape who s dtype fields start count valid null-value)
+(define (struct-rows shape who s dtype names field-dtypes start count valid null-value)
   (with-release ([frame (series-copy-struct who s dtype start count valid) dataframe-drop])
-    (define keys (for/list ([field (in-list fields)]) (string->immutable-string (car field))))
-    (define columns
-      (for/list ([field (in-list fields)])
-        (match-define (list name field-dtype) field)
-        (with-release ([column (dataframe-column frame name) series-drop])
-          (rows 'vector who column field-dtype 0 count null-value))))
-    (collect shape count valid null-value i
-             (for/hash ([key (in-list keys)] [column (in-list columns)])
-               (values key (vector-ref column i))))))
+    (with-releases ([fields ([name (in-list names)]) (dataframe-column frame name) series-drop])
+      (define-values (keys columns)
+        (for/lists (keys columns) ([name (in-list names)]
+                                   [field (in-list fields)]
+                                   [field-dtype (in-list field-dtypes)])
+          (values (string->immutable-string name)
+                  (rows 'vector who field field-dtype 0 count null-value))))
+      (collect shape count valid null-value i
+               (for/hash ([key (in-list keys)] [column (in-list columns)])
+                 (values key (vector-ref column i)))))))
 
 (define (rows shape who s dtype start count null-value
               #:scratch [scratch #f]
@@ -249,15 +254,14 @@
      (decimal-rows shape who s dtype scale start count valid null-value scratch)]
     [`(list ,inner) (list-rows shape 'list who s dtype inner start count valid null-value)]
     [`(array ,inner ,_) (list-rows shape 'vector who s dtype inner start count valid null-value)]
-    [`(struct . ,fields) (struct-rows shape who s dtype fields start count valid null-value)]
+    [`(struct (,names ,field-dtypes) ...)
+     (struct-rows shape who s dtype names field-dtypes start count valid null-value)]
     ['null (if (eq? shape 'list)
                (for/list ([_ (in-range count)]) null-value)
                (make-vector count null-value))]))
 
 (define (series-nested-value who s index)
-  (define dtype (series-dtype s))
-  (unless (convertible? dtype)
-    (error who "unsupported dtype ~v" dtype))
+  (define dtype (convertible-dtype who "series" s #:refuse series-ref-unsupported))
   (vector-ref (rows 'vector who s dtype index 1 polars-null) 0))
 
 (define (column->vector who field s null-value)

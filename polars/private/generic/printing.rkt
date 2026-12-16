@@ -12,6 +12,7 @@
          racket/list
          racket/match
          racket/string
+         (only-in polars/private/dtype-spelling nested-dtype?)
          (only-in polars/private/expr
                   expr-all expr-drop lazyframe-collect/raw lazyframe-select)
          (only-in (submod polars/private/expr-dt internal) expr-dt-strftime/who)
@@ -180,11 +181,6 @@
     [(not (zoned-datetime-dtype? dt)) (make-list shown #f)]
     [(<= len 10) (zone-abbreviations s 0 len)]
     [else (append (zone-abbreviations s 0 5) (list #f) (zone-abbreviations s (- len 5) 5))]))
-
-(define (nested-dtype? dt)
-  (match dt
-    [(cons (or 'list 'array 'struct) _) #t]
-    [_ #f]))
 
 (define (cell s dt i abbreviation)
   (call/cannot-print

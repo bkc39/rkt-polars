@@ -10,7 +10,7 @@
                   zoned-datetime-dtype?)
          (only-in polars/private/dtype-text dtype->text map-dtype-elements))
 
-(provide cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype-spec?
+(provide cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype? nested-dtype-spec?
          nested-dtype-spec/c normalize-dtype
          (contract-out [nested-dtype->text (-> nested-dtype-spec? string?)]))
 
@@ -50,12 +50,14 @@
 (define (dtype-spec? v)
   (or (flat-dtype-spec? v) (nested-dtype-spec? v)))
 
+(define (nested-dtype? v)
+  (match v
+    [(cons (or 'list 'array 'struct) _) #t]
+    [_ #f]))
+
 (define nested-dtype-spec/c
   (flat-named-contract 'nested-dtype-spec/c
-                       (lambda (v)
-                         (match v
-                           [(cons (or 'list 'array 'struct) _) (nested-dtype-spec? v)]
-                           [_ #t]))))
+                       (lambda (v) (or (not (nested-dtype? v)) (nested-dtype-spec? v)))))
 
 (define cast-spelling/c (or/c dtype-spec? 'binary 'duration))
 

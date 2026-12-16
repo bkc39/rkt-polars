@@ -12,13 +12,15 @@
          (only-in polars/tests/generic/test-fixtures rktd-value)
          (only-in threading ~>))
 
-(provide agg-frame corpus corpus-entry corpus-frame deep-null nested-data-dir nested-section print-cases
-         record-value
+(provide agg-frame corpus corpus-entry corpus-frame deep-null labelled-columns nested-data-dir
+         nested-section print-cases record-value
          (struct-out corpus-column)
-         (struct-out corpus-source))
+         (struct-out corpus-source)
+         (struct-out labelled-column))
 
 (struct corpus-source (name frame columns))
 (struct corpus-column (name dtype cells))
+(struct labelled-column (label series dtype cells))
 
 (define-runtime-path nested-data-dir "../../scribblings/data")
 
@@ -102,6 +104,13 @@
 
 (define (corpus)
   (force loaded-corpus))
+
+(define (labelled-columns)
+  (for*/list ([entry (in-list (corpus))]
+              [column (in-list (corpus-source-columns entry))])
+    (match-define (corpus-source source frame _) entry)
+    (match-define (corpus-column name dtype cells) column)
+    (labelled-column (format "~a ~a" source name) (ref frame name) dtype cells)))
 
 (define (corpus-entry name)
   (for/first ([entry (in-list (corpus))] #:when (equal? (corpus-source-name entry) name))

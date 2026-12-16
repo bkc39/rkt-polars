@@ -1284,9 +1284,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   The series printer's header labels a nested dtype as Python does, but
   with `us` for `μs`, as the flat labels do. `ref` and the conversions read
   a nested column back (#409): a List cell is a fresh list, an Array cell a
-  fresh mutable vector of its width, a Struct cell an immutable `equal?`
-  hash from each field's name (an immutable string) to its value, each leaf
-  as its flat reader gives it. `#:null` replaces a null at every depth, a
+  fresh mutable vector of its width (a width-0 cell is Racket CS's one
+  shared empty vector, so no test asserts its freshness), a Struct cell an
+  immutable `equal?` hash from each field's name (an immutable string) to
+  its value, each leaf as its flat reader gives it. `#:null` replaces a null at every depth, a
   list, element, struct or field alike. A nested dtype with a leaf the
   readers refuse (`binary`) is refused as a whole, before any copy, naming
   the column's datum. A List's inner values are cut and rebased per chunk

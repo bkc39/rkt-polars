@@ -150,7 +150,7 @@
     (error 'ref "series row slicing not supported"))
   (when (eq? key unset)
     (error 'ref "ref on a series requires an index"))
-  (series-value 'ref s key #:nested series-nested-value))
+  (series-value 'ref s key #:read-nested series-nested-value))
 
 (define (column->name d c)
   (cond

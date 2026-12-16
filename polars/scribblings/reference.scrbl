@@ -2181,12 +2181,8 @@ an implementation detail and not part of the public series API.)
   A value that cannot be shown prints as @tt{#<cannot print: reason>}, and a
   series that cannot be shown at all as @tt{#<series: cannot print:
   reason>}, where @racket[series->string] raises. A nested cell prints as
-  Python's series repr prints it: @tt{[1, 2, … 5]} for a list of more than
-  three elements, @tt{{1.5,"p"}} for a struct. Polars formats it, so its
-  leaves follow Python (@tt{true}, unescaped strings), where a flat cell
-  follows Racket (@racket[#t], an escaped string); the
-  @envvar{POLARS_FMT_TABLE_CELL_LIST_LEN} variable sets the element limit, as
-  it does for frames.
+  Python's series repr prints it, its leaves included, with
+  @envvar{POLARS_FMT_TABLE_CELL_LIST_LEN} as the element limit, as for frames.
 
   @examples[#:eval ev #:hidden
 (define nested (read-ndjson "nested.ndjson"))
@@ -2196,6 +2192,7 @@ an implementation detail and not part of the public series API.)
 
   @examples[#:eval ev #:label #f
 (~> (series '("a" "z q" "") #:name "blob") (cast 'binary))
+(series->string (ref nested "point"))
 (series->string (ref nested "deep"))]}
 
 @deftogether[(@defthing[polars-null any/c]
@@ -2278,7 +2275,8 @@ it:
        (list @racket['null] "the null value")
        (list @racket['(list dtype)] @elem{a list of @racket[dtype]'s elements})
        (list @racket['(array dtype width)]
-             @elem{a fresh mutable vector of @racket[width] @racket[dtype] elements})
+             @elem{a fresh mutable vector of @racket[width] @racket[dtype] elements
+                   (the one empty vector when @racket[width] is 0)})
        (list @racket['(struct (name dtype) ...)]
              @elem{an immutable hash from each field's name, a string, to its value}))]
 
@@ -2357,8 +2355,7 @@ The @secref["interop"] chapter of the guide walks through all of them.
   @racket[series->list] but 4096 rows at a time, so it never holds more than
   one block's buffer and a loop that stops early converts little more than it
   reads. A series is itself a sequence:
-  @racket[(for ([x s]) ....)] iterates as @racket[(in-series s)] does. A nested
-  column converts its 4096-row block in one bulk copy per leaf.
+  @racket[(for ([x s]) ....)] iterates as @racket[(in-series s)] does.
 
   @examples[#:eval ev #:label #f
 (for/list ([x (in-series xs)]) x)
@@ -3282,12 +3279,12 @@ temps
 (define ranks (series '(1 2 3 4 5)))
 (list (series-quantile ranks 0.3) (series-quantile ranks 0.3 #:interpolation 'linear))
 (eval:error (series-quantile ranks 0.3 #:interpolation 'cubic))
-(define nested
+(define grouped
   (~> (dataframe [g '(1 1 2)] [v '(3.0 4.0 5.0)])
       (group-by "g")
       (agg (col "v"))
       (ref "v")))
-(eval:error (series-quantile nested 0.5))]}
+(eval:error (series-quantile grouped 0.5))]}
 
 @defproc[(series-cast [s Series-ptr?] [dtype (or/c dtype-spec? 'binary 'duration)]) Series-ptr?]{
   Returns a copy of @racket[s] converted to @racket[dtype], given as a canonical
