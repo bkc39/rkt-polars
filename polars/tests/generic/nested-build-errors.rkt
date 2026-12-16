@@ -5,8 +5,10 @@
            racket/match
            (only-in racket/contract exn:fail:contract:blame?)
            (only-in gregor date)
-           (only-in polars cast dataframe dtype polars-null ref series series->list series-name)
+           (only-in polars
+                    cast dataframe dtype polars-null read-parquet ref series series->list series-name)
            (only-in polars/private/foreign series-drop series-drop-count)
+           (only-in polars/tests/generic/nested-fixtures nested-data-dir)
            (only-in polars/tests/test-helpers drops-during settle!))
 
   (define N polars-null)
@@ -19,6 +21,9 @@
       'built))
 
   (define binary (cast (series '("a")) 'binary))
+  (define int128 (ref (read-parquet (build-path nested-data-dir "int128.parquet")) "x"))
+  (define decimals
+    (ref (read-parquet (build-path nested-data-dir "nested-values.parquet")) "c52"))
 
   (define refusals
     `(("series: cannot infer a dtype from '(1) beside 2" ,(lambda () (series '((1) 2))))
@@ -70,7 +75,15 @@
        ,(lambda () (series '(()) #:dtype '(list binary))))
       ("series: unsupported dtype 'binary" ,(lambda () (series (list binary))))
       ("series: unsupported dtype 'binary at '(list _)"
-       ,(lambda () (series (list (list binary)) #:dtype '(list (list str)))))))
+       ,(lambda () (series (list (list binary)) #:dtype '(list (list str)))))
+      ("series: unsupported dtype 'unknown" ,(lambda () (series (list int128))))
+      ("series: unsupported dtype 'unknown at '(list _)"
+       ,(lambda () (series (list (list int128)) #:dtype '(list (list i64)))))
+      ("series: unsupported dtype '(list (decimal 10 2))" ,(lambda () (series (list decimals))))
+      ("series: expected int64/c, given \"x\" at '(struct (\"a\" _))"
+       ,(lambda () (series (list (hash "a" "x" "b" 1)) #:dtype '(struct [a i64]))))
+      ("series: a hash names field \"a\" twice"
+       ,(lambda () (series (list (hash 'b 1 "b" 2 'a 3 "a" 4)))))))
 
   (test-case "each refusal is its one-line contract error, never blame"
     (for ([row (in-list refusals)])

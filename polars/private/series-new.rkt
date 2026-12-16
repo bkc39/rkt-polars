@@ -16,7 +16,7 @@
          (for-syntax racket/base racket/syntax syntax/parse))
 
 (provide (except-out (all-defined-out)
-                     bool/null->u8 build-nested new-series new-series/valid series-new-array
+                     bool/null->u8 call/nested-reason new-series new-series/valid series-new-array
                      series-new-array/raw series-new-list series-new-list/raw series-new-null
                      series-new-struct series-new-struct/raw strings->series valid-length
                      vector-has-null?
@@ -221,44 +221,40 @@
 
 (define-series-constructors ymdhms _YMDHMS default-ymdhms)
 
+(define (valid-length valid)
+  (if valid (bytes-length valid) 0))
+
 (define-compat series-new-list/raw
-  (_fun _Series-ptr _pointer _size _bytes _size -> _Series-ptr/null)
+  (_fun _Series-ptr (offsets : (_list i _int64)) (_size = (length offsets))
+        (valid : _bytes) (_size = (valid-length valid))
+        -> _Series-ptr/null)
   #:c-id series_new_list
   #:wrap (allocator series-drop))
 
 (define-compat series-new-array/raw
-  (_fun _Series-ptr _size _size _bytes _size -> _Series-ptr/null)
+  (_fun _Series-ptr _size _size (valid : _bytes) (_size = (valid-length valid))
+        -> _Series-ptr/null)
   #:c-id series_new_array
   #:wrap (allocator series-drop))
 
 (define-compat series-new-struct/raw
-  (_fun (fields : (_list i _Series-ptr)) (_size = (length fields)) _size _bytes _size
+  (_fun (fields : (_list i _Series-ptr)) (_size = (length fields)) _size
+        (valid : _bytes) (_size = (valid-length valid))
         -> _Series-ptr/null)
   #:c-id series_new_struct
   #:wrap (allocator series-drop))
 
-(define (valid-length valid)
-  (if valid (bytes-length valid) 0))
+(define (call/nested-reason who dtype thunk)
+  (call/foreign-error who thunk "could not build a series of dtype ~v" dtype))
 
-(define (build-nested who dtype build)
-  (call/foreign-error who build "could not build a series of dtype ~v" dtype))
-
-(define (series-new-list who dtype inner offsets rows valid)
-  (with-raw-buffer ([buffer (add1 rows) _int64])
-    (for ([offset (in-list offsets)] [i (in-naturals)])
-      (ptr-set! buffer _int64 i offset))
-    (build-nested who dtype
-                  (lambda ()
-                    (series-new-list/raw inner buffer (add1 rows) valid (valid-length valid))))))
+(define (series-new-list who dtype inner offsets valid)
+  (call/nested-reason who dtype (lambda () (series-new-list/raw inner offsets valid))))
 
 (define (series-new-array who dtype inner width rows valid)
-  (build-nested who dtype
-                (lambda () (series-new-array/raw inner width rows valid (valid-length valid)))))
+  (call/nested-reason who dtype (lambda () (series-new-array/raw inner width rows valid))))
 
 (define (series-new-struct who dtype fields rows valid)
-  (build-nested who dtype
-                (lambda () (series-new-struct/raw fields rows valid (valid-length valid)))))
+  (call/nested-reason who dtype (lambda () (series-new-struct/raw fields rows valid))))
 
 (module+ internal
-  (provide series-new-array series-new-array/raw series-new-list series-new-list/raw
-           series-new-null series-new-struct series-new-struct/raw strings->series))
+  (provide series-new-array series-new-list series-new-null series-new-struct strings->series))

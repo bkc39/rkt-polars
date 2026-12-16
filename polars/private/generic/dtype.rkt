@@ -6,28 +6,23 @@
 (require racket/match
          (only-in racket/contract flat-contract-with-explanation raise-blame-error)
          (only-in racket/contract/base
-                  and/c contract-name flat-contract-predicate integer-in or/c rename-contract
-                  unsupplied-arg?)
+                  and/c contract-name flat-contract-predicate integer-in or/c unsupplied-arg?)
          (only-in racket/function negate)
-         (only-in gregor date? datetime? moment?)
-         (only-in gregor/period period?)
-         (only-in gregor/time time?)
          (only-in racket/sequence sequence-length)
-         (only-in polars/private/c-integer
-                  int16/c int32/c int64-min int64/c int8/c uint16/c uint32/c uint64-max uint64/c
-                  uint8/c)
+         (only-in polars/private/c-integer int64-min int64/c uint64-max uint64/c)
          (only-in polars/private/dtype-spelling dtype-aliases nested-dtype-spec?)
          polars/private/foreign
          (only-in polars/private/resource with-release)
          polars/private/series
          (only-in polars/private/temporal temporal-value-dtype temporal-values-dtype)
+         (only-in polars/private/generic/construction-errors
+                  integer-dtype-ranges present-values raise-construction)
          syntax/parse/define
          (for-syntax racket/base syntax/parse))
 
-(provide dtype->constructor infer-dtype coerce-elements
+(provide dtype->constructor infer-flat-dtype coerce-elements element-list
          numeric-dtypes numeric-dtype? temporal-dtype?
-         define-enum series-elements/c
-         common-kind leaf-check raise-construction show-value)
+         define-enum series-elements/c)
 
 (begin-for-syntax
   (define-syntax-class enum-category
@@ -41,65 +36,25 @@
               "duplicate enum category"
   (define name '(enum category.symbol ...)))
 
-(define (show-value v)
-  (if (Series-ptr? v)
-      (format "a series of dtype ~e" (series-dtype v))
-      (format "~e" v)))
-
-(define (raise-construction who at fmt . args)
-  (raise (exn:fail:contract
-          (format "~a: ~a~a" who (apply format fmt args) (if at (format " at ~e" at) ""))
-          (current-continuation-marks))))
-
-(define (value-kind v)
-  (cond
-    [(or (list? v) (vector? v) (Series-ptr? v)) 'list-like]
-    [(hash? v) 'hash]
-    [(boolean? v) 'boolean]
-    [(real? v) 'real]
-    [(string? v) 'string]
-    [(symbol? v) 'symbol]
-    [(date? v) 'date]
-    [(time? v) 'time]
-    [(or (datetime? v) (moment? v)) 'datetime]
-    [(period? v) 'period]
-    [else 'other]))
-
-(define (common-kind who vals at)
-  (define kind (value-kind (car vals)))
-  (match (findf (lambda (v) (not (eq? (value-kind v) kind))) vals)
-    [#f kind]
-    [other (raise-construction who at "cannot infer a dtype from ~a beside ~a"
-                               (show-value (car vals)) (show-value other))]))
-
-(define (inferred-integer-dtype who vals at)
+(define (inferred-integer-dtype who vals position)
   (define wide (findf (negate series-integer/c) vals))
   (cond
-    [wide (raise-construction who at "expected ~a, given ~e" (contract-name series-integer/c) wide)]
+    [wide (raise-construction who position "expected ~a, given ~e"
+                              (contract-name series-integer/c) wide)]
     [(andmap int64/c vals) 'int64]
     [(andmap uint64/c vals) 'uint64]
-    [else (raise-construction who at "expected int64/c beside a negative integer, given ~e"
+    [else (raise-construction who position "expected int64/c beside a negative integer, given ~e"
                               (findf (negate int64/c) vals))]))
 
-(define (infer-dtype who elements #:at [at #f])
-  (define vals (filter (negate polars-null?) (element-list elements)))
-  (define kind (and (pair? vals) (common-kind who vals at)))
-  (cond
-    [(not kind) 'null]
-    [(eq? kind 'boolean) 'boolean]
-    [(and (eq? kind 'real) (andmap exact-integer? vals)) (inferred-integer-dtype who vals at)]
-    [(eq? kind 'real) 'float64]
-    [(eq? kind 'string) 'string]
-    [(eq? kind 'symbol) 'categorical]
-    [(temporal-values-dtype vals)]
-    [else (raise-construction who at "cannot infer a dtype from ~e"
-                              (or (findf (negate temporal-value-dtype) vals) (car vals)))]))
-
-(define integer-dtype-ranges
-  (for/hash ([dtype (in-list '(int8 int16 int32 int64 uint8 uint16 uint32 uint64))]
-             [range (in-list (list int8/c int16/c int32/c int64/c uint8/c uint16/c uint32/c
-                                   uint64/c))])
-    (values dtype (rename-contract range (string->symbol (format "~a/c" dtype))))))
+(define (infer-flat-dtype who kind vals position)
+  (match kind
+    ['boolean 'boolean]
+    ['real (if (andmap exact-integer? vals) (inferred-integer-dtype who vals position) 'float64)]
+    ['string 'string]
+    ['symbol 'categorical]
+    [_ (or (temporal-values-dtype vals)
+           (raise-construction who position "cannot infer a dtype from ~e"
+                               (or (findf (negate temporal-value-dtype) vals) (car vals))))]))
 
 (define series-integer/c (integer-in int64-min uint64-max))
 
@@ -112,7 +67,7 @@
   (raise-blame-error blame elements '(expected: "~a" given: "~e") expected given))
 
 (define (inferred-integers-explanation elements)
-  (define present (filter (negate polars-null?) (element-list elements)))
+  (define present (present-values (element-list elements)))
   (define integers? (andmap exact-integer? present))
   (define wide (and integers? (memf (negate series-integer/c) present)))
   (cond
@@ -155,22 +110,6 @@
                                                  #:name 'series-elements/c)))]
     [else elements/c]))
 
-(define leaf-predicates
-  (hash 'float32 real? 'float64 real? 'boolean boolean? 'string string? 'date date? 'time time?
-        'null (rename-contract (lambda (_) #f) 'polars-null?)))
-
-(define (leaf-predicate dtype)
-  (match dtype
-    [(or 'categorical (? enum-dtype?)) (or/c string? symbol?)]
-    [`(datetime . ,_) (or/c datetime? date? moment?)]
-    [`(duration . ,_) period?]
-    [_ (or (hash-ref integer-dtype-ranges dtype #f) (hash-ref leaf-predicates dtype))]))
-
-(define (leaf-check who dtype v at)
-  (define predicate (leaf-predicate dtype))
-  (unless ((flat-contract-predicate predicate) v)
-    (raise-construction who at "expected ~a, given ~a" (contract-name predicate) (show-value v)))
-  v)
 
 (define (dtype->constructor who canonical vec?)
   (case canonical
