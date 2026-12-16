@@ -17,8 +17,8 @@
       (dataframe [tags '(("a" "z") () ("q"))]
                  [point (list (hash "x" 1.5 "y" "p") N (hash 'x -2.0))]
                  [pair (list '(1 2) (vector 3 N) N) #:dtype '(array i64 2)]
-                 [(list (list (hash "s" '(1 2)))) #:name "nested"
-                                                  #:dtype '(list (struct [s (list u8)]))]))
+                 [(list (list (hash "s" '(1 2))) '() N) #:name "nested"
+                                                        #:dtype '(list (struct [s (list u8)]))]))
     (check-equal? (column-names frame) '("tags" "point" "pair" "nested"))
     (check-equal? (column-of frame "tags") '((list string) (("a" "z") () ("q"))))
     (check-equal? (column-of frame "point")
@@ -26,7 +26,7 @@
                     (,(hash "x" 1.5 "y" "p") ,N ,(hash "x" -2.0 "y" N))))
     (check-equal? (column-of frame "pair") `((array int64 2) (#(1 2) #(3 ,N) ,N)))
     (check-equal? (column-of frame "nested")
-                  `((list (struct ("s" (list uint8)))) ((,(hash "s" '(1 2)))))))
+                  `((list (struct ("s" (list uint8)))) ((,(hash "s" '(1 2))) () ,N))))
 
   (test-case "a sequence clause of hashes is a struct column"
     (check-equal? (column-of (dataframe [h (in-list (list (hash "a" 1) (hash "a" 2)))]) "h")
