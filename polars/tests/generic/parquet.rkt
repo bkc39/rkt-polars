@@ -28,7 +28,8 @@
            (only-in polars/tests/generic/test-fixtures
                     apply-keywords column contains-all? dtypes-of explain-failure frame frame=?
                     keyword-rejected? message-of polars-null)
-           (only-in polars/tests/generic/nested-fixtures corpus)
+           (only-in polars/tests/generic/nested-fixtures
+                    corpus-column corpus-entry corpus-source)
            (only-in (submod polars/tests/generic/test-fixtures test)
                     check-nul-names-round-trip check-staged-write eager-and-scan eager-reader))
 
@@ -388,12 +389,12 @@
 
   (test-case "nested columns written to Parquet read back as Python read them"
     (for ([source (in-list '("nested-nulls.ndjson" "nested-values.parquet"))])
-      (match-define (list _ frame columns) (assoc source (corpus)))
+      (match-define (corpus-source _ frame columns) (corpus-entry source))
       (define copy (build-path scratch "nested.parquet"))
       (write-parquet frame copy)
       (define back (read-parquet copy))
       (for ([column (in-list columns)])
-        (match-define (list name column-dtype expected) column)
+        (match-define (corpus-column name column-dtype expected) column)
         (check-equal? (dtype (ref back name)) column-dtype (format "~a ~a" source name))
         (check-equal? (series->list (ref back name)) expected (format "~a ~a" source name)))
       (delete-file copy)))

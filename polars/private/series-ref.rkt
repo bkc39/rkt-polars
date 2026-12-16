@@ -203,7 +203,7 @@
   #:c-id series_cell_text)
 
 (define (series-cell-text who s index)
-  (error 'unimplemented))
+  (call/foreign-error who (lambda () (series-cell-text/raw s index)) "cannot print row ~a" index))
 
 (define (series-ref s index)
   (series-value 'series-ref s index))

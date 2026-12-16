@@ -19,7 +19,9 @@
                     series-new-str series-new-str/vec series-ref)
            (only-in polars/private/resource with-raw-buffer)
            (only-in polars/tests/gc-pressure call-with-collections)
-           (only-in polars/tests/generic/nested-fixtures corpus nested-data-dir)
+           (only-in polars/tests/generic/nested-fixtures
+                    corpus corpus-column corpus-frame corpus-source corpus-source-columns
+                    nested-data-dir)
            (only-in polars/tests/test-helpers drops-during drops-once settle!))
 
   (define (gappy-ints n)
@@ -118,15 +120,15 @@
   (check-exn #rx"^series-ref: cannot read a datetime in \"Europe/Brussels\": polars panicked: "
              (lambda () (series-ref past-chrono-zoned 0)))
 
-  (define nested-frame (cadr (assoc "nested.ndjson" (corpus))))
+  (define nested-frame (corpus-frame "nested.ndjson"))
   (define tags (ref nested-frame "tags"))
   (define point (ref nested-frame "point"))
 
   (define (nested-columns)
     (for*/list ([entry (in-list (corpus))]
-                [column (in-list (caddr entry))])
-      (match-define (list source frame _) entry)
-      (match-define (list name column-dtype _) column)
+                [column (in-list (corpus-source-columns entry))])
+      (match-define (corpus-source source frame _) entry)
+      (match-define (corpus-column name column-dtype _) column)
       (list (format "~a ~a" source name) (ref frame name) column-dtype)))
 
   (define prices (ref (read-parquet (build-path nested-data-dir "produce.parquet")) "price"))
@@ -146,7 +148,8 @@
        (list (add1 s) f)]
       [`(struct . ,fields)
        (for/fold ([s 0] [f 1] #:result (list s f)) ([field (in-list fields)])
-         (match-define (list s* f*) (copies (cadr field)))
+         (match-define (list _ field-dtype) field)
+         (match-define (list s* f*) (copies field-dtype))
          (values (+ s 1 s*) (+ f f*)))]
       [_ (list (flat-cost column-dtype) 0)]))
 

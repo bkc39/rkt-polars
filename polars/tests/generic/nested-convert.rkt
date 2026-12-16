@@ -13,7 +13,9 @@
                   series->vector slice sort tail vstack with-columns)
            (prefix-in bulk: (only-in polars/private/bulk in-series))
            (only-in polars/private/foreign series-drop-count)
-           (only-in polars/tests/generic/nested-fixtures corpus deep-null nested-data-dir)
+           (only-in polars/tests/generic/nested-fixtures
+                    corpus corpus-column corpus-column-cells corpus-column-name corpus-source
+                    corpus-source-columns deep-null nested-data-dir)
            (only-in polars/tests/test-helpers drops-during)
            (only-in threading ~>))
 
@@ -26,9 +28,9 @@
 
   (define (corpus-columns)
     (for*/list ([entry (in-list (corpus))]
-                [column (in-list (caddr entry))])
-      (match-define (list source frame _) entry)
-      (match-define (list name column-dtype expected) column)
+                [column (in-list (corpus-source-columns entry))])
+      (match-define (corpus-source source frame _) entry)
+      (match-define (corpus-column name column-dtype expected) column)
       (list (format "~a ~a" source name) (ref frame name) column-dtype expected)))
 
   (test-case "L1: every column reads back as Python's to_list"
@@ -45,11 +47,11 @@
       (check-equal? (for/list ([x c]) x) expected label)
       (check-equal? (for/list ([i (in-range (len c))]) (ref c i)) expected label))
     (for ([entry (in-list (corpus))])
-      (match-define (list source frame columns) entry)
-      (define names (map car columns))
-      (define expected (map caddr columns))
+      (match-define (corpus-source source frame columns) entry)
+      (define names (map corpus-column-name columns))
+      (define expected (map corpus-column-cells columns))
       (define (nth j) (for/list ([cells (in-list expected)]) (list-ref cells j)))
-      (define height (length (car expected)))
+      (define height (len frame))
       (check-equal? (dataframe->rows frame)
                     (for/list ([j (in-range height)]) (list->vector (nth j)))
                     source)
@@ -90,10 +92,10 @@
 
   (test-case "L4: a column of several chunks reads as one"
     (for ([entry (in-list (corpus))])
-      (match-define (list source frame columns) entry)
+      (match-define (corpus-source source frame columns) entry)
       (define twice (vstack frame frame))
       (for ([column (in-list columns)])
-        (match-define (list name _ expected) column)
+        (match-define (corpus-column name _ expected) column)
         (check-windows (format "~a ~a twice" source name) (ref twice name)
                        (append expected expected)))))
 
@@ -112,7 +114,8 @@
        (check-equal? (hash-count cell) (length fields) label)
        (for ([key (in-list (hash-keys cell))]) (check-true (immutable? key) label))
        (for ([field (in-list fields)])
-         (check-shape label (hash-ref cell (car field)) (cadr field)))]
+         (match-define (list name field-dtype) field)
+         (check-shape label (hash-ref cell name) field-dtype))]
       [(_ _) (void)]))
 
   (define (arrays cell)
@@ -185,7 +188,7 @@
       (check-equal? (vector->list (series->vector c #:null u)) deep label)
       (check-equal? (for/list ([x (in-series c #:null u)]) x) deep label))
     (for ([entry (in-list (corpus))])
-      (match-define (list source frame _) entry)
+      (match-define (corpus-source source frame _) entry)
       (check-equal? (dataframe->rows frame #:null u) (deep-null (dataframe->rows frame) u) source)
       (check-equal? (dataframe->rows frame #:null u #:named? #t)
                     (deep-null (dataframe->rows frame #:named? #t) u)
@@ -195,7 +198,8 @@
                     source)
       (check-equal? (dataframe->columns frame #:null u)
                     (for/list ([column (in-list (dataframe->columns frame))])
-                      (cons (car column) (deep-null (cdr column) u)))
+                      (match-define (cons name cells) column)
+                      (cons name (deep-null cells u)))
                     source)
       (check-equal? (dataframe->hash frame #:null u) (deep-null (dataframe->hash frame) u) source)))
 

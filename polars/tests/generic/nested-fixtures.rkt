@@ -3,7 +3,7 @@
 (require racket/runtime-path
          (only-in racket/file file->value)
          (only-in racket/list make-list range remove-duplicates)
-         (only-in racket/match == match match* match-define)
+         (only-in racket/match == match match* match-define match-let)
          (only-in racket/promise delay force)
          (only-in gregor moment)
          (only-in polars
@@ -12,7 +12,13 @@
          (only-in polars/tests/generic/test-fixtures rktd-value)
          (only-in threading ~>))
 
-(provide agg-frame corpus deep-null nested-data-dir nested-section print-cases record-value)
+(provide agg-frame corpus corpus-entry corpus-frame deep-null nested-data-dir nested-section print-cases
+         record-value
+         (struct-out corpus-column)
+         (struct-out corpus-source))
+
+(struct corpus-source (name frame columns))
+(struct corpus-column (name dtype cells))
 
 (define-runtime-path nested-data-dir "../../scribblings/data")
 
@@ -82,18 +88,28 @@
 
 (define (load-corpus)
   (define rows (nested-section 'columns))
-  (for/list ([source (in-list (remove-duplicates (map car rows)))])
-    (define mine (filter (lambda (row) (equal? (car row) source)) rows))
-    (list source
-          (cast-frame (source-frame source) mine)
-          (for/list ([row (in-list mine)])
-            (match-define (list _ name _ dtype cells) row)
-            (list name dtype (for/list ([cell (in-list cells)]) (record-value cell dtype)))))))
+  (define (source-of row) (match-let ([(cons source _) row]) source))
+  (for/list ([source (in-list (remove-duplicates (map source-of rows)))])
+    (define mine (filter (lambda (row) (equal? (source-of row) source)) rows))
+    (corpus-source source
+                   (cast-frame (source-frame source) mine)
+                   (for/list ([row (in-list mine)])
+                     (match-define (list _ name _ dtype cells) row)
+                     (corpus-column name dtype
+                                    (for/list ([cell (in-list cells)])
+                                      (record-value cell dtype)))))))
 
 (define loaded-corpus (delay (load-corpus)))
 
 (define (corpus)
   (force loaded-corpus))
+
+(define (corpus-entry name)
+  (for/first ([entry (in-list (corpus))] #:when (equal? (corpus-source-name entry) name))
+    entry))
+
+(define (corpus-frame name)
+  (corpus-source-frame (corpus-entry name)))
 
 (define (print-cases)
   (define frames (make-hash))

@@ -5,7 +5,8 @@
                   _uint16 _uint32 _uint64 _uint8 ptr-add ptr-ref)
          (only-in ffi/unsafe/alloc allocator)
          (only-in ffi/vector _f64vector f64vector-length make-f64vector)
-         (only-in racket/match match)
+         (only-in racket/match match match-define)
+         (only-in racket/vector vector-copy)
          syntax/parse/define
          (only-in threading ~>>)
          (only-in polars/private/foreign
@@ -180,16 +181,42 @@
     (collect shape count valid null-value i (decimal-ref words i scale))))
 
 (define (series-copy-list who s dtype start count offsets valid)
-  (error 'unimplemented))
+  (call/foreign-error who
+                      (lambda ()
+                        (series-copy-list/raw s start count offsets (add1 count)
+                                              valid (valid-len valid)))
+                      "could not copy a series of dtype ~v" dtype))
 
 (define (series-copy-struct who s dtype start count valid)
-  (error 'unimplemented))
+  (call/foreign-error who
+                      (lambda () (series-copy-struct/raw s start count valid (valid-len valid)))
+                      "could not copy a series of dtype ~v" dtype))
+
+(define (span cell-shape elements from to)
+  (if (eq? cell-shape 'list)
+      (for/list ([j (in-range from to)]) (vector-ref elements j))
+      (vector-copy elements from to)))
 
 (define (list-rows shape cell-shape who s dtype inner start count valid null-value)
-  (error 'unimplemented))
+  (with-raw-buffer ([offsets (add1 count) _int64])
+    (with-release ([inner-series (series-copy-list who s dtype start count offsets valid)
+                                 series-drop])
+      (define (offset i) (ptr-ref offsets _int64 i))
+      (define elements (rows 'vector who inner-series inner 0 (offset count) null-value))
+      (collect shape count valid null-value i
+               (span cell-shape elements (offset i) (offset (add1 i)))))))
 
 (define (struct-rows shape who s dtype fields start count valid null-value)
-  (error 'unimplemented))
+  (with-release ([frame (series-copy-struct who s dtype start count valid) dataframe-drop])
+    (define keys (for/list ([field (in-list fields)]) (string->immutable-string (car field))))
+    (define columns
+      (for/list ([field (in-list fields)])
+        (match-define (list name field-dtype) field)
+        (with-release ([column (dataframe-column frame name) series-drop])
+          (rows 'vector who column field-dtype 0 count null-value))))
+    (collect shape count valid null-value i
+             (for/hash ([key (in-list keys)] [column (in-list columns)])
+               (values key (vector-ref column i))))))
 
 (define (rows shape who s dtype start count null-value
               #:scratch [scratch #f]
@@ -228,7 +255,10 @@
                (make-vector count null-value))]))
 
 (define (series-nested-value who s index)
-  (error 'unimplemented))
+  (define dtype (series-dtype s))
+  (unless (convertible? dtype)
+    (error who "unsupported dtype ~v" dtype))
+  (vector-ref (rows 'vector who s dtype index 1 polars-null) 0))
 
 (define (column->vector who field s null-value)
   (rows 'vector who s (convertible-dtype who field s) 0 (series-len s) null-value))
