@@ -70,8 +70,10 @@
       '';
 
       # Resyntax is pinned so that a new upstream rule cannot turn an unrelated
-      # PR red; its dependencies come from the catalog.
-      resyntaxSource = "https://github.com/jackfirth/resyntax.git#40f3497321f8590eb6a0b7c7984a9116323b7ebf";
+      # PR red; its dependencies come from the catalog.  The pin is branch
+      # `fast` of bkc39/resyntax: upstream, faster, with --jobs, --cache and
+      # --make.
+      resyntaxSource = "https://github.com/bkc39/resyntax.git#f6f1c61a90ca472bc95f2ffedf4d8a1f5477f951";
       lintSetup = pkgs: ''
         lint_id=$(printf '%s' "${resyntaxSource}" | ${pkgs.coreutils}/bin/sha256sum | cut -c1-16)
         lint_stamp="$PLTUSERHOME/.resyntax-installed-$lint_id"

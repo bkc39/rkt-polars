@@ -3,9 +3,11 @@
 # The resyntax gate: the project's suite (lint/, module path `lint`) over
 # the Racket sources, red on any suggestion.  `resyntax analyze` exits 0
 # whether or not it suggests anything, and also when it skips a file or
-# drops a file's suggestions, so its output is matched for all three.  Files
-# are analyzed one per process, RESYNTAX_JOBS (default: every core) at a
-# time.  Runs in the dev shell, which installs Resyntax.
+# drops a file's suggestions, so its output is matched for all three.
+# RESYNTAX_JOBS (default: every core) files are analyzed at a time.  Outside
+# CI, files unchanged since an earlier run are skipped, through a cache in
+# ~/.cache/resyntax; it misses a change to a macro that an unchanged file
+# uses.  Runs in the dev shell, which installs Resyntax.
 #
 # Usage: scripts/resyntax-lint.sh          report, exit 1 on any suggestion
 #        scripts/resyntax-lint.sh fix      apply the suggestions in place
@@ -17,10 +19,6 @@ dirs=(polars examples user-guide bench scripts)
 suite=(--refactoring-suite lint polars-style --analyzer-timeout 30000)
 
 case "${1:-}" in
-  --one)
-    resyntax "$2" --file "$4" "${suite[@]}" > "$3/$(printf '%s' "$4" | tr / _).log" 2>&1
-    exit
-    ;;
   "") command=analyze ;;
   fix) command=fix ;;
   *)
@@ -30,34 +28,47 @@ case "${1:-}" in
 esac
 
 jobs=${RESYNTAX_JOBS:-$(nproc)}
-out_dir=$(mktemp -d)
-trap 'rm -rf "$out_dir"' EXIT
-
 # info.rkt files are `#lang info`, which Resyntax skips.
 sources() {
   find "${dirs[@]}" -name '*.rkt' -not -name info.rkt -not -path '*/compiled/*' -print0
 }
 
 # Stale or foreign bytecode would be recompiled in memory by every process.
-# lint/ itself stays uncompiled (lint/info.rkt).
+# Not resyntax's --make, which would compile lint/ too (lint/info.rkt).
 sources | xargs -0 raco make -j "$jobs"
 
-# Largest first, so that the longest analyses do not start last.
-status=0
-sources \
-  | xargs -0 ls -S \
-  | xargs -n 1 -P "$jobs" \
-      bash "$PWD/scripts/resyntax-lint.sh" --one "$command" "$out_dir" \
-  || status=$?
+targets=()
+while IFS= read -r -d '' file; do
+  targets+=(--file "$file")
+done < <(sources)
+if [ ${#targets[@]} -eq 0 ]; then
+  echo "resyntax-lint: no Racket sources under ${dirs[*]}" >&2
+  exit 2
+fi
+flags=(--jobs "$jobs")
+if [ -z "${CI:-}" ]; then
+  flags+=(--cache "${XDG_CACHE_HOME:-$HOME/.cache}/resyntax")
+fi
 
-out=$(cat "$out_dir"/*.log)
+status=0
+out=$(resyntax analyze "${flags[@]}" "${targets[@]}" "${suite[@]}" 2>&1) || status=$?
 printf '%s\n' "$out"
 if [ "$status" -ne 0 ]; then
-  echo "resyntax-lint: resyntax $command failed on at least one file (xargs exit $status)" >&2
+  echo "resyntax-lint: resyntax exited $status without completing the analysis" >&2
   exit "$status"
 fi
+
 if [ "$command" = fix ]; then
-  exit 0
+  targets=()
+  while IFS= read -r file; do
+    targets+=(--file "$file")
+  done < <(sed -nE 's/^resyntax: (.*\.rkt):[0-9]+:[0-9]+ \[.*/\1/p' <<< "$out" | sort -u)
+  if [ ${#targets[@]} -eq 0 ]; then
+    echo "resyntax-lint: nothing to fix"
+    exit 0
+  fi
+  resyntax fix "${targets[@]}" "${suite[@]}"
+  exit
 fi
 
 timeouts=$(grep -c "timed out" <<< "$out" || true)

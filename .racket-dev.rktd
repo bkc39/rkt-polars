@@ -46,6 +46,8 @@
   ;; No define-syntax-rule or syntax-rules in the Racket sources.  A grep, so
   ;; no shell.
   (no-syntax-rule ("bash scripts/no-syntax-rule.sh" #:shell ""))
+  ;; scripts/resyntax-lint.sh with resyntax and raco stubbed.  Plain bash.
+  (resyntax-lint-test ("bash scripts/resyntax-lint-test.sh" #:shell ""))
   ;; No test submodule under polars/private: its tests live in the mirrored
   ;; file under polars/tests.  A grep, so no shell.
   (no-inline-tests ("bash scripts/no-inline-tests.sh" #:shell ""))
@@ -86,8 +88,8 @@
   ;; elsewhere cannot fail it.  Plain bash, raco stubbed.
   (dependency-catalogs ("bash scripts/dependency-catalogs-test.sh" #:shell ""))
   ;; The project's Resyntax suite (lint/) over the same trees, red on any
-  ;; suggestion; `scripts/resyntax-lint.sh fix` applies them.  It takes
-  ;; minutes, so it is not a push gate; CI runs it.
+  ;; suggestion; `scripts/resyntax-lint.sh fix` applies them.  Unchanged
+  ;; files come from ~/.cache/resyntax, but not in CI, which runs it too.
   (resyntax      "scripts/resyntax-lint.sh")
   (lint-test     "raco test lint")
   ;; The CI-equivalent: cargo tests, the Racket build with docs, rustfmt, the
@@ -101,4 +103,4 @@
   ;; line or any op over its allowance (bench/allowances.rkt).  Its ratios
   ;; mean something only on a quiet host.
   (bench-strict  "nix run .#bench -- --strict"))
- (push-gates (no-syntax-rule no-inline-tests rustls-only no-dynamic-wind shell-lint grep-gates-test docs-check-test devshell-home install-native-libs stage-native-package release-gates dependency-catalogs compile test examples fmt)))
+ (push-gates (no-syntax-rule no-inline-tests rustls-only no-dynamic-wind shell-lint grep-gates-test docs-check-test resyntax-lint-test devshell-home install-native-libs stage-native-package release-gates dependency-catalogs compile test examples fmt)))
