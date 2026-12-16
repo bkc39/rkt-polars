@@ -5,6 +5,7 @@
            racket/file
            racket/runtime-path
            (only-in racket/list make-list)
+           (only-in racket/match match-define)
            (only-in gregor date datetime moment)
            (prefix-in contracted: polars/private/generic/json)
            (only-in (submod polars/private/generic/json internal)
@@ -501,5 +502,27 @@
      (check-equal? (column-names (read-with nul-plain `((#:row-index-name . ,n)
                                                         (#:include-file-paths . ,n2))))
                    (list n "s" n2) label)))
+
+
+  (define nested-record
+    (call-with-input-file (build-path data-dir "nested-dtype-expected.rktd") read))
+  (for ([schema (in-list (hash-ref nested-record 'schemas))])
+    (match-define (list file dtypes) schema)
+    (define path (build-path data-dir file))
+    (define frame (if (regexp-match? #rx"ndjson$" file) (read-ndjson path) (read-json path)))
+    (check-equal? (dtypes-of frame) dtypes file))
+  (check-equal? (dtype (ref (read-json (build-path data-dir "nested.json")) "empty")) '(struct))
+
+  (define missing (build-path scratch "absent.json"))
+  (for ([call (in-list
+               (list (lambda () (contracted:read-json missing #:schema '(("p" . (struct [x i64])))))
+                     (lambda () (contracted:read-json missing
+                                                      #:schema-overrides '(("p" . (list i64)))))
+                     (lambda () (contracted:read-ndjson missing
+                                                        #:schema '(("p" . (struct [x i64])))))
+                     (lambda ()
+                       (contracted:scan-ndjson missing #:schema-overrides '(("p" . (list i64)))))))]
+        [who (in-list '(read-json read-json read-ndjson scan-ndjson))])
+    (check-exn (contract-violation-of who) call (format "~a" who)))
 
   (delete-directory/files scratch))

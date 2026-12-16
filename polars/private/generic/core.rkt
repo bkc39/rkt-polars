@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require racket/generic
-         (only-in racket/contract/base ->i contract-out)
+         (only-in racket/contract/base ->i and/c contract-out)
          (only-in racket/list check-duplicates)
          syntax/parse/define
          (for-syntax racket/base)
@@ -12,13 +12,14 @@
          (only-in (submod polars/private/foreign internal) dataframe-column/who dataframe-select/who)
          (only-in polars/private/resource utf-8-name/c)
          polars/private/generic/dtype
-         (only-in polars/private/dtype-spelling normalize-dtype)
+         (only-in polars/private/dtype-spelling nested-dtype-spec/c normalize-dtype)
          polars/private/generic/printing)
 
 (provide (except-out (all-defined-out) series series-of)
          (contract-out
           [series (->i ([elements (dtype) (series-elements/c dtype)])
-                       (#:name [name utf-8-name/c] #:dtype [dtype datetime-zone/c])
+                       (#:name [name utf-8-name/c]
+                        #:dtype [dtype (and/c datetime-zone/c nested-dtype-spec/c)])
                        [result series?])]))
 
 (define unset (gensym 'unset))

@@ -111,7 +111,10 @@ a column name, which the verb lifts with @racket[col].
       @tt{pl.col(pl.Datetime)} and @tt{pl.Datetime("us", "*")} do (#171).
       @racket['categorical] is every categorical column, and an
       @racket['(enum ....)] dtype the columns of exactly that Enum
-      (@secref["ref-categorical"]).}
+      (@secref["ref-categorical"]). Given a @tech{nested dtype},
+      @racket[dtype-spec?] holds and @racket[col] selects the columns of
+      exactly that dtype (@secref["ref-nested"]); @racket['binary] and
+      @racket['duration] are spellings only as a nested dtype's leaves.}
     @item{A regexp is every column whose name matches
       (@tt{pl.col("^sepal_.*$")}), keeping the regexp's Racket meaning:
       @racket[(col rx)] selects exactly the names
@@ -160,6 +163,8 @@ a column name, which the verb lifts with @racket[col].
              ["height" '(1.56 1.77 1.65)]))
 (select people (* (col 'float64) 1.1))
 (list (dtype-spec? 'f64) (dtype-spec? 'float))
+(dtype-spec? '(struct [a i64] [b (list str)]))
+(dtype-spec? '(struct [a i64] ["a" str]))
 (select people (col "^.*ght$"))
 (select people (col #rx"^he"))
 (select people (col #px"^\\w+t$"))
@@ -590,6 +595,11 @@ total
   @racket[display-dataframe], @racket[expr->string] and a cast to
   @racket['string] raise it.
 
+  A @tech{nested dtype} target casts recursively. A target with an Enum
+  anywhere is strict, as a cast to an Enum is; any other is non-strict.
+  Polars has one strictness flag per cast, so an Enum leaf makes the
+  target's other leaves strict too.
+
   @examples[#:eval ev
 (~> (dataframe [v '(1 2 3)])
     (with-columns (cast "v" 'float64)))
@@ -611,7 +621,14 @@ total
 (define far-zoned (cast (series '(9000000000000000000) #:dtype 'i64 #:name "k")
                         '(datetime microseconds "Europe/Brussels")))
 far-zoned
-(eval:error (ref far-zoned 0))]}
+(eval:error (ref far-zoned 0))
+(define letter-lists
+  (~> (dataframe ["g" '(1 1)] ["s" '("a" "z")])
+      (group-by "g")
+      (agg (col "s"))
+      (ref "s")))
+(dtype (cast letter-lists '(list categorical)))
+(eval:error (cast letter-lists '(list (enum a b))))]}
 
 @defproc[(vstack [top dataframe?] [bottom dataframe?]) dataframe?]{
   Stacks the rows of @racket[bottom] beneath those of @racket[top], which must
@@ -849,7 +866,8 @@ by-quarter
   @racket[schema-overrides] fixes the named columns' types. A
   @racket[csv-dtype/c] is any spelling @racket[series]' @racket[#:dtype]
   accepts except a duration and @racket['null], which Polars cannot read
-  from CSV, an Enum and a zoned datetime (#170); API gap: read the column as
+  from CSV, an Enum and a zoned datetime (#170), and a @tech{nested
+  dtype}; API gap: read the column as
   @racket['categorical], @racket['string] or a naive datetime and
   @racket[cast] it. Each column
   appears at most once (@racket[distinct-names?]), and naming a column the
@@ -1299,7 +1317,8 @@ stations
   columns of the file or of @racket[schema]; naming any other column is an
   error. A @racket[json-schema/c] is a list of @racket[(cons name dtype)]
   pairs with distinct names, a name a string, and a dtype any @racket[series]
-  @racket[#:dtype] spelling but an Enum. A string reads as the date,
+  @racket[#:dtype] spelling but an Enum or a @tech{nested dtype}. A string
+  reads as the date,
   datetime or time the schema asks for, and as null where it does not
   parse.
 
@@ -2128,6 +2147,11 @@ an implementation detail and not part of the public series API.)
   and moments make a zoned datetime column (@secref["ref-temporal-values"]).
   A name may hold any character, a NUL included, as in Python, and may be a
   byte string or path whose bytes are UTF-8, as every @racket[utf-8-name/c] may.
+  API gap: a @tech{nested dtype} as @racket[#:dtype] is a contract violation
+  whatever the elements, until nested series can be built (#410); cast an
+  existing column instead (@secref["ref-nested"]). So is a nested
+  @racket[#:dtype] in a @racket[dataframe] clause whose values are not a
+  series.
 
   @examples[#:eval ev
 (series '(1 2 3) #:name "ints")
@@ -2145,7 +2169,8 @@ an implementation detail and not part of the public series API.)
 (series (list (date 1997 1 10) (date 1985 2 15)) #:name "birthdate")
 (define-enum severity debug info error)
 (series '("debug" "error") #:dtype severity)
-(eval:error (series '(debug fatal) #:dtype severity))]}
+(eval:error (series '(debug fatal) #:dtype severity))
+(eval:error (series '((1 2) (3)) #:dtype '(list i64)))]}
 
 @defproc[(series->string [s series?]) string?]{
   Renders @racket[s] in Polars' series format (a @tt{shape} line, a
@@ -2175,9 +2200,16 @@ an implementation detail and not part of the public series API.)
   (e.g. @racket['int32], @racket['float64], @racket['categorical]) or list
   (@racket['(datetime milliseconds #f)],
   @racket['(datetime microseconds "Europe/Brussels")],
-  @racket['(enum low mid high)], @racket['(decimal 10 2)]).
+  @racket['(enum low mid high)], @racket['(decimal 10 2)]). A @tech{nested
+  dtype} is returned as its canonical datum: @racket['(list int64)],
+  @racket['(array (list float32) 3)], @racket['(struct ("a" int64) ("b"
+  string))]; the leaves are the datums @racket[dtype] returns for a flat
+  column.
   @racket[len] returns the number of elements (and, on a dataframe, the number of
-  rows). @racket[null-count] returns the number of null entries.}
+  rows). @racket[null-count] returns the number of null entries.
+
+  @examples[#:eval ev #:label #f
+(dtype (cast (series (list polars-null)) '(list i64)))]}
 
 @defproc[(series-name [s series?]) string?]{
   Returns the name of @racket[s], as Polars' @tt{Series.name}; a column taken
@@ -2488,6 +2520,42 @@ come from Parquet; @racket[cast] reads them into other dtypes. API gap: no
 (define produce (read-parquet "produce.parquet"))
 (dtype (ref produce "price"))
 (for/sum ([price (ref produce "price")] #:unless (polars-null? price)) price)]
+
+@subsection[#:tag "ref-nested"]{Lists, arrays and structs}
+
+A @deftech{nested dtype} holds a value per row that is itself a list of
+values of one dtype, an array of a fixed width, or a record of named fields.
+A cast or a selection names one by its spelling; @racket[dtype] returns the
+canonical datum, with string field names and canonical leaves.
+
+@racketgrammar*[
+  #:literals (list array struct binary duration)
+  [nested-dtype (list dtype) (array dtype width) (struct [name dtype] ...)]
+  [dtype flat-dtype binary duration nested-dtype]
+  [name symbol string]]
+
+Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value and
+@racket[width] a natural number. Field names, after a symbol is read as its
+string, must be distinct. A cast of a list column to an @racket[array]
+fails unless every row has @racket[width] elements; a struct cast matches
+fields by name, so a field the source lacks is null. Building a nested series
+from Racket values is not available yet (#410; API gap: @racket[series]
+refuses a nested @racket[#:dtype]): read one, aggregate one, or cast a column.
+
+@examples[#:eval ev #:label #f
+(define grouped
+  (~> (dataframe ["g" '("a" "b" "a")] ["v" '(1 2 3)])
+      (group-by "g")
+      (agg (col "v"))
+      (sort "g")))
+grouped
+(dtype (ref grouped "v"))
+(define nothing (series (list polars-null polars-null)))
+(dtype (cast nothing '(struct [id u32] ["first name" str])))
+(dtype (cast nothing '(array (list f32) 3)))
+(dtype (cast nothing '(list (datetime milliseconds "Europe/Brussels"))))
+(eval:error (cast nothing '(struct [a i64] ["a" str])))
+(select grouped (col '(list i64)))]
 
 @subsection[#:tag "promotion"]{dtype promotion}
 
@@ -3189,7 +3257,8 @@ temps
   @racket['milliseconds]. Bare @racket['datetime] and @racket['duration]
   default to microseconds. A zoned datetime is
   @racket['(datetime unit "Zone/Name")], with an explicit unit, whose zone
-  is a @racket[time-zone-name/c]. Any other @racket[dtype] is a contract
+  is a @racket[time-zone-name/c]. A @tech{nested dtype} is taken as
+  @racket[cast] takes it. Any other @racket[dtype] is a contract
   violation. Raises an error when Polars cannot perform the cast, as for a
   zone it does not know. The fluent @racket[cast] wraps this for the
   generic layer.
@@ -3472,6 +3541,8 @@ built.
   list where the generic @racket[exclude] is variadic. A regexp
   @racket[col] needs no entry point of its own: it is @racket[expr-col]
   with the pattern rendered in Polars' @tt{^...$} form.
+  @racket[expr-dtype-col] takes a @tech{nested dtype} as @racket[col]
+  does.
 
   @examples[#:eval ev
 (expr-all)

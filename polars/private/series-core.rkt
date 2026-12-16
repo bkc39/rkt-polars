@@ -7,7 +7,9 @@
          (only-in polars/private/compat-dtype ->compat-dtype _CompatDType compat-dtype->datum
                   enum-dtype? time-unit-symbol->code zoned-datetime-dtype?)
          (only-in polars/private/compat-ffi _c-string _c-string/null _rsstr define-compat)
-         (only-in polars/private/dtype-spelling cast-target/c)
+         (only-in polars/private/dtype-spelling
+                  cast-target/c nested-dtype->text nested-dtype-spec?)
+         (only-in polars/private/dtype-text text->dtype)
          (only-in polars/private/owned Series-ptr? _Series-ptr _Series-ptr/null)
          (only-in polars/private/reason call/foreign-error call/polars-reason)
          (only-in (submod polars/private/owned internal) series-drop)
@@ -29,6 +31,10 @@
   (_fun _Series-ptr -> _CompatDType)
   #:c-id series_dtype)
 
+(define-compat series-dtype-text/raw
+  (_fun _Series-ptr -> _rsstr)
+  #:c-id series_dtype_text)
+
 (define-compat series-enum-categories/raw
   (_fun _Series-ptr -> _Series-ptr/null)
   #:c-id series_enum_categories_v2
@@ -48,6 +54,7 @@
   (match (compat-dtype->datum (series-dtype/raw series))
     ['enum (cons 'enum (series-enum-categories series))]
     [(list 'datetime unit 'zoned) (list 'datetime unit (series-time-zone series))]
+    ['nested (text->dtype (series-dtype-text/raw series) 'series-dtype)]
     [dtype dtype]))
 
 (define-compat series-rename/raw
@@ -118,8 +125,19 @@
                         (series-cast-datetime-tz/raw s (time-unit-symbol->code unit) zone))
                       "cannot convert to ~v" dtype))
 
+(define-compat series-cast-text/raw
+  (_fun _Series-ptr _str -> _Series-ptr/null)
+  #:c-id series_cast_text
+  #:wrap (allocator series-drop))
+
+(define (series-cast-nested who s dtype)
+  (call/foreign-error who
+                      (lambda () (series-cast-text/raw s (nested-dtype->text dtype)))
+                      "cannot cast to ~s" dtype))
+
 (define (series-cast-to who s dtype)
   (cond
+    [(nested-dtype-spec? dtype) (series-cast-nested who s dtype)]
     [(enum-dtype? dtype) (series-cast-enum who s dtype)]
     [(zoned-datetime-dtype? dtype) (series-cast-datetime-tz who s dtype)]
     [else (call/foreign-error who (lambda () (series-cast/c s (->compat-dtype dtype)))

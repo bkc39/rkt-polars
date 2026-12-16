@@ -13,6 +13,7 @@
            (only-in racket/runtime-path define-runtime-path)
            (only-in racket/sequence sequence->list)
            (only-in racket/stream stream)
+           (only-in racket/string string-prefix?)
            (only-in syntax/location quote-module-name)
            syntax/parse/define
            (only-in polars/private/bulk series->list)
@@ -511,4 +512,19 @@
                (lambda () (run-text "(dataframe [a '(1 2)] [b '(3)])")))
     (check-exn (lambda (e) (and (exn:fail:contract:blame? e)
                                 (regexp-match? #rx"^dataframe: contract violation" (exn-message e))))
-               (lambda () (run-text "(dataframe [a \"abc\"])")))))
+               (lambda () (run-text "(dataframe [a \"abc\"])"))))
+
+  (check-exn (lambda (e)
+               (and (exn:fail:contract:blame? e)
+                    (string-prefix? (exn-message e)
+                                    (string-append "dataframe: contract violation;\n cannot build a"
+                                                   " nested series from Racket values yet"
+                                                   " (#410); cast an existing column instead\n"
+                                                   "  dtype: '(list i64)\n  given: '((1 2))\n"
+                                                   "  in: the values argument of\n"))))
+             (lambda () (dataframe ["v" '((1 2)) #:dtype '(list i64)])))
+  (define nothing (series (list polars-null polars-null)))
+  (define nested-frame (dataframe ["v" nothing #:dtype '(list i64)]))
+  (check-equal? (dtype (ref nested-frame "v")) '(list int64))
+  (check-equal? (len (ref nested-frame "v")) 2)
+  (check-equal? (dtype nothing) 'null))

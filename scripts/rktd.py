@@ -60,6 +60,12 @@ DTYPES = {
 
 
 def dtype_datum(d):
+    if isinstance(d, pl.List):
+        return [Sym("list"), dtype_datum(d.inner)]
+    if isinstance(d, pl.Array):
+        return [Sym("array"), dtype_datum(d.inner), d.size]
+    if isinstance(d, pl.Struct):
+        return [Sym("struct"), *([f.name, dtype_datum(f.dtype)] for f in d.fields)]
     if isinstance(d, pl.Datetime):
         return [Sym("datetime"), Sym(UNITS[d.time_unit]), d.time_zone or False]
     if isinstance(d, pl.Duration):

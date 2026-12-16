@@ -4,14 +4,19 @@
   (require rackunit (only-in threading ~>)
            racket/runtime-path
            (only-in racket/contract exn:fail:contract:blame?)
-           (only-in racket/match match-define)
-           (only-in racket/string string-contains?)
+           (only-in racket/match match match* match-define)
+           (only-in racket/string string-contains? string-prefix?)
            (only-in polars/private/bulk series->list)
            (only-in polars/private/csv lazyframe-scan-csv)
            (only-in polars/private/generic/clauses dataframe)
+           (only-in polars/private/enum-misses enum-cast-reason)
            (only-in polars/private/generic/core
-                    column-names dataframe? dtype height lazyframe? len ref series
+                    column-names dataframe? dtype height lazyframe? len null-count ref series
                     series? wrap-dataframe wrap-lazyframe)
+           (only-in (submod polars/private/generic/json internal) read-ndjson)
+           (only-in polars/private/generic/parquet read-parquet)
+           (only-in polars/private/generic/ordering sort)
+           (only-in polars/private/dtype-spelling dtype-spec?)
            (only-in polars/private/generic/operators
                     < <= = > >= else-when otherwise p+ p-and p-not p-or p-when p/ then)
            (only-in polars/private/expr-core expr-drop-count)
@@ -20,7 +25,8 @@
            (only-in polars/tests/generic/test-fixtures
                     check-cells col column explain-failure expr-add frame named-frame nul-frame
                     nul-names ops-df polars-null series-cells settle! v64)
-           (only-in polars/tests/test-helpers with-default-polars-format)
+           (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
+           (only-in polars/tests/test-helpers nested-dtype-samples with-default-polars-format)
            (only-in polars/private/generic/reshape
                     collect drop-nulls filter grouped? lazy rename! reverse select unique
                     with-columns)
@@ -361,4 +367,157 @@
                   '(31 12 -5))
     (check-equal? (reverse '(1 2 3)) '(3 2 1))
     (check-exn #rx"^reverse: expected a series, Expr, or list, got \"c\""
-               (lambda () (reverse "c")))))
+               (lambda () (reverse "c"))))
+
+  (define-runtime-path data-dir "../../scribblings/data")
+  (define nothing (series (list polars-null polars-null)))
+  (define (nothing-cast-in-plan spelling)
+    (dtype (ref (select (dataframe ["n" (list polars-null polars-null)]) (cast "n" spelling)) "n")))
+
+  (test-case "a nested cast of an all-null series gives the canonical datum"
+    (for ([sample (in-list (nested-dtype-samples 300))])
+      (match-define (list spelling canonical) sample)
+      (define label (format "~s" spelling))
+      (define r (cast nothing spelling))
+      (check-equal? (dtype r) canonical label)
+      (check-equal? (len r) 2 label)
+      (check-equal? (null-count r) 2 label)
+      (check-equal? (nothing-cast-in-plan spelling) canonical label)
+      (check-equal? (dtype (cast r (dtype r))) canonical label)
+      (check-equal? (dtype (ref (select (dataframe ["r" r]) (cast "r" (dtype r))) "r")) canonical
+                    label)))
+
+  (test-case "a zone is canonical inside nesting"
+    (for ([spelling (in-list '((list (datetime microseconds "+01:00"))
+                               (struct [t (datetime microseconds "+01:00")])))]
+          [expected (in-list '((list (datetime microseconds "Etc/GMT-1"))
+                               (struct ("t" (datetime microseconds "Etc/GMT-1")))))])
+      (check-equal? (dtype (cast nothing spelling)) expected)
+      (check-equal? (nothing-cast-in-plan spelling) expected)))
+
+  (test-case "a flat cast gives the dtype it gave before nesting"
+    (define flat-casts
+      '((int8 int8) (int16 int16) (int32 int32) (int64 int64) (uint8 uint8) (uint16 uint16)
+        (uint32 uint32) (uint64 uint64) (float32 float32) (float64 float64) (boolean boolean)
+        (string string) (i8 int8) (i16 int16) (i32 int32) (i64 int64) (u8 uint8) (u16 uint16)
+        (u32 uint32) (u64 uint64) (f32 float32) (f64 float64) (bool boolean) (str string)
+        (date date) (time time) (datetime (datetime microseconds #f)) (categorical categorical)
+        (null null) (binary binary) (duration (duration microseconds))
+        ((datetime nanoseconds) (datetime nanoseconds #f))
+        ((datetime nanoseconds #f) (datetime nanoseconds #f))
+        ((duration nanoseconds) (duration nanoseconds))
+        ((duration nanoseconds #f) (duration nanoseconds))
+        ((datetime microseconds) (datetime microseconds #f))
+        ((datetime microseconds #f) (datetime microseconds #f))
+        ((duration microseconds) (duration microseconds))
+        ((duration microseconds #f) (duration microseconds))
+        ((datetime milliseconds) (datetime milliseconds #f))
+        ((datetime milliseconds #f) (datetime milliseconds #f))
+        ((duration milliseconds) (duration milliseconds))
+        ((duration milliseconds #f) (duration milliseconds))
+        ((datetime #f) (datetime microseconds #f)) ((datetime #f #f) (datetime microseconds #f))
+        ((duration #f) (duration microseconds)) ((duration #f #f) (duration microseconds))
+        ((datetime none) (datetime microseconds #f))
+        ((datetime none #f) (datetime microseconds #f))
+        ((duration none) (duration microseconds)) ((duration none #f) (duration microseconds))
+        ((datetime microseconds "UTC") (datetime microseconds "UTC"))
+        ((datetime nanoseconds "Europe/Brussels") (datetime nanoseconds "Europe/Brussels"))
+        ((datetime milliseconds "+01:00") (datetime milliseconds "Etc/GMT-1"))
+        ((enum a b) (enum a b)) ((enum) (enum))))
+    (for ([row (in-list flat-casts)])
+      (match-define (list spelling expected) row)
+      (check-equal? (dtype (cast nothing spelling)) expected (format "~s" spelling)))
+    (check-equal? (dtype (ref (read-parquet (build-path data-dir "produce.parquet")) "price"))
+                  '(decimal 10 2)))
+
+  (define nested-record
+    (call-with-input-file (build-path data-dir "nested-dtype-expected.rktd") read))
+
+  (define (check-cast-outcome result who outcome label)
+    (match* (outcome result)
+      [((list 'ok expected) _) (check-equal? result (list 'ok expected) label)]
+      [((list 'error fragment) (list 'error message))
+       (check-regexp-match (regexp (string-append "^" (regexp-quote (format "~a: " who))))
+                           message label)
+       (check-true (string-contains? message (or (enum-cast-reason fragment) fragment))
+                   (format "~a: ~s" label message))]
+      [(_ _) (fail (format "~a: expected ~s, gave ~s" label outcome result))]))
+
+  (define deprecated-wraps '(id-list))
+
+  (test-case "nested casts of real data give Python's outcomes"
+    (define cases
+      (for*/list ([row (in-list (hash-ref nested-record 'casts))]
+                  [in-plan? (in-list '(#f #t))])
+        (cons row in-plan?)))
+    (define forms
+      (for/list ([case (in-list cases)])
+        (match-define (cons (list _ file column target _) in-plan?) case)
+        (define frame `(read-ndjson ,(path->string (build-path data-dir file))))
+        `(with-handlers ([exn:fail? (lambda (e) (list 'error (exn-message e)))])
+           (list 'ok (dtype ,(if in-plan?
+                                 `(ref (select ,frame (cast ,column ',target)) ,column)
+                                 `(cast (ref ,frame ,column) ',target)))))))
+    (define-values (status runs completed errors)
+      (call-each-in-child '((only-in polars cast dtype read-ndjson ref select)) forms
+                          #:timeout 300))
+    (check-equal? status 0 errors)
+    (check-equal? completed (length forms) errors)
+    (for ([run (in-list (or runs '()))]
+          [case (in-list cases)])
+      (match-define (list result stderr) run)
+      (match-define (cons (list name _ _ _ outcome) in-plan?) case)
+      (define label (format "~a~a" name (if in-plan? " in a plan" "")))
+      (check-cast-outcome result (if in-plan? 'select 'cast) outcome label)
+      (if (memq name deprecated-wraps)
+          (check-regexp-match #rx"to list type is deprecated" stderr label)
+          (check-equal? stderr "" label))))
+
+  (define tags (ref (read-ndjson (build-path data-dir "nested.ndjson")) "tags"))
+
+  (test-case "a target holding an enum anywhere casts strictly"
+    (check-equal? (dtype tags) '(list string))
+    (check-exn #rx"^cast: " (lambda () (cast tags '(list (enum a b)))))
+    (check-exn #rx"^select: "
+               (lambda () (select (dataframe ["s" tags]) (cast "s" '(list (enum a b))))))
+    (check-equal? (dtype (cast tags '(list (enum a b z)))) '(list (enum a b z)))
+    (check-equal? (dtype (cast tags '(list i64))) '(list int64))
+    (check-equal? (null-count (cast tags '(list i64))) 1))
+
+  (test-case "the reference's nested examples"
+    (define grouped
+      (~> (dataframe ["g" '("a" "b" "a")] ["v" '(1 2 3)])
+          (group-by "g")
+          (agg (col "v"))
+          (sort "g")))
+    (check-equal? (column-names grouped) '("g" "v"))
+    (check-equal? (column grouped "g") '("a" "b"))
+    (check-equal? (len grouped) 2)
+    (check-equal? (dtype (ref grouped "v")) '(list int64))
+    (check-equal? (dtype (cast nothing '(struct [id u32] ["first name" str])))
+                  '(struct ("id" uint32) ("first name" string)))
+    (check-equal? (dtype (cast nothing '(array (list f32) 3))) '(array (list float32) 3))
+    (check-equal? (dtype (cast nothing '(list (datetime milliseconds "Europe/Brussels"))))
+                  '(list (datetime milliseconds "Europe/Brussels")))
+    (check-exn (lambda (e) (and (exn:fail:contract:blame? e)
+                                (regexp-match? #rx"^cast: contract violation\n" (exn-message e))))
+               (lambda () (contracted:cast nothing '(struct [a i64] ["a" str]))))
+    (check-equal? (column-names (select grouped (col '(list i64)))) '("v"))
+    (check-equal? (dtype (cast (series (list polars-null)) '(list i64))) '(list int64))
+    (check-true (dtype-spec? '(struct [a i64] [b (list str)])))
+    (check-false (dtype-spec? '(struct [a i64] ["a" str])))
+    (define letter-lists
+      (~> (dataframe ["g" '(1 1)] ["s" '("a" "z")])
+          (group-by "g")
+          (agg (col "s"))
+          (ref "s")))
+    (check-equal? (dtype (cast letter-lists '(list categorical))) '(list categorical))
+    (check-exn #rx"^cast: " (lambda () (cast letter-lists '(list (enum a b)))))
+    (check-exn (lambda (e)
+                 (and (exn:fail:contract:blame? e)
+                      (string-prefix? (exn-message e)
+                                      (string-append "series: contract violation;\n cannot build a"
+                                                     " nested series from Racket values yet"
+                                                     " (#410); cast an existing column instead\n"
+                                                     "  dtype: '(list i64)\n"))))
+               (lambda () (series '((1 2) (3)) #:dtype '(list i64))))))

@@ -2,14 +2,18 @@
 
 (module+ test
   (require rackunit racket/list
+           (for-syntax racket/base)
+           (only-in racket/runtime-path define-runtime-path)
            (only-in polars/private/expr dataframe-group-by-agg)
+           (only-in polars/private/dtype-spelling nested-dtype-spec?)
            (only-in polars/private/expr-core col expr-drop-count lazyframe-drop-count)
-           (only-in racket/string string-contains? string-split)
+           (only-in racket/match match-define)
+           (only-in racket/string string-contains? string-replace string-split)
            (only-in polars/private/foreign
                     dataframe-column dataframe-new series-cast series-new-i32 series-new-i64
                     series-new-null series-new-str series-slice polars-null)
            (only-in polars/private/generic/printing series->printed series->string)
-           (only-in (submod polars/private/generic/printing internal) cell)
+           (only-in (submod polars/private/generic/printing internal) cell dtype->polars-label)
            (only-in polars/private/generic/reshape explain lazy select)
            (only-in polars/tests/generic/test-fixtures named-frame nul-names)
            (only-in polars/tests/test-helpers settle! with-environment-variable)
@@ -185,4 +189,17 @@
                       (series->string (dataframe-column nested "v")))
   (check-regexp-match #rx"^#<series: cannot print: Series-ptr->C: " (series->printed 'not-a-series))
   (for ([n (in-list nul-names)])
-    (check-true (string-contains? (~> (named-frame n) lazy (select (col n)) explain) n))))
+    (check-true (string-contains? (~> (named-frame n) lazy (select (col n)) explain) n)))
+
+  (define-runtime-path nested-record "../../scribblings/data/nested-dtype-expected.rktd")
+  (define nested-labels
+    (hash-ref (call-with-input-file nested-record read) 'labels))
+  (for ([row (in-list nested-labels)])
+    (match-define (list datum python-label) row)
+    (define label (string-replace python-label "μs" "us"))
+    (check-equal? (dtype->polars-label datum) label (format "~s" datum))
+    (check-true (or (not (nested-dtype-spec? datum))
+                    (string-contains? (series->string (series-cast (series-new-null "n" 2) datum))
+                                      (format "Series: 'n' [~a]" label)))
+                (format "~s" datum)))
+  (check-exn #rx"weeks" (lambda () (dtype->polars-label '(datetime weeks #f)))))

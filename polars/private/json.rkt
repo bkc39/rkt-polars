@@ -13,7 +13,7 @@
                   ->compat-dtype _c-string _CompatDType _DataFrame-ptr _DataFrame-ptr/null
                   DataFrame-ptr? call/foreign-error dataframe-drop define-compat
                   enum-dtype? path->complete-string)
-         (only-in polars/private/dtype-spelling dtype-spec? normalize-dtype)
+         (only-in polars/private/dtype-spelling flat-dtype-spec? normalize-dtype)
          (only-in polars/private/io-contracts
                   column-name/c distinct-names? given positive-size/c row-index/c size/c)
          (only-in polars/private/io-options define-io-options keyword-forwarder)
@@ -32,7 +32,7 @@
 (define json-dtype/c
   (flat-named-contract
    'json-dtype/c
-   (lambda (v) (and (dtype-spec? v) (not (enum-dtype? v))))))
+   (lambda (v) (and (flat-dtype-spec? v) (not (enum-dtype? v))))))
 
 (define json-schema/c
   (flat-named-contract 'json-schema/c
@@ -110,7 +110,7 @@
   (flat-named-contract
    'ndjson-dtype/c
    (lambda (v)
-     (and (dtype-spec? v)
+     (and (flat-dtype-spec? v)
           (match (normalize-dtype v)
             [(or 'boolean 'int32 'int64 'uint32 'uint64 'float32 'float64 'string 'date
                  'datetime 'categorical 'null (list* 'datetime _))

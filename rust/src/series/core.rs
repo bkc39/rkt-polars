@@ -51,6 +51,14 @@ pub extern "C" fn series_dtype(s_ptr: *mut Series) -> CompatDType {
     unsafe { compat_dtype_from_polars((*s_ptr).dtype()) }
 }
 
+/// polars' dtype of the series as `dtype_text.rs` spells it; NULL for a
+/// NULL series.
+#[no_mangle]
+pub extern "C" fn series_dtype_text(s_ptr: *const Series) -> StrOut {
+    unsafe { s_ptr.as_ref() }
+        .map_or(ptr::null_mut(), |s| str_out(&dtype_to_text(s.dtype())))
+}
+
 #[no_mangle]
 pub extern "C" fn series_rename_v2(s_ptr: *mut Series, name: StrArg) -> i32 {
     scalar_result(-1, || {

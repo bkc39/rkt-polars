@@ -22,12 +22,13 @@
                     lazyframe-collect lazyframe-filter lazyframe-group-by-agg lazyframe-select
                     lazyframe-unique lazyframe-with-columns null-behavior/c rank-method/c)
            (only-in (submod polars/private/expr internal)
-                    call-with-plan collect-plan/who expr-diff expr-forward-fill expr-head
-                    expr-rank expr-round expr-shift expr-slice expr-sort expr-sort-by expr-std
-                    expr-tail expr-var lazyframe-explain lazyframe-head lazyframe-join
+                    call-with-plan collect-plan/who expr-cast-text/raw expr-diff expr-forward-fill
+                    expr-head expr-rank expr-round expr-shift expr-slice expr-sort expr-sort-by
+                    expr-std expr-tail expr-var lazyframe-explain lazyframe-head lazyframe-join
                     lazyframe-slice lazyframe-sort lazyframe-tail rank-methods)
            (only-in polars/private/expr-core
-                    Expr-ptr? LazyFrame-ptr? col expr-alias expr-drop-count expr-lit-i32
+                    Expr-ptr? LazyFrame-ptr? col expr-alias expr-drop expr-drop-count
+                    expr-dtype-col expr-lit-i32
                     lazyframe-drop lazyframe-drop-count lit lit-integer/c)
            (only-in polars/private/expr-dt
                     expr-dt-date expr-dt-day expr-dt-hour expr-dt-is-leap-year expr-dt-iso-year
@@ -52,6 +53,7 @@
                     series-new-f64 series-new-i32 series-new-i64 series-new-str
                     series-new-ymdhms series-ref series-sum-f64 series-sum-i32)
            (only-in racket/contract exn:fail:contract:blame?)
+           (only-in (submod polars/private/expr-core internal) expr-dtype-col-text/raw)
            (prefix-in contracted: polars/private/expr))
 
   (define df
@@ -1131,4 +1133,40 @@
     (dataframe-select-exprs
      (dataframe-new (list (series-new-f64 "v" '(2.0 4.0 4.0 6.0))))
      (list (expr-alias (contracted:expr-std (col "v") #:ddof 0) "s"))))
-  (check-= (series-ref (dataframe-column population "s") 0) (sqrt 2) 1e-12))
+  (check-= (series-ref (dataframe-column population "s") 0) (sqrt 2) 1e-12)
+
+  (test-case "the nested dtype entry points release their results once"
+    (define x (col "x"))
+    (check-equal? (drops-once expr-drop-count expr-drop
+                              (lambda () (expr-cast-text/raw x "(list int64)")))
+                  1)
+    (check-equal? (drops-once expr-drop-count expr-drop
+                              (lambda () (expr-dtype-col-text/raw "(list int64)")))
+                  1)
+    (define (refuse)
+      (check-false (expr-cast-text/raw x "(list i64)"))
+      (check-false (expr-dtype-col-text/raw "(list i64)")))
+    (check-equal? (drops-during expr-drop-count refuse) 0)
+    (define nested
+      (dataframe-select-exprs df (list (expr-alias (expr-cast (lit polars-null) '(list i64)) "l"))))
+    (check-equal? (series-dtype (dataframe-column nested "l")) '(list int64))
+    (check-equal? (dataframe-column-names
+                   (dataframe-select-exprs nested (list (expr-dtype-col '(list i64)))))
+                  '("l")))
+
+  (test-case "a malformed nested dtype is the caller's contract violation at expr-dtype-col"
+    (define (refuse-all)
+      (for ([spec (in-list '((list i65) (array i64 -1) (array i64 1.5) (array i64)
+                             (struct [a i64] ["a" str]) (struct (a)) (struct [5 i64]) (list)
+                             (list i64 i64) (list (datetime microseconds ""))
+                             (struct [a (list (datetime microseconds "a\u0000b"))])
+                             (list (enum a a))))])
+        (check-exn (lambda (e)
+                     (and (exn:fail:contract:blame? e)
+                          (regexp-match? #rx"^expr-dtype-col: contract violation\n"
+                                         (exn-message e))
+                          (regexp-match? #rx"\n  blaming: [^\n]*tests/expr\\.rkt"
+                                         (exn-message e))))
+                   (lambda () (expr-dtype-col spec))
+                   (format "~s" spec))))
+    (check-equal? (drops-during expr-drop-count refuse-all) 0)))

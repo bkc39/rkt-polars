@@ -119,7 +119,9 @@ pub extern "C" fn dataframe_read_json_with_options_v2(
 fn holds_binary(dtype: &DataType) -> bool {
     match dtype {
         DataType::Binary | DataType::BinaryOffset => true,
-        DataType::List(inner) => holds_binary(inner),
+        DataType::List(inner) | DataType::Array(inner, _) => {
+            holds_binary(inner)
+        }
         DataType::Struct(fields) => {
             fields.iter().any(|field| holds_binary(field.dtype()))
         }

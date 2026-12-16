@@ -38,7 +38,7 @@
 
 (define (float-valued? dt)
   (match dt
-    [(or 'boolean 'null (list* 'todo 'nested-dtype-support _)) #t]
+    [(or 'boolean 'null (cons (or 'list 'array 'struct) _)) #t]
     [_ (or (numeric-dtype? dt) (decimal-dtype? dt))]))
 
 (define (dtype-statistics dt)

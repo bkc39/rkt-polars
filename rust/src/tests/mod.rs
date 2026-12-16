@@ -6,6 +6,7 @@ mod c_strings;
 mod chrono_range;
 mod crate_sort;
 mod dataframe;
+mod dtype_text;
 mod expr;
 mod formats;
 mod guard_audit;

@@ -44,3 +44,18 @@ pub extern "C" fn expr_cast_datetime_tz(
         Box::into_raw(Box::new(e.clone().cast(dtype)))
     })
 }
+
+/// The expression cast to the dtype `target` spells, strictly when an Enum
+/// is anywhere in it.
+#[no_mangle]
+pub extern "C" fn expr_cast_text(e: *const Expr, target: StrArg) -> *mut Expr {
+    boxed_unguarded(|| {
+        let e = unsafe { deref_arg(e, "expression") }?;
+        let dtype = dtype_text_arg(target)?;
+        Ok(if holds_enum(&dtype) {
+            e.clone().strict_cast(dtype)
+        } else {
+            e.clone().cast(dtype)
+        })
+    })
+}

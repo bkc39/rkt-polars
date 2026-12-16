@@ -10,6 +10,7 @@
          (only-in gregor/time time? time->iso8601)
          (only-in racket/format ~r)
          racket/list
+         racket/match
          racket/string
          (only-in polars/private/expr
                   expr-all expr-drop lazyframe-collect/raw lazyframe-select)
@@ -22,15 +23,30 @@
 
 (provide series->printed series->string)
 
+(define time-unit-labels
+  #hasheq((milliseconds . "ms") (microseconds . "us") (nanoseconds . "ns")))
+
+(define (time-unit-label unit)
+  (hash-ref time-unit-labels unit))
+
+(define (array-leaf dt)
+  (match dt
+    [(list 'array element _) (array-leaf element)]
+    [_ dt]))
+
+(define (array-widths dt)
+  (match dt
+    [(list 'array element width) (cons width (array-widths element))]
+    [_ '()]))
+
+(define (widths-label widths)
+  (match widths
+    [(list width) (number->string width)]
+    [_ (format "(~a)" (string-join (map number->string widths) ", "))]))
+
 (define (dtype->polars-label dt)
-  (define (tu->label tu)
-    (case tu
-      [(milliseconds) "ms"]
-      [(microseconds) "us"]
-      [(nanoseconds)  "ns"]
-      [else (format "~a" tu)]))
-  (cond
-    [(symbol? dt)
+  (match dt
+    [(? symbol?)
      (case dt
        [(int8) "i8"] [(int16) "i16"] [(int32) "i32"] [(int64) "i64"]
        [(uint8) "u8"] [(uint16) "u16"] [(uint32) "u32"] [(uint64) "u64"]
@@ -39,15 +55,18 @@
        [(date) "date"] [(time) "time"]
        [(categorical) "cat"]
        [else (format "~a" dt)])]
-    [(and (pair? dt) (eq? (car dt) 'enum)) "enum"]
-    [(decimal-dtype? dt) (format "decimal[~a,~a]" (cadr dt) (caddr dt))]
-    [(zoned-datetime-dtype? dt)
-     (format "datetime[~a, ~a]" (tu->label (cadr dt)) (caddr dt))]
-    [(and (pair? dt) (eq? (car dt) 'datetime))
-     (format "datetime[~a]" (tu->label (cadr dt)))]
-    [(and (pair? dt) (eq? (car dt) 'duration))
-     (format "duration[~a]" (tu->label (cadr dt)))]
-    [else (format "~a" dt)]))
+    [(cons 'enum _) "enum"]
+    [(? decimal-dtype? (list _ precision scale)) (format "decimal[~a,~a]" precision scale)]
+    [(list 'datetime unit (? string? zone)) (format "datetime[~a, ~a]" (time-unit-label unit) zone)]
+    [(list 'datetime unit _ ...) (format "datetime[~a]" (time-unit-label unit))]
+    [(list 'duration unit _ ...) (format "duration[~a]" (time-unit-label unit))]
+    [(list 'list element) (format "list[~a]" (dtype->polars-label element))]
+    [(list 'array _ _)
+     (format "array[~a, ~a]"
+             (dtype->polars-label (array-leaf dt))
+             (widths-label (array-widths dt)))]
+    [(list 'struct fields ...) (format "struct[~a]" (length fields))]
+    [_ (format "~a" dt)]))
 
 (define (clock->cell t)
   (define ns (->nanoseconds t))
@@ -190,4 +209,4 @@
    "]"))
 
 (module+ internal
-  (provide cell))
+  (provide cell dtype->polars-label))

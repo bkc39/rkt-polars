@@ -195,6 +195,13 @@
   (check-column (describe grouped) "v" (list* 2.0 0.0 (nulls 7)))
   (check-column (describe grouped) "k" (list "2" "0" polars-null polars-null "x" polars-null
                                              polars-null polars-null "y"))
+  (define nested-columns
+    (dataframe ["v" (ref grouped "v")]
+               ["s" (cast (ref grouped "k") '(struct [k str]))]
+               ["a" (cast (series (list polars-null polars-null)) '(array i64 2))]))
+  (for ([name '("v" "s" "a")]
+        [counts '((2.0 0.0) (2.0 0.0) (0.0 2.0))])
+    (check-column (describe nested-columns) name (append counts (nulls 7))))
 
   (check-equal? (~> temporal (ref "d") describe (column "statistic"))
                 '("count" "null_count" "mean" "min" "25%" "50%" "75%" "max"))

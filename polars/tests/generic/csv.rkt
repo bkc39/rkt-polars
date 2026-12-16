@@ -59,6 +59,7 @@
       (#:schema-overrides . (("a" . null)))
       (#:schema-overrides . (("a" . (enum x y))))
       (#:schema-overrides . (("a" . (datetime microseconds "UTC"))))
+      (#:schema-overrides . (("a" . (list i64)))) (#:schema-overrides . (("a" . (struct [x i64]))))
       (#:schema-overrides . (("a" . int32) ("a" . f64)))
       (#:schema-overrides . ,(hash "a" 'int32)) (#:encoding . latin1) (#:glob . 1)
       (#:eol-char . "\n") (#:eol-char . #\é) (#:eol-char . 10)

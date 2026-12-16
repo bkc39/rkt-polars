@@ -1,0 +1,3 @@
+{"id": 1, "tags": ["a", "z"], "scores": [1, 2], "point": {"x": 1.5, "y": "p"}, "empty": {}, "deep": [{"k": [1, 2]}]}
+{"id": 2, "tags": [], "scores": [3], "point": null, "empty": {}, "deep": [{"k": []}, {"k": [3]}]}
+{"id": 3, "tags": null, "scores": [4, 5], "point": {"x": -2.0, "y": "q"}, "empty": {}, "deep": []}
