@@ -48,9 +48,7 @@
 
 (define (raise-construction who at fmt . args)
   (raise (exn:fail:contract
-          (string-append (format "~a: " who)
-                         (apply format fmt args)
-                         (if at (format " at ~e" at) ""))
+          (format "~a: ~a~a" who (apply format fmt args) (if at (format " at ~e" at) ""))
           (current-continuation-marks))))
 
 (define (value-kind v)

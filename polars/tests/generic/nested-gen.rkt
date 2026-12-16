@@ -2,7 +2,7 @@
 
 (require racket/match
          (only-in racket/function negate)
-         (only-in racket/list append* shuffle take)
+         (only-in racket/list append* append-map shuffle take)
          (only-in racket/promise delay force)
          (only-in gregor date datetime moment)
          (only-in gregor/period microseconds milliseconds nanoseconds period seconds)
@@ -143,7 +143,7 @@
     [_ #:when (null? present) 'null]
     [`(list ,element) (list 'list (witness-dtype element (append* present)))]
     [`(array ,element ,width)
-     (list 'array (witness-dtype element (append* (map vector->list present))) width)]
+     (list 'array (witness-dtype element (append-map vector->list present)) width)]
     [`(struct (,names ,elements) ...)
      (cons 'struct
            (for/list ([name (in-list names)]
