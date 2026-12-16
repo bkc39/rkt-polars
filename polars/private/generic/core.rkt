@@ -10,10 +10,12 @@
          (only-in (submod polars/private/bulk internal) series-nested-value)
          (only-in polars/private/expr-core lazyframe-dropped)
          polars/private/foreign
-         (only-in (submod polars/private/foreign internal) dataframe-column/who dataframe-select/who)
+         (only-in (submod polars/private/foreign internal)
+                  dataframe-column/who dataframe-select/who named)
          (only-in polars/private/resource utf-8-name/c)
          polars/private/generic/dtype
-         (only-in polars/private/dtype-spelling nested-dtype-spec/c normalize-dtype)
+         (only-in polars/private/dtype-spelling nested-dtype? nested-dtype-spec/c normalize-dtype)
+         (only-in polars/private/generic/nested-build build-nested-series infer-values-dtype)
          polars/private/generic/printing)
 
 (provide (except-out (all-defined-out) series series-of)
@@ -133,9 +135,14 @@
 ;; series: keyword constructor with dtype inference (see dtype.rkt)
 
 (define (series-of who elements name dtype)
-  (define canonical (if dtype (normalize-dtype dtype who) (infer-dtype who elements)))
-  (define ctor (dtype->constructor who canonical (vector? elements)))
-  (wrap-series (ctor name (coerce-elements canonical elements))))
+  (define rows (if (vector? elements) (vector->list elements) elements))
+  (define canonical (if dtype (normalize-dtype dtype who) (infer-values-dtype who rows)))
+  (cond
+    [(nested-dtype? canonical)
+     (wrap-series ((named who name) (build-nested-series who canonical rows)))]
+    [else
+     (define ctor (dtype->constructor who canonical (vector? elements)))
+     (wrap-series (ctor name (coerce-elements canonical elements)))]))
 
 (define (series elements #:name [name ""] #:dtype [dtype #f])
   (series-of 'series elements name dtype))

@@ -244,13 +244,20 @@
   (call/foreign-error who build "could not build a series of dtype ~v" dtype))
 
 (define (series-new-list who dtype inner offsets rows valid)
-  (error 'unimplemented))
+  (with-raw-buffer ([buffer (add1 rows) _int64])
+    (for ([offset (in-list offsets)] [i (in-naturals)])
+      (ptr-set! buffer _int64 i offset))
+    (build-nested who dtype
+                  (lambda ()
+                    (series-new-list/raw inner buffer (add1 rows) valid (valid-length valid))))))
 
 (define (series-new-array who dtype inner width rows valid)
-  (error 'unimplemented))
+  (build-nested who dtype
+                (lambda () (series-new-array/raw inner width rows valid (valid-length valid)))))
 
 (define (series-new-struct who dtype fields rows valid)
-  (error 'unimplemented))
+  (build-nested who dtype
+                (lambda () (series-new-struct/raw fields rows valid (valid-length valid)))))
 
 (module+ internal
   (provide series-new-array series-new-array/raw series-new-list series-new-list/raw
