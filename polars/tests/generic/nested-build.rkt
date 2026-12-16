@@ -3,6 +3,7 @@
 (module+ test
   (require rackunit
            racket/match
+           (only-in racket/sequence sequence->list)
            (only-in polars dtype in-series len polars-null? read-parquet ref series series->list)
            (only-in polars/private/dtype-spelling normalize-dtype)
            (only-in polars/tests/generic/nested-fixtures
@@ -57,7 +58,7 @@
     (define d (dtype s))
     (define expected (series->list s))
     (for ([cells (list (for/list ([c (in-series s)]) c)
-                       (for/list ([c s]) c)
+                       (sequence->list s)
                        (for/list ([i (in-range (len s))]) (ref s i)))])
       (check-built (series cells #:dtype d) d expected label))
     (match d

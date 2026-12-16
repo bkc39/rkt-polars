@@ -4,6 +4,7 @@
          (only-in racket/function negate)
          (only-in racket/list append* append-map shuffle take)
          (only-in racket/promise delay force)
+         (only-in racket/random random-ref)
          (only-in gregor date datetime moment)
          (only-in gregor/period microseconds milliseconds nanoseconds period seconds)
          (only-in gregor/time time)
@@ -65,17 +66,14 @@
 (define (leaf-pool leaf)
   (hash-ref (force pools) leaf))
 
-(define (pick xs)
-  (list-ref xs (random (length xs))))
-
 (define (random-node depth leaves kinds min-fields sorted?)
   (if (or (zero? depth) (zero? (random 3)))
-      (pick leaves)
+      (random-ref leaves)
       (random-nested depth leaves kinds min-fields sorted?)))
 
 (define (random-nested depth leaves kinds min-fields sorted?)
   (define (element) (random-node (sub1 depth) leaves kinds min-fields sorted?))
-  (match (pick kinds)
+  (match (random-ref kinds)
     ['list (list 'list (element))]
     ['array (list 'array (element) (random 4))]
     ['struct

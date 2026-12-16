@@ -13,9 +13,7 @@
   (define N polars-null)
 
   (define record
-    (for/hash ([row (in-list (file->value (build-path nested-data-dir
-                                                      "nested-build-expected.rktd")))])
-      (values (car row) (cdr row))))
+    (make-immutable-hash (file->value (build-path nested-data-dir "nested-build-expected.rktd"))))
 
   (define (outcome thunk)
     (with-handlers ([exn:fail? (lambda (e)
@@ -136,7 +134,7 @@
       (struct-0 (,(h)) (struct) same)))
 
   (test-case "the inference table covers the Python record"
-    (check-equal? (sort (map (lambda (row) (symbol->string (car row))) table) string<?)
+    (check-equal? (sort (map (match-lambda [(cons name _) (symbol->string name)]) table) string<?)
                   (sort (map symbol->string (hash-keys record)) string<?)))
 
   (for ([row (in-list table)])
@@ -152,8 +150,9 @@
            [`(ok . ,_) (check-equal? ours (recorded-built recorded) label)]
            [`(raise ,_) (fail (format "~a: Python refuses a row tagged same" name))])]
         [(? string? message)
-         (check-equal? (car recorded) 'raise label)
-         (check-equal? (take-refusal ours) message label)]
+         (match recorded
+           [`(raise ,_) (check-equal? (take-refusal ours) message label)]
+           [`(ok . ,_) (fail (format "~a: Python builds a row we refuse" name))])]
         [`(ours ,d ,vals)
          (check-equal? (list recorded) python label)
          (check-equal? ours (list 'built d vals) label)]
@@ -162,13 +161,13 @@
          (check-equal? (take-refusal ours) message label)])))
 
   (test-case "inference refusals are one-line contract errors, not blame"
-    (for ([row (in-list table)]
-          #:when (string? (list-ref row 3))
-          #:unless (eq? (car row) 'enum-miss))
-      (match-define (list* name input spelling _) row)
-      (define label (symbol->string name))
-      (match-define (list* kind _ flags) (outcome (build input spelling)))
-      (check-equal? (cons kind flags) '(refused #t #f) label)))
+    (for ([row (in-list table)])
+      (match row
+        [(list* name input spelling (? string?) _)
+         #:when (not (eq? name 'enum-miss))
+         (match-define (list* kind _ flags) (outcome (build input spelling)))
+         (check-equal? (cons kind flags) '(refused #t #f) (symbol->string name))]
+        [_ (void)])))
 
   (test-case "inference over generated values matches the witness dtype"
     (for ([c (in-list (generated-cases 300 #:leaves inferable-leaves #:kinds '(list struct)
