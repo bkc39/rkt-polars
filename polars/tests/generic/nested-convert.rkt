@@ -4,18 +4,18 @@
   (require rackunit
            racket/match
            (only-in racket/list drop make-list take)
-           (only-in racket/sequence sequence->list)
            (only-in racket/string string-prefix?)
            (only-in polars
                   agg cast col dataframe dataframe->columns dataframe->hash dataframe->rows dtype
                   group-by head in-dataframe-rows in-series len polars-null polars-null?
-                  read-ndjson read-parquet ref series series->list series->vector slice sort tail
-                  vstack with-columns)
+                  read-ndjson read-parquet ref series series->list series->vector series-name
+                  series? slice sort tail vstack with-columns)
            (prefix-in bulk: (only-in polars/private/bulk in-series))
            (only-in polars/private/foreign series-drop-count)
+           (only-in polars/private/generic/core wrap-series)
            (only-in polars/tests/generic/nested-fixtures
                     corpus corpus-column corpus-column-cells corpus-column-name corpus-source
-                    deep-null labelled-column labelled-columns nested-data-dir)
+                    deep-null labelled-column labelled-column-dtype labelled-columns nested-data-dir)
            (only-in polars/tests/test-helpers drops-during settle!)
            (only-in threading ~>))
 
@@ -26,6 +26,20 @@
         (with-columns (cast "pair" '(array f64 2)))))
   (define N polars-null)
 
+  (define (cell-dtype? column-dtype)
+    (match column-dtype
+      [(or `(list ,_) `(array ,_ ,_)) #t]
+      [_ #f]))
+
+  (define (plain cell column-dtype)
+    (match* (cell column-dtype)
+      [((? series?) `(array ,_ ,_)) (list->vector (series->list cell))]
+      [((? series?) _) (series->list cell)]
+      [(_ _) cell]))
+
+  (define (plains cells column-dtype)
+    (for/list ([cell cells]) (plain cell column-dtype)))
+
   (test-case "every column reads back as Python's to_list"
     (for ([row (in-list (labelled-columns))])
       (match-define (labelled-column label c column-dtype expected) row)
@@ -34,11 +48,12 @@
 
   (test-case "the readers agree"
     (for ([row (in-list (labelled-columns))])
-      (match-define (labelled-column label c _ expected) row)
+      (match-define (labelled-column label c column-dtype expected) row)
       (check-equal? (vector->list (series->vector c)) expected label)
-      (check-equal? (for/list ([x (in-series c)]) x) expected label)
-      (check-equal? (for/list ([x c]) x) expected label)
-      (check-equal? (for/list ([i (in-range (len c))]) (ref c i)) expected label))
+      (check-equal? (plains (in-series c) column-dtype) expected label)
+      (check-equal? (plains c column-dtype) expected label)
+      (check-equal? (plains (for/list ([i (in-range (len c))]) (ref c i)) column-dtype) expected
+                    label))
     (for ([entry (in-list (corpus))])
       (match-define (corpus-source source frame columns) entry)
       (define names (map corpus-column-name columns))
@@ -76,7 +91,7 @@
       (check-equal? (series->list (tail c k)) (drop expected (- n k))
                     (format "~a tail ~a" label k)))
     (for ([r (in-list '(1 2 3))])
-      (check-equal? (sequence->list (bulk:in-series c #:chunk-rows r)) expected
+      (check-equal? (plains (bulk:in-series c #:chunk-rows r #:wrap wrap-series) (dtype c)) expected
                     (format "~a chunk-rows ~a" label r))))
 
   (test-case "windows and slices read the rows they name"
@@ -119,6 +134,50 @@
       [(list? cell) (apply append (map arrays cell))]
       [(hash? cell) (apply append (map arrays (hash-values cell)))]
       [else '()]))
+
+  (define (inner-dtype column-dtype)
+    (match column-dtype
+      [`(list ,inner) inner]
+      [`(array ,inner ,_) inner]))
+
+  (define (elements-of cell)
+    (if (vector? cell) (vector->list cell) cell))
+
+  (define (check-cell label cell elements column-dtype)
+    (check-true (series? cell) label)
+    (check-equal? (series->list cell) elements label)
+    (check-equal? (dtype cell) (inner-dtype column-dtype) label)
+    (check-equal? (series-name cell) "" label))
+
+  (test-case "ref and in-series give a series per List or Array cell, as Python's s[i]"
+    (for ([row (in-list (labelled-columns))]
+          #:when (cell-dtype? (labelled-column-dtype row)))
+      (match-define (labelled-column label c column-dtype expected) row)
+      (for ([i (in-naturals)] [cell (in-list expected)] [x c] [y (in-series c #:null 'none)])
+        (define r (ref c i))
+        (cond
+          [(polars-null? cell)
+           (check-true (polars-null? r) label)
+           (check-true (polars-null? x) label)
+           (check-eq? y 'none label)]
+          [else
+           (for ([s (list r x y)]) (check-cell label s (elements-of cell) column-dtype))]))))
+
+  (test-case "a cell of a nested List or Array is a series of series, or of hashes"
+    (for ([row (in-list (labelled-columns))]
+          #:when (and (cell-dtype? (labelled-column-dtype row))
+                      (cell-dtype? (inner-dtype (labelled-column-dtype row)))))
+      (match-define (labelled-column label c column-dtype expected) row)
+      (for ([cell (in-list expected)] [x c] #:unless (polars-null? cell))
+        (for ([inner (in-list (elements-of cell))] [i (in-naturals)])
+          (define y (ref x i))
+          (if (polars-null? inner)
+              (check-true (polars-null? y) label)
+              (check-cell label y (elements-of inner) (inner-dtype column-dtype))))))
+    (define deep (ref (ref nested "deep") 0))
+    (check-equal? (dtype deep) '(struct ("k" (list int64))))
+    (check-equal? (series->list deep) (list (hash "k" '(1 2))))
+    (check-equal? (ref deep 0) (hash "k" '(1 2))))
 
   (test-case "cells are fresh lists, mutable vectors and immutable hashes"
     (for ([row (in-list (labelled-columns))])
@@ -177,11 +236,15 @@
   (test-case "#:null replaces a null at every depth"
     (define u (string->uninterned-symbol "u"))
     (for ([row (in-list (labelled-columns))])
-      (match-define (labelled-column label c _ expected) row)
+      (match-define (labelled-column label c column-dtype expected) row)
       (define deep (deep-null expected u))
       (check-equal? (series->list c #:null u) deep label)
       (check-equal? (vector->list (series->vector c #:null u)) deep label)
-      (check-equal? (for/list ([x (in-series c #:null u)]) x) deep label))
+      (check-equal? (plains (in-series c #:null u) column-dtype)
+                    (if (cell-dtype? column-dtype)
+                        (for/list ([cell (in-list expected)]) (if (polars-null? cell) u cell))
+                        deep)
+                    label))
     (for ([entry (in-list (corpus))])
       (match-define (corpus-source source frame _) entry)
       (check-equal? (dataframe->rows frame #:null u) (deep-null (dataframe->rows frame) u) source)
@@ -273,8 +336,14 @@
     (check-equal? (series->list (ref nulls "deep"))
                   (list (list (hash "k" (list 1 N)) N (hash "k" N)) N '() (list (hash "k" '()))))
     (check-equal? (for/list ([tags (ref nested "tags")])
-                    (if (polars-null? tags) 0 (length tags)))
+                    (if (polars-null? tags) 0 (len tags)))
                   '(2 0 0))
+    (define first-tags (ref (ref nested "tags") 0))
+    (check-equal? (series->list first-tags) '("a" "z"))
+    (check-equal? (dtype first-tags) 'string)
+    (check-equal? (series-name first-tags) "")
+    (check-true (polars-null? (ref (ref nested "tags") 2)))
+    (check-equal? (series->list (ref (ref nulls "pair") 0)) (list 1.5 N))
     (check-equal? (ref (ref nested "point") 0) (hash "x" 1.5 "y" "p"))
     (check-true (polars-null? (ref (ref nested "point") 1)))
     (check-equal? (hash-ref (dataframe->hash nested #:columns '("scores")) "scores")

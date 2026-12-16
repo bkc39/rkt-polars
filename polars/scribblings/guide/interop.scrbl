@@ -78,6 +78,8 @@ A series is a sequence, so @racket[for] walks it directly, as Python's
 @tt{for x in s} does; @racket[in-series] adds @racket[#:null]. Rows are
 converted 4096 at a time, so the loop streams: it never holds the whole
 column's buffer, and one that stops early converts little more than it reads.
+A list or array cell comes out as a series, as Python's loop gives a
+@tt{Series}; @racket[series->list] and the other bulk readers give plain values.
 @racket[in-dataframe-columns] walks a frame's columns as series, as
 @tt{DataFrame.iter_columns()} does.
 
@@ -87,6 +89,8 @@ column's buffer, and one that stops early converts little more than it reads.
 (for/first ([v (in-series (series (build-list 1000000 values)))]
             #:when (> v 41))
   v)
+(for/list ([tags (ref nested "tags")])
+  (if (polars-null? tags) 0 (len tags)))
 (for/list ([column (in-dataframe-columns df)])
   (cons (series-name column) (dtype column)))
 ]

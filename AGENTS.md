@@ -1282,8 +1282,12 @@ it. Racket side: `define-compat` with `#:c-id`.
   closes); a series value with one is a cast. The reader schemas
   (`csv-dtype/c`, `json-dtype/c`, `ndjson-dtype/c`) take flat dtypes only.
   The series printer's header labels a nested dtype as Python does, but
-  with `us` for `μs`, as the flat labels do. `ref` and the conversions read
-  a nested column back (#409): a List cell is a fresh list, an Array cell a
+  with `us` for `μs`, as the flat labels do. Single-cell access (`ref`,
+  `in-series`, a `for` over a series) gives a series per List or Array cell,
+  as Python's `s[i]` gives a `Series` (D3a on #407): named `""`, of the inner
+  dtype, cut from one `series_copy_list` per block by a zero-copy slice; the
+  bulk readers give plain values at every depth. The conversions read a
+  nested column back (#409): a List cell is a fresh list, an Array cell a
   fresh mutable vector of its width (a width-0 cell is Racket CS's one
   shared empty vector, so no test asserts its freshness), a Struct cell an
   immutable `equal?` hash from each field's name (an immutable string) to

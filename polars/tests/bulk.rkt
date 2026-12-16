@@ -6,7 +6,7 @@
            (only-in gregor ->datetime/local ->tzid ->utc-offset date datetime)
            (only-in racket/match match match-define)
            (only-in racket/sequence sequence->list)
-           (only-in polars cast head len read-parquet ref series)
+           (only-in polars cast dtype head len read-parquet ref series)
            (only-in polars/private/bulk
                     dataframe->columns dataframe->f64vector in-dataframe-rows in-series series->list
                     series->vector)
@@ -17,10 +17,11 @@
                     dataframe-drop dataframe-drop-count dataframe-new polars-null polars-null?
                     series-cast series-drop series-drop-count series-new-i32 series-new-i64
                     series-new-str series-new-str/vec series-ref)
+           (only-in polars/private/generic/core wrap-series)
            (only-in polars/private/resource with-raw-buffer)
            (only-in polars/tests/gc-pressure call-with-collections)
            (only-in polars/tests/generic/nested-fixtures
-                    corpus-frame labelled-column labelled-columns nested-data-dir)
+                    agg-frame corpus-frame labelled-column labelled-columns nested-data-dir)
            (only-in polars/tests/test-helpers drops-during drops-once settle!))
 
   (define (gappy-ints n)
@@ -153,22 +154,52 @@
       (match-define (labelled-column label c column-dtype _) row)
       (list label c (copies column-dtype) (and (>= (len c) 5) (head c 5)))))
 
+  (define (block-cost column-dtype cost)
+    (match column-dtype
+      [(or `(list ,_) `(array ,_ ,_)) '(1 0)]
+      [_ cost]))
+
   (test-case "a nested read releases each inner series and frame before it returns"
     (settle!)
     (define before (drop-counts))
-    (for ([row (in-list release-cases)])
-      (match-define (list label c cost five) row)
-      (define start (drop-counts))
-      (series->list c)
-      (check-equal? (map - (drop-counts) start) cost label)
-      (when five
-        (define chunked (drop-counts))
-        (sequence->list (in-series five #:chunk-rows 2))
-        (check-equal? (map - (drop-counts) chunked) (map (lambda (n) (* 3 n)) cost)
-                      (format "~a in blocks of 2" label))))
+    (define handed-out
+      (for/list ([row (in-list release-cases)])
+        (match-define (list label c cost five) row)
+        (define start (drop-counts))
+        (series->list c)
+        (check-equal? (map - (drop-counts) start) cost label)
+        (cond
+          [five
+           (define chunked (drop-counts))
+           (define cells (sequence->list (in-series five #:chunk-rows 2)))
+           (check-equal? (map - (drop-counts) chunked)
+                         (map (lambda (n) (* 3 n)) (block-cost (dtype c) cost))
+                         (format "~a in blocks of 2" label))
+           cells]
+          [else '()])))
     (define after (drop-counts))
     (settle!)
-    (check-equal? (drop-counts) after (format "left to the collector, from ~a" before)))
+    (check-equal? (drop-counts) after (format "left to the collector, from ~a" before))
+    (check-equal? (length handed-out) (length release-cases)))
+
+  (define (first-cell-elements cells)
+    (series->list (for/first ([x cells]) x)))
+
+  (define (lets-go-of label cells blocked cut)
+    (settle!)
+    (define before (drop-counts))
+    (check-equal? (first-cell-elements cells) '(0) label)
+    (check-equal? (map - (drop-counts) before) (list blocked 0)
+                  (format "~a: the block's inner series, before the cell is returned" label))
+    (settle!)
+    (check-equal? (map - (drop-counts) before) (list (+ blocked cut) 0)
+                  (format "~a: every cell once let go" label)))
+
+  (test-case "a List cell outlives its block, and a loop that stops early leaks nothing"
+    (define v (ref (agg-frame "rows") "v"))
+    (lets-go-of "in blocks of 4" (in-series v #:chunk-rows 4 #:wrap wrap-series) 1 4)
+    (lets-go-of "the series as a sequence" v 1 12)
+    (lets-go-of "ref" (list (ref v 0)) 0 1))
 
   (define refused-columns
     (list (cast tags '(list binary))
@@ -184,8 +215,8 @@
       (check-equal? (drop-counts) before "left to the collector")))
 
   (test-case "series-nested-value reads one row, as ref returns it"
-    (check-equal? (series-nested-value 'ref tags 0) '("a" "z"))
-    (check-equal? (series-nested-value 'ref tags 1) '())
+    (check-equal? (series->list (series-nested-value 'ref tags 0 #:wrap wrap-series)) '("a" "z"))
+    (check-equal? (series->list (series-nested-value 'ref tags 1 #:wrap wrap-series)) '())
     (check-equal? (series-nested-value 'ref point 2) (hash "x" -2.0 "y" "q"))
     (check-exn #rx"^ref: unsupported dtype '\\(list binary\\)$"
                (lambda () (series-nested-value 'ref (cast tags '(list binary)) 0))))

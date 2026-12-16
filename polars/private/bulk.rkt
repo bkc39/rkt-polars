@@ -20,6 +20,7 @@
                   series-len series-name series-null-count series-ref-unsupported
                   series-str-byte-len)
          (only-in polars/private/resource with-raw-buffer with-release with-releases)
+         (only-in (submod polars/private/foreign internal) series-rename/who series-slice/who)
          (only-in polars/private/temporal
                   days->date epoch->datetime epoch->moment nanoseconds->time))
 
@@ -260,9 +261,32 @@
                (for/list ([_ (in-range count)]) null-value)
                (make-vector count null-value))]))
 
-(define (series-nested-value who s index)
+(define (cell-dtype? dtype)
+  (match dtype
+    [(or `(list ,_) `(array ,_ ,_)) #t]
+    [_ #f]))
+
+(define (unnamed who s)
+  (series-rename/who who s "")
+  s)
+
+(define (cell-series who s dtype start count null-value wrap)
+  (define valid (and (has-nulls? s) (make-bytes count)))
+  (with-raw-buffer ([offsets (add1 count) _int64])
+    (with-release ([inner (series-copy-list who s dtype start count offsets valid) series-drop])
+      (unnamed who inner)
+      (define (offset i) (ptr-ref offsets _int64 i))
+      (for/vector #:length count ([i (in-range count)])
+        (if (and valid (eq? 0 (bytes-ref valid i)))
+            null-value
+            (wrap (series-slice/who who inner (offset i) (- (offset (add1 i)) (offset i)))))))))
+
+(define (series-nested-value who s index #:wrap [wrap values])
   (define dtype (convertible-dtype who "series" s #:refuse series-ref-unsupported))
-  (vector-ref (rows 'vector who s dtype index 1 polars-null) 0))
+  (if (cell-dtype? dtype)
+      (with-raw-buffer ([offsets 2 _int64])
+        (wrap (unnamed who (series-copy-list who s dtype index 1 offsets #f))))
+      (vector-ref (rows 'vector who s dtype index 1 polars-null) 0)))
 
 (define (column->vector who field s null-value)
   (rows 'vector who s (convertible-dtype who field s) 0 (series-len s) null-value))
@@ -276,9 +300,16 @@
 
 (define series-chunk-rows 4096)
 
-(define (in-series s #:null [null-value polars-null] #:chunk-rows [chunk-rows series-chunk-rows])
+(define (in-series s
+                   #:null [null-value polars-null]
+                   #:chunk-rows [chunk-rows series-chunk-rows]
+                   #:wrap [wrap values])
   (define dtype (convertible-dtype 'in-series "series" s))
   (define n (series-len s))
+  (define (block start count)
+    (if (cell-dtype? dtype)
+        (cell-series 'in-series s dtype start count null-value wrap)
+        (rows 'vector 'in-series s dtype start count null-value)))
   (make-do-sequence
    (lambda ()
      (define chunk-start 0)
@@ -287,7 +318,7 @@
        (unless (< (- i chunk-start) (vector-length chunk))
          (define count (min chunk-rows (- n i)))
          (set! chunk-start i)
-         (set! chunk (rows 'vector 'in-series s dtype i count null-value)))
+         (set! chunk (block i count)))
        (vector-ref chunk (- i chunk-start)))
      (values element add1 0 (lambda (i) (< i n)) #f #f))))
 

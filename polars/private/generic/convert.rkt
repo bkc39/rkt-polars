@@ -5,9 +5,9 @@
          (only-in racket/sequence sequence-map)
          (only-in polars/private/bulk
                   check-column-names dataframe->columns dataframe->f64vector dataframe->hash
-                  dataframe->rows in-dataframe-rows in-series series->f64vector series->list
-                  series->vector)
-         (only-in polars/private/foreign dataframe-column-names)
+                  dataframe->rows in-dataframe-rows [in-series in-cells] series->f64vector
+                  series->list series->vector)
+         (only-in polars/private/foreign dataframe-column-names polars-null)
          (only-in (submod polars/private/foreign internal) dataframe-column/who)
          (only-in polars/private/generic/core dataframe? series? wrap-series))
 
@@ -41,6 +41,9 @@
    (->* (dataframe?)
         (#:columns (listof string?) #:named? boolean? #:null any/c)
         (listof (or/c vector? (and/c hash? immutable?))))]))
+
+(define (in-series s #:null [null-value polars-null])
+  (in-cells s #:null null-value #:wrap wrap-series))
 
 (define (in-dataframe-columns d #:columns [names (dataframe-column-names d)])
   (check-column-names 'in-dataframe-columns d names)
