@@ -2134,12 +2134,8 @@ an implementation detail and not part of the public series API.)
   @racket['str], @racket['bool]) and canonical symbols (@racket['int32],
   @racket['float64], @racket['string], @racket['boolean]) are accepted. Use
   @racket[polars-null] for missing values. A list, vector or series element
-  is a List row and a hash a Struct row, at any depth, and
-  @racket[polars-null] is a null at any depth (@secref["ref-nested"]).
-  Without @racket[#:dtype], each position is inferred over all of its values
-  as a flat column is, so integers beside floats are @racket['float64] there
-  too, and a hash position is a struct of every key any hash has, in
-  @racket[string<?] order. An Array needs @racket[#:dtype]. Exact integers infer
+  makes a List column and a hash a Struct column (@secref["ref-nested"]).
+  Exact integers infer
   @racket['int64], or @racket['uint64] when one is @racket[(expt 2 63)] or
   more and none is negative, as in Python; an integer neither holds, or one
   outside @racket[#:dtype]'s range, is a contract violation, as is a value
@@ -2582,13 +2578,18 @@ fields by name, so a field the source lacks is null. @racket[series] and the
 @racket[dataframe] clauses build one from Racket values: a list, vector or
 series for a List row, a vector, list or series of exactly @racket[width]
 elements for an Array row, and a hash for a Struct row, whose keys are
-strings or symbols naming fields. A missing key is null; a key the dtype
-lacks is an error. Without @racket[#:dtype], a List's elements and each
-struct field are inferred over all rows, the fields being the union of the
-keys in @racket[string<?] order, and a series element keeps its dtype. A
-Parquet file keeps every nested dtype but a struct with no fields; NDJSON
-keeps lists and structs, and reads an Array back as a List. Values read back
-as in @secref["ref-series-convert"].
+strings or symbols naming fields; @racket[polars-null] is a null at any
+depth. A missing key is null; a key the dtype lacks is an error. Without
+@racket[#:dtype], each position is inferred over all of its values as a flat
+column is, so integers beside floats are @racket['float64] there too; a
+struct's fields are the union of the keys in @racket[string<?] order, a
+series element keeps its dtype, and a vector is a List row, so an Array needs
+@racket[#:dtype]. A value that does not fit its position is refused by a
+one-line contract error without blame, naming the position as a skeleton
+such as @racket['(list _)]. A Parquet file keeps every nested
+dtype but a struct with no fields; NDJSON keeps lists and structs, reads an
+Array back as a List, and writes every Array row after a null row as nulls
+(#425). Values read back as in @secref["ref-series-convert"].
 
 @examples[#:eval ev #:label #f
 (define grouped

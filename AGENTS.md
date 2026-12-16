@@ -894,16 +894,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   target's name to `#:compression` in Rust (`ndjson_extension`, polars'
   own messages) and the sink gets `check_extension: false`. gzip and zstd
   need the `decompress` feature (#176) and a `flate2` newer than 1.0.30, whose
-  `zlib-rs` 0.1.1 aborts the process on some gzip streams (#199). NDJSON
-  keeps List and Struct columns, but `read-ndjson` reads an Array back as a
-  List (and Int8 as Int64, a Date as a String, an all-null or all-empty
-  position as Null), and polars' writer (`fixed_size_list_serializer`, in
-  0.55 and Python 1.42.1 alike) writes every Array row after a null one as
-  nulls (#425); `write-ndjson` and `write-json` do not refuse such a column.
-  Readers
+  `zlib-rs` 0.1.1 aborts the process on some gzip streams (#199). Readers
   sniff compression from the first four bytes, not the name
   (`SupportedCompression::check`): no valid JSON starts with a signature,
   so a plain file that does fails with a decompression error.
+- `read-ndjson` reads an Array column back as a List (Int8 as Int64, a Date
+  as a String, an all-null position as Null), and polars' NDJSON writer, 0.55
+  and Python 1.42.1 alike, writes every Array row after a null row as nulls
+  (#425); `write-ndjson` and `write-json` do not refuse such a column.
 - Parquet reads add hive (`key=value`) columns only for a directory path,
   never for a single file or a glob, matching Python (`HiveOptions {
   enabled: None }`, which 0.55 resolves at collect).
@@ -1290,22 +1288,18 @@ it. Racket side: `define-compat` with `#:c-id`.
   deprecation (#410): `series` and a `dataframe` clause build a nested column
   bottom-up from leaf series (`generic/nested-build.rkt`) through
   `series_new_list`, `series_new_array` and `series_new_struct`, which
-  borrow their inner and field series. A List row is a list, vector or
-  series, an Array row a vector, list or series of exactly its width, a
-  Struct row a hash whose keys are strings or symbols (a symbol is its
-  string; two keys naming one field, or a key the dtype lacks, are
-  refused); `polars-null` is a null at any depth and a missing key a null
-  field. Without `#:dtype` each position is inferred over all of its values
-  as a flat column is (integers beside floats are float64 at any depth); a
-  hash position is the union of the keys, sorted by `string<?`; a series
-  cell sets its position to `(list <its dtype>)`, so series cells of two
-  dtypes are refused; a vector is a List row, so an Array comes only from
-  `#:dtype`. A check pass walks every value against the dtype before any
-  native call, so a shape, width, key or leaf refusal allocates nothing; each
-  refusal is one `exn:fail:contract` line, not blame, naming the position
-  as a skeleton (`series: expected int8/c, given 300 at '(list _)`). A
-  `dataframe` clause whose values are a series with a nested `#:dtype` is
-  still a cast. The reader schemas
+  borrow their inner and field series. The row shapes and the inference
+  rules are the reference's (`ref-nested`); a series cell sets its position
+  to `(list <its dtype>)`. A check pass walks every value against the dtype
+  before any native call, so a shape, width, key or leaf refusal leaves
+  nothing allocated. It reads a hash's fields sorted by name, so which of two
+  bad keys is reported does not depend on hash order, and a series cell
+  only when every leaf of its dtype is one the flat constructors build
+  (`buildable-leaf?`, `generic/construction-errors.rkt`). Each refusal is one
+  `exn:fail:contract` line, not blame, naming the position as a skeleton
+  (`series: expected int8/c, given 300 at '(list _)`). A `dataframe` clause
+  whose values are a series with a nested `#:dtype` is still a cast. The
+  reader schemas
   (`csv-dtype/c`, `json-dtype/c`, `ndjson-dtype/c`) take flat dtypes only.
   The series printer's header labels a nested dtype as Python does, but
   with `us` for `μs`, as the flat labels do. Single-cell access (`ref`,
