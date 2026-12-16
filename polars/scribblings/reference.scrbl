@@ -2133,10 +2133,17 @@ an implementation detail and not part of the public series API.)
   @racket[polars-null] elements. Both short spellings (@racket['i32], @racket['f64],
   @racket['str], @racket['bool]) and canonical symbols (@racket['int32],
   @racket['float64], @racket['string], @racket['boolean]) are accepted. Use
-  @racket[polars-null] for missing values. Exact integers infer
+  @racket[polars-null] for missing values. A list, vector or series element
+  is a List row and a hash a Struct row, at any depth, and
+  @racket[polars-null] is a null at any depth (@secref["ref-nested"]).
+  Without @racket[#:dtype], each position is inferred over all of its values
+  as a flat column is, so integers beside floats are @racket['float64] there
+  too, and a hash position is a struct of every key any hash has, in
+  @racket[string<?] order. An Array needs @racket[#:dtype]. Exact integers infer
   @racket['int64], or @racket['uint64] when one is @racket[(expt 2 63)] or
   more and none is negative, as in Python; an integer neither holds, or one
-  outside @racket[#:dtype]'s range, is a contract violation. Exact integers
+  outside @racket[#:dtype]'s range, is a contract violation, as is a value
+  other than a real under a float dtype or a boolean under @racket['boolean]. Exact integers
   are coerced to flonums when the target dtype is floating point. Symbols infer
   @racket['categorical]; a @racket['categorical] or Enum (@racket[define-enum])
   series is built from strings or symbols alike, and an Enum raises on a
@@ -2147,11 +2154,6 @@ an implementation detail and not part of the public series API.)
   and moments make a zoned datetime column (@secref["ref-temporal-values"]).
   A name may hold any character, a NUL included, as in Python, and may be a
   byte string or path whose bytes are UTF-8, as every @racket[utf-8-name/c] may.
-  API gap: a @tech{nested dtype} as @racket[#:dtype] is a contract violation
-  whatever the elements, until nested series can be built (#410); cast an
-  existing column instead (@secref["ref-nested"]). So is a nested
-  @racket[#:dtype] in a @racket[dataframe] clause whose values are not a
-  series.
 
   @examples[#:eval ev
 (series '(1 2 3) #:name "ints")
@@ -2170,7 +2172,10 @@ an implementation detail and not part of the public series API.)
 (define-enum severity debug info error)
 (series '("debug" "error") #:dtype severity)
 (eval:error (series '(debug fatal) #:dtype severity))
-(eval:error (series '((1 2) (3)) #:dtype '(list i64)))]}
+(series '((1 2) (3) ()))
+(series (list (hash "x" 1.5) (hash "y" "p") polars-null))
+(series '((1 2) (3)) #:dtype '(list i8))
+(eval:error (series '((1) 2)))]}
 
 @defproc[(series->string [s series?]) string?]{
   Renders @racket[s] in Polars' series format (a @tt{shape} line, a
@@ -2573,10 +2578,17 @@ Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value and
 @racket[width] a natural number. Field names, after a symbol is read as its
 string, must be distinct. A cast of a list column to an @racket[array]
 fails unless every row has @racket[width] elements; a struct cast matches
-fields by name, so a field the source lacks is null. Building a nested series
-from Racket values is not available yet (#410; API gap: @racket[series]
-refuses a nested @racket[#:dtype]): read one, aggregate one, or cast a column;
-its values read back as in @secref["ref-series-convert"].
+fields by name, so a field the source lacks is null. @racket[series] and the
+@racket[dataframe] clauses build one from Racket values: a list, vector or
+series for a List row, a vector, list or series of exactly @racket[width]
+elements for an Array row, and a hash for a Struct row, whose keys are
+strings or symbols naming fields. A missing key is null; a key the dtype
+lacks is an error. Without @racket[#:dtype], a List's elements and each
+struct field are inferred over all rows, the fields being the union of the
+keys in @racket[string<?] order, and a series element keeps its dtype. A
+Parquet file keeps every nested dtype but a struct with no fields; NDJSON
+keeps lists and structs, and reads an Array back as a List. Values read back
+as in @secref["ref-series-convert"].
 
 @examples[#:eval ev #:label #f
 (define grouped
@@ -2593,7 +2605,14 @@ grouped
 (dtype (cast nothing '(array (list f32) 3)))
 (dtype (cast nothing '(list (datetime milliseconds "Europe/Brussels"))))
 (eval:error (cast nothing '(struct [a i64] ["a" str])))
-(select grouped (col '(list i64)))]
+(select grouped (col '(list i64)))
+(define scores (series '((1 2) (3) ()) #:dtype '(list u8)))
+(series (for/list ([cell scores]) cell))
+(series->list (series (list (hash "b" 1) (hash "a" "x"))))
+(series (list '(1 2) (vector 3 polars-null) polars-null) #:dtype '(array i64 2))
+(eval:error (series (list '(1 2 3)) #:dtype '(array i64 2)))
+(eval:error (series (list (hash "a" 1 "z" 2)) #:dtype '(struct [a i64])))
+(eval:error (series (list (hash "a" 1) (hash "a" "x"))))]
 
 @subsection[#:tag "promotion"]{dtype promotion}
 
@@ -2754,7 +2773,9 @@ renders it with no separate display call.
 (eval:error (dataframe [date (list (date 2026 1 1))]))
 (eval:error (dataframe [k '(1 2) #:name "n"]))
 (eval:error (dataframe [a '(1 2)] [b '(3)]))
-(eval:error (dataframe [a "abc"]))]}
+(eval:error (dataframe [a "abc"]))
+(dataframe [tags '(("a" "z") () ("q"))]
+           [point (list (hash "x" 1.5 "y" "p") polars-null (hash "x" -2.0))])]}
 
 @deftogether[(@defproc[(shape [x has-shape?]) (listof exact-nonnegative-integer?)]
               @defproc[(shape/values [x has-shape?]) (values exact-nonnegative-integer? ...)]

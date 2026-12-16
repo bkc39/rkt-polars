@@ -5,7 +5,7 @@
            racket/runtime-path
            (only-in racket/contract exn:fail:contract:blame?)
            (only-in racket/match match match* match-define)
-           (only-in racket/string string-contains? string-prefix?)
+           (only-in racket/string string-contains?)
            (only-in polars/private/bulk series->list)
            (only-in polars/private/csv lazyframe-scan-csv)
            (only-in polars/private/generic/clauses dataframe)
@@ -514,11 +514,6 @@
           (ref "s")))
     (check-equal? (dtype (cast letter-lists '(list categorical))) '(list categorical))
     (check-exn #rx"^cast: " (lambda () (cast letter-lists '(list (enum a b)))))
-    (check-exn (lambda (e)
-                 (and (exn:fail:contract:blame? e)
-                      (string-prefix? (exn-message e)
-                                      (string-append "series: contract violation;\n cannot build a"
-                                                     " nested series from Racket values yet"
-                                                     " (#410); cast an existing column instead\n"
-                                                     "  dtype: '(list i64)\n"))))
-               (lambda () (series '((1 2) (3)) #:dtype '(list i64))))))
+    (define built (series '((1 2) (3)) #:dtype '(list i64)))
+    (check-equal? (dtype built) '(list int64))
+    (check-equal? (series->list built) '((1 2) (3)))))

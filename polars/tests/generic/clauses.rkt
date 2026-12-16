@@ -286,7 +286,7 @@
                (lambda () (dataframe [a '(1 2)] [b '(3)])))
     (check-exn #rx"^dataframe: unsupported dtype 'binary$"
                (lambda () (dataframe [x '(1) #:dtype 'binary])))
-    (check-exn #rx"^dataframe: cannot infer a dtype from elements; pass #:dtype explicitly$"
+    (check-exn #rx"^dataframe: cannot infer a dtype from 1 beside \"x\"$"
                (lambda () (dataframe [x '(1 "x")])))
     (check-exn #rx"^dataframe: 1 of 2 "
                (lambda () (dataframe [x (series '("a" "zz")) #:dtype '(enum a b)]))))
@@ -514,15 +514,9 @@
                                 (regexp-match? #rx"^dataframe: contract violation" (exn-message e))))
                (lambda () (run-text "(dataframe [a \"abc\"])"))))
 
-  (check-exn (lambda (e)
-               (and (exn:fail:contract:blame? e)
-                    (string-prefix? (exn-message e)
-                                    (string-append "dataframe: contract violation;\n cannot build a"
-                                                   " nested series from Racket values yet"
-                                                   " (#410); cast an existing column instead\n"
-                                                   "  dtype: '(list i64)\n  given: '((1 2))\n"
-                                                   "  in: the values argument of\n"))))
-             (lambda () (dataframe ["v" '((1 2)) #:dtype '(list i64)])))
+  (define built (ref (dataframe ["v" '((1 2)) #:dtype '(list i64)]) "v"))
+  (check-equal? (dtype built) '(list int64))
+  (check-equal? (series->list built) '((1 2)))
   (define nothing (series (list polars-null polars-null)))
   (define nested-frame (dataframe ["v" nothing #:dtype '(list i64)]))
   (check-equal? (dtype (ref nested-frame "v")) '(list int64))

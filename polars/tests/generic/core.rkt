@@ -6,10 +6,10 @@
            (only-in gregor/period days hours microseconds milliseconds months nanoseconds weeks)
            (only-in gregor/time time)
            (only-in racket/contract
-                    blame-positive exn:fail:contract:blame-object exn:fail:contract:blame?)
+                    blame-positive exn:fail:contract:blame-object)
            (only-in racket/match match match-define)
            (only-in racket/sequence sequence->list)
-           (only-in racket/string string-contains? string-prefix?)
+           (only-in racket/string string-contains?)
            (only-in syntax/location quote-module-name)
            (only-in threading ~>)
            (only-in polars/private/bulk series->list)
@@ -449,16 +449,10 @@
   (check-equal? (width (dataframe ["a\u0000x" '(1)] ["a\u0000y" '(1)]))
                 2)
 
-  (define (gap-message dtype-text given-text)
-    (string-append "series: contract violation;\n cannot build a nested series from Racket values"
-                   " yet (#410); cast an existing column instead\n  dtype: " dtype-text
-                   "\n  given: " given-text "\n  in: the elements argument of\n"))
-  (define (check-gap dtype-text given-text thunk)
-    (check-exn (lambda (e)
-                 (and (exn:fail:contract:blame? e)
-                      (string-prefix? (exn-message e) (gap-message dtype-text given-text))))
-               thunk))
-  (check-gap "'(list i64)" "'((1 2))" (lambda () (series '((1 2)) #:dtype '(list i64))))
-  (check-gap "'(list i64)" "'()" (lambda () (series '() #:dtype '(list i64))))
-  (check-gap "'(struct)" "'(polars-null)"
-             (lambda () (series (list polars-null) #:dtype '(struct)))))
+  (for ([row (in-list `((((1 2)) (list i64) (list int64))
+                         (() (list i64) (list int64))
+                         ((,polars-null) (struct) (struct))))])
+    (match-define (list elements spelled canonical) row)
+    (define built (series elements #:dtype spelled))
+    (check-equal? (dtype built) canonical)
+    (check-equal? (series->list built) elements)))

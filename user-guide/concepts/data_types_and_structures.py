@@ -71,6 +71,9 @@ df = pl.DataFrame(
 
 print(df)
 
+# --- nested values -------------------------------------------------------
+print(pl.Series([{"a": 1, "b": [2, 3]}, {"a": 4, "b": []}]))
+
 # --- empty and all-null series -------------------------------------------
 print(pl.Series([]).dtype, pl.Series([None]).dtype)
 print(pl.Series("empty", [], dtype=pl.Float64))

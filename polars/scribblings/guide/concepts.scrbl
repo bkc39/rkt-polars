@@ -96,13 +96,23 @@ Dtype spellings accepted by @racket[series]' @racket[#:dtype]:
         (list @racket['categorical] "Categorical")
         (list @racket['(enum low mid high)] "Enum")
         (list @racket['null] "Null")
-        (list "—" "Decimal, Binary, Array, List, Struct"))]
+        (list @racket['(list i64)] "List")
+        (list @racket['(array f64 2)] "Array")
+        (list @racket['(struct [a i64] ["b c" str])] "Struct")
+        (list "—" "Decimal, Binary"))]
 
 @racket[series] builds the temporal dtypes from gregor @tt{date}, @tt{time},
 @tt{datetime}, @tt{moment} and @tt{period} values, and infers them from those
 values too: microseconds, or nanoseconds when a value carries them and a
 nanosecond column holds every value, and a moment's time zone
 (@secref["ref-temporal-values"]).
+
+A list, vector or hash element makes a List, Array or Struct column; see
+@secref["ref-nested"].
+
+@examples[#:eval ev #:label #f
+(series (list (hash "a" 1 "b" '(2 3)) (hash "a" 4 "b" '())))
+]
 
 Categorical and Enum values read back as symbols (@secref["ref-categorical"]).
 A Decimal column, read from Parquet, has dtype @racket['(decimal precision scale)]

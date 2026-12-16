@@ -295,7 +295,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `lazyframe_collect`, `lazyframe_explain_v2`, `dataframe_to_string_v2`,
   `expr_to_string_v2`, `series_cast`, `dataframe_pivot_v2`,
   `dataframe_unpivot_v2`, `dataframe_sort_with_options_v2`,
-  `series_sort_with_options`, `series_new_str_packed`, the `_v2`
+  `series_sort_with_options`, `series_new_str_packed`, the nested constructors
+  (`series_new_list`, `series_new_array`, `series_new_struct`), the `_v2`
   constructors (`series_new_<dtype>_v2` and `series_new_opt_<dtype>_v2` over
   the ten numeric dtypes, `bool` and `ymdhms`, and `series_new_null_v2`),
   `series_enum_categories_v2`, `expr_lit_temporal_v2`, the three that take
@@ -893,7 +894,13 @@ it. Racket side: `define-compat` with `#:c-id`.
   target's name to `#:compression` in Rust (`ndjson_extension`, polars'
   own messages) and the sink gets `check_extension: false`. gzip and zstd
   need the `decompress` feature (#176) and a `flate2` newer than 1.0.30, whose
-  `zlib-rs` 0.1.1 aborts the process on some gzip streams (#199). Readers
+  `zlib-rs` 0.1.1 aborts the process on some gzip streams (#199). NDJSON
+  keeps List and Struct columns, but `read-ndjson` reads an Array back as a
+  List (and Int8 as Int64, a Date as a String, an all-null or all-empty
+  position as Null), and polars' writer (`fixed_size_list_serializer`, in
+  0.55 and Python 1.42.1 alike) writes every Array row after a null one as
+  nulls (#425); `write-ndjson` and `write-json` do not refuse such a column.
+  Readers
   sniff compression from the first four bytes, not the name
   (`SupportedCompression::check`): no valid JSON starts with a signature,
   so a plain file that does fails with a decompression error.
@@ -1127,7 +1134,8 @@ it. Racket side: `define-compat` with `#:c-id`.
 - `series` infers int64 / float64 / string / bool, uint64 for integers when
   one is 2^63 or more and none is negative (as Python does; a list of
   integers neither holds, or an integer outside `#:dtype`'s range, is a
-  contract violation naming `series`), `'categorical` from a list of
+  contract violation naming `series`, as is a non-real under a float
+  `#:dtype` or a non-boolean under `'boolean`), `'categorical` from a list of
   symbols, and the temporal dtypes from gregor values (#63): `'date`,
   `'time`, `'(datetime microseconds #f)`, and `'(duration microseconds)` from
   a `period` without years or months (a day is 24 hours). A datetime or period
@@ -1136,7 +1144,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   holds every value (datetimes 1677-09-21 to 2262-04-11, durations under
   2^63 ns); otherwise it stays microseconds and drops the finer part as
   `#:dtype` does, so `(series (list (now) (datetime 1600 1 1)))` builds
-  although `(now)` nearly always carries nanoseconds. `#:dtype` drops a finer
+  although `(now)` nearly always carries nanoseconds. Values no one dtype
+  holds are one `exn:fail:contract` line, not blame: `series: cannot infer a
+  dtype from 'a beside "b"`, or `cannot infer a dtype from X` for one kind
+  none holds (a char, a byte string, a month period). `#:dtype` drops a finer
   part as a polars cast does: a datetime floors, a duration truncates toward
   zero. A datetime `#:dtype` takes a gregor `date` as its midnight, midnight
   UTC for a zoned dtype, as Python's `pl.Series([date(...)],
@@ -1275,11 +1286,26 @@ it. Racket side: `define-compat` with `#:c-id`.
   list wraps each row, and 0.55 prints a deprecation on stderr for it,
   where Python 1.42.1 prints none; a String one cast to a list of an Enum
   skips the strict check and gives `'(list uint8)` of nulls, as Python's
-  does. So a test
-  or an example takes a list column from a reader, an `agg` or a Null
-  cast. `series` and a `dataframe`
-  clause refuse a nested `#:dtype` whatever the elements (the gap #410
-  closes); a series value with one is a cast. The reader schemas
+  does. Construction never casts to a List, so it never prints that
+  deprecation (#410): `series` and a `dataframe` clause build a nested column
+  bottom-up from leaf series (`generic/nested-build.rkt`) through
+  `series_new_list`, `series_new_array` and `series_new_struct`, which
+  borrow their inner and field series. A List row is a list, vector or
+  series, an Array row a vector, list or series of exactly its width, a
+  Struct row a hash whose keys are strings or symbols (a symbol is its
+  string; two keys naming one field, or a key the dtype lacks, are
+  refused); `polars-null` is a null at any depth and a missing key a null
+  field. Without `#:dtype` each position is inferred over all of its values
+  as a flat column is (integers beside floats are float64 at any depth); a
+  hash position is the union of the keys, sorted by `string<?`; a series
+  cell sets its position to `(list <its dtype>)`, so series cells of two
+  dtypes are refused; a vector is a List row, so an Array comes only from
+  `#:dtype`. A check pass walks every value against the dtype before any
+  native call, so a shape, width, key or leaf refusal allocates nothing; each
+  refusal is one `exn:fail:contract` line, not blame, naming the position
+  as a skeleton (`series: expected int8/c, given 300 at '(list _)`). A
+  `dataframe` clause whose values are a series with a nested `#:dtype` is
+  still a cast. The reader schemas
   (`csv-dtype/c`, `json-dtype/c`, `ndjson-dtype/c`) take flat dtypes only.
   The series printer's header labels a nested dtype as Python does, but
   with `us` for `μs`, as the flat labels do. Single-cell access (`ref`,

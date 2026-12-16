@@ -99,23 +99,15 @@
 (define (element-range dtype)
   (match (if (symbol? dtype) (hash-ref dtype-aliases dtype #f) dtype)
     ['string string-element/c]
+    [(or 'float32 'float64) real?]
+    ['boolean boolean?]
     [(or 'categorical (? enum-dtype?)) category-element/c]
     [canonical (hash-ref integer-dtype-ranges canonical #f)]))
-
-(define (nested-elements/c dtype)
-  (flat-contract-with-explanation
-   (lambda (elements)
-     (lambda (blame)
-       (raise-blame-error blame elements
-                          '("cannot build a nested series from Racket values yet (#410);"
-                            " cast an existing column instead\n  dtype: ~e\n  given: ~e")
-                          dtype elements)))
-   #:name 'series-elements/c))
 
 (define (series-elements/c dtype)
   (cond
     [(or (unsupplied-arg? dtype) (not dtype)) (and/c elements/c inferred-integers/c)]
-    [(nested-dtype-spec? dtype) (nested-elements/c dtype)]
+    [(nested-dtype-spec? dtype) elements/c]
     [(element-range dtype)
      => (lambda (range)
           (and/c elements/c
