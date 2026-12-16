@@ -9,8 +9,9 @@
          syntax/parse/define
          (only-in threading ~>>)
          (only-in polars/private/foreign
-                  _Series-ptr _Series-ptr/null copy-zoned-datetimes dataframe-column
-                  dataframe-column-names dataframe-height decimal-ref define-compat
+                  _DataFrame-ptr/null _Series-ptr _Series-ptr/null call/foreign-error
+                  copy-zoned-datetimes dataframe-column dataframe-column-names dataframe-drop
+                  dataframe-height decimal-ref define-compat
                   duration-value->period polars-null series-copy-bool series-copy-decimal
                   series-copy-f32 series-copy-f64 series-copy-i16 series-copy-i32
                   series-copy-i64 series-copy-i8 series-copy-str series-copy-u16
@@ -31,10 +32,24 @@
          series->list
          series->vector)
 
+(module+ internal
+  (provide series-copy-list series-copy-list/raw series-copy-struct series-copy-struct/raw
+           series-nested-value))
+
 ;; Validity and string buffers are GC memory the collector may move: never #:blocking?.
 (define-compat series-copy-cat
   (_fun _Series-ptr _size _size _pointer _size _bytes _size -> _Series-ptr/null)
   #:wrap (allocator series-drop))
+
+(define-compat series-copy-list/raw
+  (_fun _Series-ptr _size _size _pointer _size _bytes _size -> _Series-ptr/null)
+  #:c-id series_copy_list
+  #:wrap (allocator series-drop))
+
+(define-compat series-copy-struct/raw
+  (_fun _Series-ptr _size _size _bytes _size -> _DataFrame-ptr/null)
+  #:c-id series_copy_struct
+  #:wrap (allocator dataframe-drop))
 
 (define-compat series-copy-as-f64
   (_fun (s dst offset stride null-value) ::
@@ -49,6 +64,9 @@
          'boolean 'string 'date 'time 'null 'categorical
          `(datetime ,_ ,_) `(duration ,_) `(decimal ,_ ,_) `(enum . ,_))
      #t]
+    [`(list ,inner) (convertible? inner)]
+    [`(array ,inner ,_) (convertible? inner)]
+    [`(struct (,_ ,fields) ...) (andmap convertible? fields)]
     [_ #f]))
 
 (define (checked who dtype status)
@@ -161,6 +179,18 @@
     (checked who dtype (series-copy-decimal s start count words (* 2 count) valid (valid-len valid)))
     (collect shape count valid null-value i (decimal-ref words i scale))))
 
+(define (series-copy-list who s dtype start count offsets valid)
+  (error 'unimplemented))
+
+(define (series-copy-struct who s dtype start count valid)
+  (error 'unimplemented))
+
+(define (list-rows shape cell-shape who s dtype inner start count valid null-value)
+  (error 'unimplemented))
+
+(define (struct-rows shape who s dtype fields start count valid null-value)
+  (error 'unimplemented))
+
 (define (rows shape who s dtype start count null-value
               #:scratch [scratch #f]
               #:nulls? [nulls? (has-nulls? s)])
@@ -190,9 +220,15 @@
      (categorical-rows shape who s dtype start count valid null-value scratch)]
     [`(decimal ,_ ,scale)
      (decimal-rows shape who s dtype scale start count valid null-value scratch)]
+    [`(list ,inner) (list-rows shape 'list who s dtype inner start count valid null-value)]
+    [`(array ,inner ,_) (list-rows shape 'vector who s dtype inner start count valid null-value)]
+    [`(struct . ,fields) (struct-rows shape who s dtype fields start count valid null-value)]
     ['null (if (eq? shape 'list)
                (for/list ([_ (in-range count)]) null-value)
                (make-vector count null-value))]))
+
+(define (series-nested-value who s index)
+  (error 'unimplemented))
 
 (define (column->vector who field s null-value)
   (rows 'vector who s (convertible-dtype who field s) 0 (series-len s) null-value))

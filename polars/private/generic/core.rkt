@@ -7,6 +7,7 @@
          (for-syntax racket/base)
          (only-in ffi/unsafe prop:cpointer)
          (only-in polars/private/bulk in-series)
+         (only-in (submod polars/private/bulk internal) series-nested-value)
          (only-in polars/private/expr-core lazyframe-dropped)
          polars/private/foreign
          (only-in (submod polars/private/foreign internal) dataframe-column/who dataframe-select/who)
@@ -149,7 +150,7 @@
     (error 'ref "series row slicing not supported"))
   (when (eq? key unset)
     (error 'ref "ref on a series requires an index"))
-  (series-value 'ref s key))
+  (series-value 'ref s key #:nested series-nested-value))
 
 (define (column->name d c)
   (cond

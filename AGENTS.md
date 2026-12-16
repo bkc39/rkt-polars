@@ -118,7 +118,9 @@ roughly daily, not on each merge.
    - `dtype-text.rkt`, the printer and reader of a nested dtype's text
      (`dtype->text`, `text->dtype`), the form in which one crosses;
    - `bulk.rkt`, the column copies behind `series->list`,
-     `in-dataframe-rows` and their siblings.
+     `in-dataframe-rows` and their siblings, flat and nested (a List or
+     Array as offsets plus its inner series, a Struct as its fields' frame
+     plus validity).
 
    A facade is one `define-facade` (`facade.rkt`) and defines nothing: it
    re-exports its parts, and its `internal` submodule its parts' `internal`
@@ -298,7 +300,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   the ten numeric dtypes, `bool` and `ymdhms`, and `series_new_null_v2`),
   `series_enum_categories_v2`, `expr_lit_temporal_v2`, the three that take
   a dtype's text (`series_cast_text`, `expr_cast_text`,
-  `expr_dtype_col_text`),
+  `expr_dtype_col_text`), the nested copies and cell text
+  (`series_copy_list`, `series_copy_struct`, `series_cell_text`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -399,7 +402,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   them because Racket cannot otherwise observe a native free
   (`polars/tests/foreign.rkt` has a case for each Series- and
   DataFrame-returning binding but the file readers, `tests/bulk.rkt` one for
-  `series_copy_cat`, and `tests/expr.rkt` one for each plan helper), and
+  `series_copy_cat` and the nested copies, and `tests/expr.rkt` one for each
+  plan helper), and
   pairing tests check that an explicit drop, of a pointer or a wrapper,
   releases it exactly once.
 - The bulk copies (`series_copy_*`, `series_copy_as_f64`) write into memory
@@ -411,8 +415,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   finalizer registration, several microseconds, which a buffer per column
   would pay for each column of each block. `series_copy_cat` also returns the
   copy's category strings as a new series, held with `with-release` while the
-  conversion reads them. The byte strings and the `f64vector` may move: those
-  bindings are never `#:blocking?`. Every destination travels with its
+  conversion reads them. A nested read (`series_copy_list`,
+  `series_copy_struct`) allocates its own offsets buffer, never the row
+  scratch, and releases every inner series and field frame with
+  `with-release` before it returns or raises. The byte strings and the
+  `f64vector` may move: those bindings are never `#:blocking?`. Every destination travels with its
   length, Rust checks the rows it writes against it, and a refused copy writes
   nothing.
 - **Strings cross into Rust in one allocation, never as `(_list i _string)`.**
@@ -1275,8 +1282,19 @@ it. Racket side: `define-compat` with `#:c-id`.
   closes); a series value with one is a cast. The reader schemas
   (`csv-dtype/c`, `json-dtype/c`, `ndjson-dtype/c`) take flat dtypes only.
   The series printer's header labels a nested dtype as Python does, but
-  with `us` for `μs`, as the flat labels do. `ref` and the conversions
-  refuse a nested column, naming its datum.
+  with `us` for `μs`, as the flat labels do. `ref` and the conversions read
+  a nested column back (#409): a List cell is a fresh list, an Array cell a
+  fresh mutable vector of its width, a Struct cell an immutable `equal?`
+  hash from each field's name (an immutable string) to its value, each leaf
+  as its flat reader gives it. `#:null` replaces a null at every depth, a
+  list, element, struct or field alike. A nested dtype with a leaf the
+  readers refuse (`binary`) is refused as a whole, before any copy, naming
+  the column's datum. A List's inner values are cut and rebased per chunk
+  in Rust, since a sliced `ListArray` keeps its unsliced values. The series
+  printer shows a nested cell as polars' own `AnyValue` text
+  (`series_cell_text`), byte for byte Python's repr cell, so its leaves
+  print as Python's (`true`, unescaped strings) where a flat cell prints as
+  Racket's. Reductions and scalar results that are nested still refuse.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

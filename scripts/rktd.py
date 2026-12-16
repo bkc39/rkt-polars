@@ -33,6 +33,8 @@ def datum(v):
         return datum(fractions.Fraction(v))
     if isinstance(v, str):
         return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, dict):
+        return "(" + " ".join(datum([name, x]) for name, x in v.items()) + ")"
     if isinstance(v, (list, tuple)):
         return "(" + " ".join(datum(x) for x in v) + ")"
     if isinstance(v, dt.datetime):

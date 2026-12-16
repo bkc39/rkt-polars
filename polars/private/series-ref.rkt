@@ -18,7 +18,7 @@
                   compat-opt-u8->datum polars-null)
          (only-in polars/private/compat-ffi _rsstr define-compat)
          (only-in polars/private/owned Series-ptr? _Series-ptr)
-         (only-in polars/private/reason respell)
+         (only-in polars/private/reason call/foreign-error respell)
          (only-in polars/private/series-core series-cast-datetime-tz
                   series-dt-replace-time-zone/raw series-dtype series-dtype/raw series-len
                   series-time-zone)
@@ -32,8 +32,9 @@
          (for-syntax racket/base racket/syntax syntax/parse))
 
 (provide (except-out (all-defined-out)
-                     define-copies define-series-refs series-date-ref series-index/c
-                     series-ref-bytes series-ref-cat series-ref-str series-ref-string
+                     define-copies define-series-refs series-cell-text series-cell-text/raw
+                     series-date-ref series-index/c series-ref-bytes series-ref-cat
+                     series-ref-str series-ref-string
                      (matching-identifiers-out #rx"^series-ref-.*/raw$" (all-defined-out)))
          (contract-out
           [series-ref-bytes
@@ -197,10 +198,17 @@
     (and (zero? (series-copy-decimal s index 1 words 2 #f 0))
          (decimal-ref words 0 scale))))
 
+(define-compat series-cell-text/raw
+  (_fun _Series-ptr _size -> _rsstr)
+  #:c-id series_cell_text)
+
+(define (series-cell-text who s index)
+  (error 'unimplemented))
+
 (define (series-ref s index)
   (series-value 'series-ref s index))
 
-(define (series-value who s index #:unreadable [unreadable #f])
+(define (series-value who s index #:unreadable [unreadable #f] #:nested [nested #f])
   (unless (exact-nonnegative-integer? index)
     (error who "index must be an exact nonnegative integer, got ~v" index))
   (define len (series-len s))
@@ -230,6 +238,9 @@
        [(categorical enum)
         (string->symbol (require-ref-value who dtype (series-ref-cat s index)))]
        [(date) (require-ref-value who dtype (series-date-ref s index))]
+       [(nested) (if nested
+                     (nested who s index)
+                     (series-ref-unsupported who (series-dtype s)))]
        [(time)
         (define raw (compat-opt-i64->datum (series-ref-time/raw s index)))
         (require-ref-value who dtype (and raw (nanoseconds->time raw)))]
@@ -247,4 +258,5 @@
     [else (error who "could not read null state at index ~a" index)]))
 
 (module+ internal
-  (provide series-ref-bytes series-ref-cat series-ref-datetime))
+  (provide series-cell-text series-cell-text/raw series-ref-bytes series-ref-cat
+           series-ref-datetime))

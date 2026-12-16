@@ -18,7 +18,8 @@
          (only-in (submod polars/private/expr internal) call-with-plan)
          (only-in polars/private/resource with-release)
          polars/private/foreign
-         (only-in (submod polars/private/foreign internal) dataframe-column/who series-slice/who)
+         (only-in (submod polars/private/foreign internal)
+                  dataframe-column/who series-cell-text series-slice/who)
          (only-in threading ~>>))
 
 (provide series->printed series->string)
@@ -180,11 +181,17 @@
     [(<= len 10) (zone-abbreviations s 0 len)]
     [else (append (zone-abbreviations s 0 5) (list #f) (zone-abbreviations s (- len 5) 5))]))
 
+(define (nested-dtype? dt)
+  (match dt
+    [(cons (or 'list 'array 'struct) _) #t]
+    [_ #f]))
+
 (define (cell s dt i abbreviation)
   (call/cannot-print
    (lambda ()
      (cond
        [(eq? i 'ellipsis) "…"]
+       [(nested-dtype? dt) (series-cell-text 'series->string s i)]
        [(eq? dt 'binary)
         (value->cell (series-ref-bytes 'series->string s i (add1 binary-shown-bytes)) dt)]
        [else (value->cell (series-value 'series->string s i #:unreadable unreadable)

@@ -1,0 +1,287 @@
+#lang racket/base
+
+(module+ test
+  (require rackunit
+           racket/match
+           (only-in racket/list drop make-list take)
+           (only-in racket/sequence sequence->list)
+           (only-in racket/string string-prefix?)
+           (only-in polars
+                  agg cast col column-names dataframe dataframe->columns dataframe->hash
+                  dataframe->rows dtype group-by head in-dataframe-rows in-series len
+                  polars-null polars-null? read-ndjson read-parquet ref select series series->list
+                  series->vector slice sort tail vstack with-columns)
+           (prefix-in bulk: (only-in polars/private/bulk in-series))
+           (only-in polars/private/foreign series-drop-count)
+           (only-in polars/tests/generic/nested-fixtures corpus deep-null nested-data-dir)
+           (only-in polars/tests/test-helpers drops-during)
+           (only-in threading ~>))
+
+  (define (data name) (build-path nested-data-dir name))
+  (define nested (read-ndjson (data "nested.ndjson")))
+  (define nulls
+    (~> (read-ndjson (data "nested-nulls.ndjson"))
+        (with-columns (cast "pair" '(array f64 2)))))
+  (define N polars-null)
+
+  (define (corpus-columns)
+    (for*/list ([entry (in-list (corpus))]
+                [column (in-list (caddr entry))])
+      (match-define (list source frame _) entry)
+      (match-define (list name column-dtype expected) column)
+      (list (format "~a ~a" source name) (ref frame name) column-dtype expected)))
+
+  (test-case "L1: every column reads back as Python's to_list"
+    (for ([row (in-list (corpus-columns))])
+      (match-define (list label c column-dtype expected) row)
+      (check-equal? (dtype c) column-dtype label)
+      (check-equal? (series->list c) expected label)))
+
+  (test-case "L2: the readers agree"
+    (for ([row (in-list (corpus-columns))])
+      (match-define (list label c _ expected) row)
+      (check-equal? (vector->list (series->vector c)) expected label)
+      (check-equal? (for/list ([x (in-series c)]) x) expected label)
+      (check-equal? (for/list ([x c]) x) expected label)
+      (check-equal? (for/list ([i (in-range (len c))]) (ref c i)) expected label))
+    (for ([entry (in-list (corpus))])
+      (match-define (list source frame columns) entry)
+      (define names (map car columns))
+      (define expected (map caddr columns))
+      (define (nth j) (for/list ([cells (in-list expected)]) (list-ref cells j)))
+      (define height (length (car expected)))
+      (check-equal? (dataframe->rows frame)
+                    (for/list ([j (in-range height)]) (list->vector (nth j)))
+                    source)
+      (check-equal? (dataframe->rows frame #:named? #t)
+                    (for/list ([j (in-range height)])
+                      (for/hash ([name (in-list names)] [cell (in-list (nth j))])
+                        (values name cell)))
+                    source)
+      (check-equal? (dataframe->columns frame)
+                    (map (lambda (name cells) (cons name (list->vector cells))) names expected)
+                    source)
+      (check-equal? (dataframe->hash frame)
+                    (for/hash ([name (in-list names)] [cells (in-list expected)])
+                      (values name (list->vector cells)))
+                    source)
+      (for ([b (in-list '(1 2 3 512))])
+        (check-equal? (for/list ([r (in-dataframe-rows frame #:buffer-size b)]) r)
+                      (dataframe->rows frame)
+                      (format "~a buffer ~a" source b)))))
+
+  (define (check-windows label c expected)
+    (define n (length expected))
+    (for* ([a (in-range (add1 n))]
+           [k (in-range (add1 (- n a)))])
+      (check-equal? (series->list (slice c a k)) (take (drop expected a) k)
+                    (format "~a slice ~a ~a" label a k)))
+    (for ([k (in-range (add1 n))])
+      (check-equal? (series->list (head c k)) (take expected k) (format "~a head ~a" label k))
+      (check-equal? (series->list (tail c k)) (drop expected (- n k)) (format "~a tail ~a" label k)))
+    (for ([r (in-list '(1 2 3))])
+      (check-equal? (sequence->list (bulk:in-series c #:chunk-rows r)) expected
+                    (format "~a chunk-rows ~a" label r))))
+
+  (test-case "L3: windows and slices read the rows they name"
+    (for ([row (in-list (corpus-columns))])
+      (match-define (list label c _ expected) row)
+      (check-windows label c expected)))
+
+  (test-case "L4: a column of several chunks reads as one"
+    (for ([entry (in-list (corpus))])
+      (match-define (list source frame columns) entry)
+      (define twice (vstack frame frame))
+      (for ([column (in-list columns)])
+        (match-define (list name _ expected) column)
+        (check-windows (format "~a ~a twice" source name) (ref twice name)
+                       (append expected expected)))))
+
+  (define (check-shape label cell column-dtype)
+    (match* (cell column-dtype)
+      [((? polars-null?) _) (void)]
+      [(_ `(list ,inner))
+       (check-true (list? cell) label)
+       (for ([x (in-list cell)]) (check-shape label x inner))]
+      [(_ `(array ,inner ,width))
+       (check-true (and (vector? cell) (= (vector-length cell) width)) label)
+       (check-false (immutable? cell) label)
+       (for ([x (in-vector cell)]) (check-shape label x inner))]
+      [(_ `(struct . ,fields))
+       (check-true (and (hash? cell) (immutable? cell) (hash-equal? cell)) label)
+       (check-equal? (hash-count cell) (length fields) label)
+       (for ([key (in-list (hash-keys cell))]) (check-true (immutable? key) label))
+       (for ([field (in-list fields)])
+         (check-shape label (hash-ref cell (car field)) (cadr field)))]
+      [(_ _) (void)]))
+
+  (define (arrays cell)
+    (cond
+      [(vector? cell) (cons cell (apply append (map arrays (vector->list cell))))]
+      [(list? cell) (apply append (map arrays cell))]
+      [(hash? cell) (apply append (map arrays (hash-values cell)))]
+      [else '()]))
+
+  (test-case "L5: cells are fresh lists, mutable vectors and immutable hashes"
+    (for ([row (in-list (corpus-columns))])
+      (match-define (list label c column-dtype _) row)
+      (for ([cell (in-list (series->list c))]) (check-shape label cell column-dtype))
+      (define first-arrays (arrays (series->list c)))
+      (define second-arrays (arrays (series->list c)))
+      (for* ([x (in-list first-arrays)] [y (in-list second-arrays)])
+        (check-false (eq? x y) label))))
+
+  (define agg-rng (vector->pseudo-random-generator (vector 409 409 409 409 409 409)))
+  (define (draw n) (random n agg-rng))
+  (define (draw-big n) (modulo (+ (* (draw 1000000000) 1000000000) (draw 1000000000)) n))
+  (define (gappy make) (for/list ([_ (in-range 40)]) (if (< (draw 5) 1) N (make))))
+  (define (from-ints dtype lo hi)
+    (series (gappy (lambda () (+ lo (draw-big (- hi lo))))) #:dtype dtype))
+  (define (cast-ints target lo hi)
+    (cast (from-ints 'int64 lo hi) target))
+  (define (cast-strings target)
+    (cast (series (gappy (lambda () (vector-ref #("a" "b" "q\"uote" "") (draw 4))))) target))
+  (define flat-columns
+    (append
+     (for/list ([t (in-list '(int8 int16 int32 int64 uint8 uint16 uint32 uint64))])
+       (from-ints t 0 100))
+     (list (series (gappy (lambda () (/ (- (draw 81) 40) 4.0))) #:dtype 'float64)
+           (series (gappy (lambda () (/ (- (draw 81) 40) 4.0))) #:dtype 'float32)
+           (series (gappy (lambda () (zero? (draw 2)))))
+           (cast-strings 'string)
+           (cast-ints 'date -20000 30000)
+           (cast-ints 'time 0 86400000000000)
+           (cast-ints '(duration milliseconds) -100000000 100000000)
+           (cast-ints '(duration microseconds) -100000000 100000000)
+           (cast-ints '(duration nanoseconds) -100000000 100000000)
+           (cast-ints '(datetime microseconds "Europe/London") 0 2000000000000000)
+           (cast-strings 'categorical)
+           (cast-strings (list 'enum 'a 'b (string->symbol "q\"uote") '||))
+           (series (make-list 40 N)))
+     (for/list ([unit (in-list '(milliseconds microseconds nanoseconds))])
+       (cast-ints `(datetime ,unit #f) -2000000000000 2000000000000))
+     (list (ref (read-parquet (data "produce.parquet")) "price"))))
+
+  (test-case "L6: agg then read is the group of reads"
+    (for ([v (in-list flat-columns)])
+      (define n (len v))
+      (define keys (for/list ([_ (in-range n)]) (draw 5)))
+      (define out
+        (~> (dataframe ["g" keys] ["v" v]) (group-by "g") (agg (col "v")) (sort "g")))
+      (define flat (series->list v))
+      (define label (format "~s" (dtype v)))
+      (check-equal? (dtype (ref out "v")) (list 'list (dtype v)) label)
+      (check-equal? (series->list (ref out "v"))
+                    (for/list ([g (in-list (series->list (ref out "g")))])
+                      (for/list ([k (in-list keys)] [x (in-list flat)] #:when (= k g)) x))
+                    label)))
+
+  (test-case "L7: #:null replaces a null at every depth"
+    (define u (string->uninterned-symbol "u"))
+    (for ([row (in-list (corpus-columns))])
+      (match-define (list label c _ expected) row)
+      (define deep (deep-null expected u))
+      (check-equal? (series->list c #:null u) deep label)
+      (check-equal? (vector->list (series->vector c #:null u)) deep label)
+      (check-equal? (for/list ([x (in-series c #:null u)]) x) deep label))
+    (for ([entry (in-list (corpus))])
+      (match-define (list source frame _) entry)
+      (check-equal? (dataframe->rows frame #:null u) (deep-null (dataframe->rows frame) u) source)
+      (check-equal? (dataframe->rows frame #:null u #:named? #t)
+                    (deep-null (dataframe->rows frame #:named? #t) u)
+                    source)
+      (check-equal? (for/list ([r (in-dataframe-rows frame #:null u #:buffer-size 2)]) r)
+                    (deep-null (dataframe->rows frame) u)
+                    source)
+      (check-equal? (dataframe->columns frame #:null u)
+                    (for/list ([column (in-list (dataframe->columns frame))])
+                      (cons (car column) (deep-null (cdr column) u)))
+                    source)
+      (check-equal? (dataframe->hash frame #:null u) (deep-null (dataframe->hash frame) u) source)))
+
+  (define tags (ref nested "tags"))
+  (define refused
+    (list (list "tags" (cast tags '(list binary)) '(list binary))
+          (list "point" (cast (ref nested "point") '(struct ("y" binary))) '(struct ("y" binary)))
+          (list "" (cast (series (list N)) '(array (list binary) 2)) '(array (list binary) 2))))
+
+  (define (refusal-message who field name refused-dtype)
+    (format "~a: unsupported dtype\n  ~a: ~s\n  dtype: '~s" who field name refused-dtype))
+
+  (define (refusal-drops read x)
+    (drops-during series-drop-count
+                  (lambda () (with-handlers ([exn:fail:contract? void]) (read x)))))
+
+  (define (check-refused who field name refused-dtype read x flat)
+    (check-exn (lambda (e)
+                 (and (exn:fail:contract? e)
+                      (string-prefix? (exn-message e)
+                                      (refusal-message who field name refused-dtype))))
+               (lambda () (read x))
+               (format "~a ~s" who refused-dtype))
+    (check-equal? (refusal-drops read x) (refusal-drops read flat)
+                  (format "~a ~s allocates" who refused-dtype)))
+
+  (test-case "L13: a nested dtype with an unconvertible leaf is refused before any copy"
+    (define binary (cast (series '("a")) 'binary))
+    (for ([row (in-list refused)])
+      (match-define (list name s refused-dtype) row)
+      (for ([who (in-list '(series->list series->vector in-series))]
+            [read (in-list (list series->list series->vector in-series))])
+        (check-refused who "series" name refused-dtype read s binary))
+      (define frame (dataframe [s #:name name]))
+      (define flat (dataframe [binary #:name name]))
+      (for ([who (in-list '(dataframe->rows in-dataframe-rows dataframe->columns dataframe->hash))]
+            [read (in-list (list dataframe->rows in-dataframe-rows dataframe->columns
+                                 dataframe->hash))])
+        (check-refused who "column" name refused-dtype read frame flat)))
+    (match-define (list (list _ binary-tags _) (list _ binary-point _) (list _ binary-arrays _))
+      refused)
+    (check-exn (lambda (e)
+                 (and (not (exn:fail:contract? e))
+                      (equal? (exn-message e) "ref: unsupported dtype '(list binary)")))
+               (lambda () (ref binary-tags 0)))
+    (check-exn #rx"^ref: unsupported dtype '\\(struct \\(\"y\" binary\\)\\)$"
+               (lambda () (ref binary-point 0)))
+    (check-true (polars-null? (ref binary-tags 2)))
+    (check-true (polars-null? (ref binary-point 1)))
+    (check-true (polars-null? (ref binary-arrays 0)))
+    (check-exn #rx"^ref: index 9 out of bounds for series of length 3$" (lambda () (ref tags 9))))
+
+  (test-case "the reference's conversion examples"
+    (check-equal? (series->list (ref nested "tags")) (list '("a" "z") '() N))
+    (check-equal? (series->list (ref nested "point"))
+                  (list (hash "x" 1.5 "y" "p") N (hash "x" -2.0 "y" "q")))
+    (check-equal? (series->list (ref nested "empty")) (list (hash) (hash) (hash)))
+    (check-equal? (series->list (ref nested "deep"))
+                  (list (list (hash "k" '(1 2))) (list (hash "k" '()) (hash "k" '(3))) '()))
+    (check-equal? (series->list (ref nulls "pair"))
+                  (list (vector 1.5 N) (vector N N) N (vector 3.0 4.0)))
+    (check-exn (lambda (e)
+                 (and (exn:fail:contract? e)
+                      (equal? (exn-message e)
+                              (string-append "series->list: unsupported dtype\n"
+                                             "  series: \"tags\"\n"
+                                             "  dtype: '(list binary)"))))
+               (lambda () (series->list (cast (ref nested "tags") '(list binary)))))
+    (check-equal? (series->list (ref nulls "xs")) (list (list 1 N) (list N) '() N))
+    (check-equal? (series->list (ref nulls "xs") #:null 0) '((1 0) (0) () 0))
+    (check-equal? (series->vector (ref nulls "rec"))
+                  (vector (hash "a" N "b" "x" "c" (list "p" N))
+                          (hash "a" 1 "b" N "c" N)
+                          N
+                          (hash "a" 2 "b" "y" "c" '())))
+    (check-equal? (series->list (ref nulls "deep"))
+                  (list (list (hash "k" (list 1 N)) N (hash "k" N)) N '() (list (hash "k" '()))))
+    (check-equal? (for/list ([tags (ref nested "tags")])
+                    (if (polars-null? tags) 0 (length tags)))
+                  '(2 0 0))
+    (check-equal? (ref (ref nested "point") 0) (hash "x" 1.5 "y" "p"))
+    (check-true (polars-null? (ref (ref nested "point") 1)))
+    (check-equal? (hash-ref (dataframe->hash nested #:columns '("scores")) "scores")
+                  (vector '(1 2) '(3) '(4 5)))
+    (check-equal? (dataframe->rows nested #:columns '("id" "point") #:named? #t)
+                  (list (hash "id" 1 "point" (hash "x" 1.5 "y" "p"))
+                        (hash "id" 2 "point" N)
+                        (hash "id" 3 "point" (hash "x" -2.0 "y" "q"))))
+    (check-equal? (column-names (select nulls "pair")) '("pair"))))

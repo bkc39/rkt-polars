@@ -2180,10 +2180,23 @@ an implementation detail and not part of the public series API.)
   themselves and any other as @tt{\xNN}, cut after 60 bytes, as in Python.
   A value that cannot be shown prints as @tt{#<cannot print: reason>}, and a
   series that cannot be shown at all as @tt{#<series: cannot print:
-  reason>}, where @racket[series->string] raises.
+  reason>}, where @racket[series->string] raises. A nested cell prints as
+  Python's series repr prints it: @tt{[1, 2, … 5]} for a list of more than
+  three elements, @tt{{1.5,"p"}} for a struct. Polars formats it, so its
+  leaves follow Python (@tt{true}, unescaped strings), where a flat cell
+  follows Racket (@racket[#t], an escaped string); the
+  @envvar{POLARS_FMT_TABLE_CELL_LIST_LEN} variable sets the element limit, as
+  it does for frames.
+
+  @examples[#:eval ev #:hidden
+(define nested (read-ndjson "nested.ndjson"))
+(define nulls
+  (~> (read-ndjson "nested-nulls.ndjson")
+      (with-columns (cast "pair" '(array f64 2)))))]
 
   @examples[#:eval ev #:label #f
-(~> (series '("a" "z q" "") #:name "blob") (cast 'binary))]}
+(~> (series '("a" "z q" "") #:name "blob") (cast 'binary))
+(series->string (ref nested "deep"))]}
 
 @deftogether[(@defthing[polars-null any/c]
               @defproc[(polars-null? [v any/c]) boolean?])]{
@@ -2262,12 +2275,20 @@ it:
        (list @racket['(datetime unit tz)] @elem{a gregor @tt{datetime}, to the column's unit})
        (list @racket['(duration unit)] @elem{a gregor @tt{period} in that unit})
        (list @racket['time] @elem{a gregor @tt{time}})
-       (list @racket['null] "the null value"))]
+       (list @racket['null] "the null value")
+       (list @racket['(list dtype)] @elem{a list of @racket[dtype]'s elements})
+       (list @racket['(array dtype width)]
+             @elem{a fresh mutable vector of @racket[width] @racket[dtype] elements})
+       (list @racket['(struct (name dtype) ...)]
+             @elem{an immutable hash from each field's name, a string, to its value}))]
 
-A null entry becomes the @racket[#:null] value. A series of any other dtype
-raises @racket[exn:fail:contract] naming the dtype, even when every entry is
-null. The @secref["interop"]
-chapter of the guide walks through all of them.
+A null entry becomes the @racket[#:null] value, at any depth: a null list,
+element, struct or field alike (@secref["ref-nested"]). A @tech{nested dtype}
+converts recursively, each leaf as its flat dtype does; a struct's fields come
+back in a hash, which keeps no order, so @racket[dtype] gives the field order.
+A series of any other dtype, or a nested one with such a leaf, raises
+@racket[exn:fail:contract] naming the dtype, even when every entry is null.
+The @secref["interop"] chapter of the guide walks through all of them.
 
 @examples[#:eval ev #:hidden (require ffi/vector)]
 
@@ -2281,21 +2302,32 @@ chapter of the guide walks through all of them.
 (series->list (cast (series '(1500) #:dtype 'i64) '(duration milliseconds)))
 (series->list (cast (series (list "UA" polars-null "UA")) 'categorical))
 (series->list (ref (read-parquet "produce.parquet") "price"))
-(eval:error (series->list (cast (series '("a") #:name "b") 'binary)))]
+(eval:error (series->list (cast (series '("a") #:name "b") 'binary)))
+(series->list (ref nested "tags"))
+(series->list (ref nested "point"))
+(series->list (ref nulls "pair"))
+(series->list (ref nested "deep"))
+(eval:error (series->list (cast (ref nested "tags") '(list binary))))]
 
 @deftogether[(@defproc[(series->list [s series?] [#:null null-value any/c polars-null]) list?]
               @defproc[(series->vector [s series?] [#:null null-value any/c polars-null])
                        vector?])]{
   Returns the elements of @racket[s] in order, as a fresh list or a fresh
   mutable vector, with @racket[null-value] in place of each null entry. Mirrors
-  Polars' @tt{Series.to_list()}, with @racket[polars-null] for @tt{None}.
+  Polars' @tt{Series.to_list()}, with @racket[polars-null] for @tt{None}. A
+  nested column's cells are lists, vectors and hashes, as in
+  @secref["ref-series-convert"]; @racket[null-value] replaces a null at every
+  depth.
 
   @examples[#:eval ev #:label #f
 (define s (series (list 3 polars-null 1) #:name "x"))
 (series->list s)
 (series->list s #:null 'missing)
 (series->vector s)
-(series->vector s #:null 0)]}
+(series->vector s #:null 0)
+(series->list (ref nulls "xs"))
+(series->list (ref nulls "xs") #:null 0)
+(series->vector (ref nulls "rec"))]}
 
 @defproc[(series->f64vector [s series?] [#:null null-value (or/c real? 'error) +nan.0])
          f64vector?]{
@@ -2325,7 +2357,8 @@ chapter of the guide walks through all of them.
   @racket[series->list] but 4096 rows at a time, so it never holds more than
   one block's buffer and a loop that stops early converts little more than it
   reads. A series is itself a sequence:
-  @racket[(for ([x s]) ....)] iterates as @racket[(in-series s)] does.
+  @racket[(for ([x s]) ....)] iterates as @racket[(in-series s)] does. A nested
+  column converts its 4096-row block in one bulk copy per leaf.
 
   @examples[#:eval ev #:label #f
 (for/list ([x (in-series xs)]) x)
@@ -2333,7 +2366,9 @@ chapter of the guide walks through all of them.
 (for/list ([x (series '("a" "b"))]) (string-upcase x))
 (for/first ([x (in-series (series (build-list 100000 values)))]
             #:when (> x 41))
-  x)]}
+  x)
+(for/list ([tags (ref nested "tags")])
+  (if (polars-null? tags) 0 (length tags)))]}
 
 @subsection[#:tag "ref-temporal-values"]{Dates, times, datetimes and durations}
 
@@ -2540,7 +2575,8 @@ string, must be distinct. A cast of a list column to an @racket[array]
 fails unless every row has @racket[width] elements; a struct cast matches
 fields by name, so a field the source lacks is null. Building a nested series
 from Racket values is not available yet (#410; API gap: @racket[series]
-refuses a nested @racket[#:dtype]): read one, aggregate one, or cast a column.
+refuses a nested @racket[#:dtype]): read one, aggregate one, or cast a column;
+its values read back as in @secref["ref-series-convert"].
 
 @examples[#:eval ev #:label #f
 (define grouped
@@ -2550,6 +2586,8 @@ refuses a nested @racket[#:dtype]): read one, aggregate one, or cast a column.
       (sort "g")))
 grouped
 (dtype (ref grouped "v"))
+(series->list (ref grouped "v"))
+(ref nested "deep")
 (define nothing (series (list polars-null polars-null)))
 (dtype (cast nothing '(struct [id u32] ["first name" str])))
 (dtype (cast nothing '(array (list f32) 3)))
@@ -2744,7 +2782,9 @@ renders it with no separate display call.
               [#:rows rows any/c _absent])
          any/c]{
   The generic element / column accessor. On a series, @racket[(ref s i)] returns
-  the element at index @racket[i]. On a dataframe, a single selector — given
+  the element at index @racket[i]; a nested element is a list, vector or hash,
+  as @racket[series->list] gives it, and a null one is @racket[polars-null]. On
+  a dataframe, a single selector — given
   positionally or as @racket[#:columns] — returns that column (by name or index)
   as a series, and a @emph{list} of selectors returns a column-projected
   dataframe. It is data-first, so it threads. A name in the list is taken
@@ -2757,7 +2797,9 @@ renders it with no separate display call.
   @examples[#:eval ev
 (define starred (dataframe ["*" '(1)] [b '(2)]))
 (ref starred '("*"))
-(eval:error (ref starred '("b" 1)))]}
+(eval:error (ref starred '("b" 1)))
+(ref (ref nested "point") 0)
+(ref (ref nested "point") 1)]}
 
 @defproc[(describe [x (or/c series? dataframe?)]) dataframe?]{
   Mirrors Polars' @tt{.describe()}: returns a summary-statistics @tech{dataframe}
@@ -2837,7 +2879,8 @@ renders it with no separate display call.
   @racket[(series->vector column #:null null-value)]. Mirrors Polars'
   @tt{DataFrame.to_dict(as_series=False)}. An unknown or repeated name, or a
   column of an unsupported dtype, raises @racket[exn:fail:contract] naming the
-  column.
+  column. A nested column's vector holds its cells as @racket[series->vector]
+  gives them.
 
   @examples[#:eval ev #:label #f
 (define kv (dataframe [k '("a" "b")]
@@ -2853,13 +2896,15 @@ renders it with no separate display call.
          (and/c (hash/c string? vector?) immutable?)]{
   Like @racket[dataframe->columns], but returns an immutable hash from each
   selected column's name to its vector, as Polars' @tt{DataFrame.to_dict()} gives
-  a dict. The same names are checked and the same errors raised.
+  a dict. The same names are checked and the same errors raised. A nested
+  column's vector holds its cells as @racket[series->vector] gives them.
 
   @examples[#:eval ev #:label #f
 (dataframe->hash kv)
 (hash-ref (dataframe->hash kv #:null 0) "v")
 (dataframe->hash kv #:columns '("k"))
-(eval:error (dataframe->hash kv #:columns '("nope")))]}
+(eval:error (dataframe->hash kv #:columns '("nope")))
+(hash-ref (dataframe->hash nested #:columns '("scores")) "scores")]}
 
 @defproc[(in-dataframe-columns [d dataframe?]
                                [#:columns columns (listof string?) (column-names d)])
@@ -2890,7 +2935,9 @@ renders it with no separate display call.
   @racket[named?] is true, an immutable hash from each column's name to its
   value, as @tt{iter_rows(named=True)} gives a dict. A value is what
   @racket[ref] returns, as in @secref["ref-series-convert"], with
-  @racket[null-value] in place of a null. With no columns, each row is empty.
+  @racket[null-value] in place of a null. A nested value is converted with its
+  column's block, as @racket[series->list] converts it. With no columns, each
+  row is empty.
 
   The rows are converted @racket[buffer-size] at a time, as
   @tt{buffer_size} does: each buffer is one bulk copy per column, never a
@@ -2939,7 +2986,8 @@ renders it with no separate display call.
 (dataframe->rows trips)
 (dataframe->rows trips #:columns '("carrier") #:named? #t)
 (dataframe->rows (head trips 0))
-(eval:error (dataframe->rows trips #:columns '("day" "day")))]}
+(eval:error (dataframe->rows trips #:columns '("day" "day")))
+(dataframe->rows nested #:columns '("id" "point") #:named? #t)]}
 
 @defproc[(dataframe->f64vector [d dataframe?]
                                [#:columns columns (listof string?) (column-names d)]

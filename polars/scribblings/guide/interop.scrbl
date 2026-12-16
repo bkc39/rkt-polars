@@ -7,6 +7,8 @@
 @(define ev (make-polars-eval))
 @(define-runtime-path iris-csv-path "iris.csv")
 @(ev `(define iris-csv ,(path->string iris-csv-path)))
+@(define-runtime-path nested-ndjson-path "../data/nested.ndjson")
+@(ev `(define nested (read-ndjson ,(path->string nested-ndjson-path))))
 
 @title[#:tag "interop" #:style 'toc]{Interoperability}
 
@@ -60,6 +62,15 @@ A datetime keeps its column's full precision, down to the nanosecond, where
 @tt{to_list} stops at the microsecond.
 
 API gap: a @racket['binary] column has no Racket value.
+
+A list, array or struct column converts recursively, as @tt{to_list} gives
+lists and dicts: a list, a fresh vector, and an immutable hash from each
+field's name to its value, with the @racket[#:null] value for a null at any
+depth.
+
+@examples[#:eval ev #:label #f
+(series->list (ref nested "deep"))
+]
 
 @section[#:tag "interop-iterating"]{Iterating}
 

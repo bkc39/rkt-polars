@@ -7,16 +7,18 @@
            (only-in polars/private/expr dataframe-group-by-agg)
            (only-in polars/private/dtype-spelling nested-dtype-spec?)
            (only-in polars/private/expr-core col expr-drop-count lazyframe-drop-count)
-           (only-in racket/match match-define)
-           (only-in racket/string string-contains? string-replace string-split)
+           (only-in racket/match match match-define)
+           (only-in racket/string string-contains? string-join string-replace string-split)
            (only-in polars/private/foreign
                     dataframe-column dataframe-new series-cast series-new-i32 series-new-i64
                     series-new-null series-new-str series-slice polars-null)
            (only-in polars/private/generic/printing series->printed series->string)
            (only-in (submod polars/private/generic/printing internal) cell dtype->polars-label)
            (only-in polars/private/generic/reshape explain lazy select)
+           (only-in polars/tests/generic/nested-fixtures print-cases)
            (only-in polars/tests/generic/test-fixtures named-frame nul-names)
-           (only-in polars/tests/test-helpers settle! with-environment-variable)
+           (only-in polars/tests/test-helpers
+                    settle! with-default-polars-format with-environment-variable)
            (only-in threading ~>))
   (define ints (series-new-i32 "ints" '(1 2 3 4)))
   (check-equal? (series->string (series-new-null "nothing" 3))
@@ -185,8 +187,8 @@
                                                  (series-new-i32 "v" '(2 3))))
                             '("g")
                             (list (col "v"))))
-  (check-regexp-match #rx"\n\\[\n\t#<cannot print: series->string: unsupported dtype "
-                      (series->string (dataframe-column nested "v")))
+  (check-equal? (series->string (dataframe-column nested "v"))
+                "shape: (1,)\nSeries: 'v' [list[i32]]\n[\n\t[2, 3]\n]")
   (check-regexp-match #rx"^#<series: cannot print: Series-ptr->C: " (series->printed 'not-a-series))
   (for ([n (in-list nul-names)])
     (check-true (string-contains? (~> (named-frame n) lazy (select (col n)) explain) n)))
@@ -202,4 +204,21 @@
                     (string-contains? (series->string (series-cast (series-new-null "n" 2) datum))
                                       (format "Series: 'n' [~a]" label)))
                 (format "~s" datum)))
-  (check-exn #rx"weeks" (lambda () (dtype->polars-label '(datetime weeks #f)))))
+  (check-exn #rx"weeks" (lambda () (dtype->polars-label '(datetime weeks #f))))
+
+  (define (python-repr repr)
+    (match (string-split repr "\n" #:trim? #f)
+      [(list* shape header cells)
+       (string-join (list* shape (string-replace header "μs" "us") cells) "\n")]))
+
+  (test-case "L12: a nested series prints as Python's repr"
+    (with-default-polars-format
+      (for ([row (in-list (print-cases))])
+        (match-define (list label s repr) row)
+        (check-equal? (series->string s) (python-repr repr) label))))
+
+  (test-case "a nested cell that cannot be printed prints its reason in its row"
+    (define v (dataframe-column nested "v"))
+    (check-equal? (cell v '(list int32) 3 #f)
+                  (string-append "#<cannot print: series->string: cannot print row 3: index 3"
+                                 " out of range for a series of length 1>"))))
