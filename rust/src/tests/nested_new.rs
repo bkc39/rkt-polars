@@ -74,7 +74,7 @@ type Rows = Vec<Option<Vec<Option<i64>>>>;
 
 fn int_rows(s: &Series) -> Rows {
     (0..s.len())
-        .map(|i| row(s, i).map(|r| r.i64().unwrap().into_iter().collect()))
+        .map(|i| row(s, i).map(|r| r.i64().unwrap().iter().collect()))
         .collect()
 }
 
