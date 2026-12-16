@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::{boxed_result, deref_arg};
 
 pub const COPY_BAD_ARGUMENTS: i64 = -1;
 pub const COPY_WRONG_DTYPE: i64 = -2;
@@ -525,4 +526,179 @@ pub extern "C" fn series_copy_as_f64(
         Ok(()) => first_null(s) as i64,
         Err(_) => COPY_WRONG_DTYPE,
     }
+}
+
+fn window(s: &Series, start: usize, count: usize) -> PolarsResult<Series> {
+    row_range(s, start, count).ok_or_else(|| {
+        polars_err!(
+            ComputeError: "rows {}..{} out of range for a series of length {}",
+            start,
+            start as u128 + count as u128,
+            s.len()
+        )
+    })
+}
+
+fn validity_room(
+    count: usize,
+    valid: *mut u8,
+    valid_len: usize,
+) -> PolarsResult<()> {
+    polars_ensure!(
+        valid.is_null() || count <= valid_len,
+        ComputeError: "validity buffer holds {} of {} rows", valid_len, count
+    );
+    Ok(())
+}
+
+unsafe fn write_validity(rows: &Series, valid: *mut u8) {
+    if valid.is_null() {
+        return;
+    }
+    let mut row = 0;
+    for arr in rows.chunks() {
+        write_bits(arr.validity(), valid.add(row), arr.len());
+        row += arr.len();
+    }
+}
+
+/// `get_inner` reads a chunk's values whole, ignoring its offsets, so each
+/// chunk's values are cut to its own span and its offsets rebased.
+fn list_spans(ca: &ListChunked, offsets: &mut [i64]) -> Series {
+    let ca = ca.propagate_nulls().unwrap_or_else(|| ca.clone());
+    let mut values = Vec::with_capacity(ca.chunks().len());
+    let mut row = 0;
+    let mut total = 0;
+    offsets[0] = 0;
+    for arr in ca.downcast_iter() {
+        let first = *arr.offsets().first();
+        for (k, end) in arr.offsets().as_slice()[1..].iter().enumerate() {
+            offsets[row + k + 1] = total + (end - first);
+        }
+        let len = *arr.offsets().last() - first;
+        values.push(arr.values().sliced(first as usize, len as usize));
+        total += len;
+        row += arr.len();
+    }
+    unsafe {
+        Series::from_chunks_and_dtype_unchecked(
+            ca.name().clone(),
+            values,
+            ca.inner_dtype(),
+        )
+    }
+}
+
+fn array_spans(ca: &ArrayChunked, offsets: &mut [i64]) -> Series {
+    let ca = ca.propagate_nulls().unwrap_or_else(|| ca.clone());
+    let width = ca.width() as i64;
+    for (row, slot) in offsets.iter_mut().enumerate() {
+        *slot = row as i64 * width;
+    }
+    let values = ca.downcast_iter().map(|arr| arr.values().clone()).collect();
+    unsafe {
+        Series::from_chunks_and_dtype_unchecked(
+            ca.name().clone(),
+            values,
+            ca.inner_dtype(),
+        )
+    }
+}
+
+/// Rows [start, start+count) of a List or Array series as count+1 offsets,
+/// rebased to 0, into one inner series holding exactly those rows' elements;
+/// an element under a null row is null.
+#[no_mangle]
+pub extern "C" fn series_copy_list(
+    s_ptr: *const Series,
+    start: usize,
+    count: usize,
+    offsets: *mut i64,
+    offsets_len: usize,
+    valid: *mut u8,
+    valid_len: usize,
+) -> *mut Series {
+    boxed_result(|| {
+        let s = unsafe { deref_arg(s_ptr, "series") }?;
+        polars_ensure!(
+            matches!(s.dtype(), DataType::List(_) | DataType::Array(_, _)),
+            ComputeError: "expected a list or array series, got {}", s.dtype()
+        );
+        let rows = window(s, start, count)?;
+        polars_ensure!(
+            !offsets.is_null() && count < offsets_len,
+            ComputeError: "offsets buffer holds {} of {} entries",
+            offsets_len,
+            count + 1
+        );
+        validity_room(count, valid, valid_len)?;
+        let offsets =
+            unsafe { std::slice::from_raw_parts_mut(offsets, count + 1) };
+        let inner = match rows.dtype() {
+            DataType::List(_) => list_spans(rows.list()?, offsets),
+            _ => array_spans(rows.array()?, offsets),
+        };
+        unsafe { write_validity(&rows, valid) };
+        Ok(inner)
+    })
+}
+
+/// polars' own struct null propagation keeps a later field's values under
+/// a null row when that field's validity already covers every valid row, so
+/// each field is masked by the row validity here.
+fn fields_under(ca: &StructChunked) -> PolarsResult<DataFrame> {
+    let columns = ca
+        .struct_fields()
+        .iter()
+        .enumerate()
+        .map(|(i, field)| {
+            let chunks = ca
+                .downcast_iter()
+                .map(|arr| {
+                    let values = &arr.values()[i];
+                    match (values.validity(), arr.validity()) {
+                        (_, None) => values.clone(),
+                        (None, outer) => values.with_validity(outer.cloned()),
+                        (Some(inner), Some(outer)) => {
+                            values.with_validity(Some(inner & outer))
+                        }
+                    }
+                })
+                .collect();
+            let field = unsafe {
+                Series::from_chunks_and_dtype_unchecked(
+                    field.name().clone(),
+                    chunks,
+                    field.dtype(),
+                )
+            };
+            field.into_column()
+        })
+        .collect();
+    DataFrame::new(ca.len(), columns)
+}
+
+/// Rows [start, start+count) of a Struct series as a frame of its fields,
+/// one column per field in field order; a field value under a null row is
+/// null.
+#[no_mangle]
+pub extern "C" fn series_copy_struct(
+    s_ptr: *const Series,
+    start: usize,
+    count: usize,
+    valid: *mut u8,
+    valid_len: usize,
+) -> *mut DataFrame {
+    boxed_result(|| {
+        let s = unsafe { deref_arg(s_ptr, "series") }?;
+        polars_ensure!(
+            matches!(s.dtype(), DataType::Struct(_)),
+            ComputeError: "expected a struct series, got {}", s.dtype()
+        );
+        let rows = window(s, start, count)?;
+        validity_room(count, valid, valid_len)?;
+        let fields = fields_under(rows.struct_()?)?;
+        unsafe { write_validity(&rows, valid) };
+        Ok(fields)
+    })
 }

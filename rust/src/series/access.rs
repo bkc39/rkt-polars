@@ -73,6 +73,28 @@ pub extern "C" fn series_ref_cat(s_ptr: *mut Series, index: usize) -> StrOut {
     }
 }
 
+fn cell_text(s_ptr: *const Series, index: usize) -> PolarsResult<String> {
+    let s = unsafe { deref_arg(s_ptr, "series") }?;
+    polars_ensure!(
+        index < s.len(),
+        ComputeError: "index {} out of range for a series of length {}",
+        index,
+        s.len()
+    );
+    Ok(s.get(index)?.to_string())
+}
+
+/// polars' Display of row `index`, the cell Python's series repr prints.
+#[no_mangle]
+pub extern "C" fn series_cell_text(
+    s_ptr: *const Series,
+    index: usize,
+) -> StrOut {
+    clear_last_error();
+    guard_panic(|| record(cell_text(s_ptr, index)))
+        .map_or(ptr::null_mut(), |text| str_out(&text))
+}
+
 pub(crate) fn date_days_to_ymd(days: i32) -> Option<YMD> {
     NaiveDate::from_ymd_opt(1970, 1, 1)
         .and_then(|epoch| {
