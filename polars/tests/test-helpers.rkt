@@ -18,12 +18,13 @@
          (only-in racket/port with-output-to-string)
          (only-in racket/runtime-path define-runtime-path)
          (only-in racket/string string-contains? string-prefix?)
+         (only-in scribble/reader read-inside)
          syntax/parse/define)
 
 (provide apply-keywords contains-all? contract-violation-of drops-during drops-once
          explain-failure gzip-file keyword-rejected? make-moment make-native-package! message-of
          module-text native-package-main not-utf-8-expected not-utf-8-names polars-dir
-         nested-dtype-samples polars-sources read-source refusal refusal-misses refused
+         nested-dtype-samples polars-sources read-manual read-source refusal refusal-misses refused
          scratch-file settle! staging-files
          who-prefix
          with-default-polars-format with-environment-variable with-native-collections
@@ -41,6 +42,12 @@
   (parameterize ([read-accept-reader #t]
                  [read-accept-lang #t])
     (call-with-input-file file read)))
+
+(define (read-manual path)
+  (call-with-input-file path
+    (lambda (in)
+      (read-line in 'any)
+      (read-inside in))))
 
 (define (call-with-planted-sources files proc)
   (with-release ([root (make-temporary-directory "rkt-polars-audit-~a") delete-directory/files])

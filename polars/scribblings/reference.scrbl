@@ -2184,14 +2184,11 @@ stations
               @defproc[(list-max [x col-expr/c]) Expr-ptr?]
               @defproc[(list-n-unique [x col-expr/c]) Expr-ptr?])]{
   One value per list of a List column (@tt{.list.len} to
-  @tt{.list.n_unique}). A null list gives null. An empty one gives 0 for
+  @tt{.list.n_unique}). A null list gives null; an empty one gives 0 for
   @racket[list-len], @racket[list-sum] and @racket[list-n-unique], and null
-  for the rest. @racket[list-len] counts nulls and @racket[list-n-unique]
-  counts null as a value; the rest skip them. The sum of @racket['int8],
-  @racket['int16], @racket['uint8] or @racket['uint16] elements is
-  @racket['int64]. Polars orders categorical elements by category code, not
-  by name, in @racket[list-min] and @racket[list-max] (#430);
-  @racket[list-sort] orders them by name.
+  for the rest. Only @racket[list-len] and @racket[list-n-unique] count
+  nulls. @racket[list-min] and @racket[list-max] order categorical elements
+  by category code (#430), @racket[list-sort] by name.
 
   @examples[#:eval ev
 (define weather
@@ -2300,7 +2297,7 @@ stations
         (alias (list-sort "temps" #:descending #t #:nulls-last #t) "sorted")
         (alias (list-reverse "temps") "reversed")
         (alias (list-drop-nulls "temps") "clean"))
-(define posts (dataframe [tags (list '("b" "a" "b") (list "c" polars-null) polars-null)]))
+(define posts (dataframe ["tags" (list '("b" "a" "b") (list "c" polars-null) polars-null)]))
 (select posts
         (alias (list-unique "tags" #:maintain-order #t) "distinct")
         (alias (list-n-unique "tags") "n"))
@@ -2326,9 +2323,10 @@ stations
   Runs @racket[evaluation] over the elements of each list
   (@tt{.list.eval}), where @racket[(element)] stands for them
   (@tt{pl.element}). Any expression without a named column works, a filter, a
-  rank or another @racket[list-eval] included. A list always comes back, of
-  one value when @racket[evaluation] is an aggregate. @racket[(element)]
-  raises anywhere else.
+  rank or another @racket[list-eval] included, except arithmetic on List or
+  Array elements (#416). A list always comes back, of one value when
+  @racket[evaluation] is an aggregate. @racket[(element)] raises anywhere
+  else.
 
   @examples[#:eval ev
 (select weather (list-eval "temps" (+ (/ (* (element) 9) 5.0) 32)))
@@ -2344,7 +2342,7 @@ also live in @racketmodname[racket/base] (@racket[min], @racket[max],
 @racket[sort], @racket[filter], @racket[list-tail], @racket[>], @racket[<],
 @racket[>=], @racket[<=], @racket[=]) and in @racketmodname[racket/list]
 (@racket[first], @racket[last], @racket[count], @racket[group-by]);
-@racketmodname[xml] also provides @racket[element]. Under
+@racketmodname[xml] and @tt{scribble/core} also provide @racket[element]. Under
 @hash-lang[] @racketmodname[racket/base] this is seamless — these names are
 either not bound (so polars simply provides them) or bound only by the module
 @emph{language} (which an explicit @racket[require] silently shadows), and the
