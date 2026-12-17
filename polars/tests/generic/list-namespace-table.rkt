@@ -1,10 +1,11 @@
 #lang racket/base
 
 (require racket/runtime-path
-         (only-in racket/match match* match-define)
+         (only-in racket/list append-map)
+         (only-in racket/match match* match-define match-lambda)
          (only-in polars/tests/generic/frame-table make-runner read-record))
 
-(provide cases fixtures list-functions recorded run)
+(provide cases fixtures list-functions recorded run wrong-dtype-text)
 
 (define-runtime-path expected-file "../../scribblings/data/list-namespace-expected.rktd")
 
@@ -42,21 +43,29 @@
     [one-row (dataframe [v '((1 2 3))]
                         [t '(("a" "b"))]
                         [n (list polars-null) #:dtype 'i64])]
+    [stacked (vstack (dataframe [v '((1 2 3) (4 5 6))] [n '(1 2)])
+                     (dataframe [v '((7 8 9))] [n (list polars-null) #:dtype 'i64]))]
+    [all-null-first (vstack (dataframe [v (list polars-null polars-null) #:dtype '(list i64)]
+                                       [n '(1 2)])
+                            (dataframe [v '((1 2 3) (4 5 6))] [n '(1 2)]))]
     [keyed (dataframe [g '("a" "b" "a")] [v (list '(2 1) '(3) (list polars-null 4))])]))
 
-(define (case-name . parts)
-  (string->symbol (apply format "~a-~a~a" parts)))
+(define (case-name name frame [suffix ""])
+  (string->symbol (format "~a-~a~a" name frame suffix)))
 
 (define reduction-cases
-  (for*/list ([row (in-list '([len main floats dates nulls no-rows deep]
-                              [sum main floats nulls no-rows]
-                              [mean main floats dates nulls no-rows deep]
-                              [min main floats dates nulls no-rows]
-                              [max main floats dates nulls no-rows]
-                              [n-unique main floats dates nulls no-rows deep]))]
-              [frame (in-list (cdr row))])
-    (define verb (string->symbol (format "list-~a" (car row))))
-    (list (case-name (car row) frame "") `(select ,frame (,verb "v")))))
+  (append-map
+   (match-lambda
+     [(list name frames ...)
+      (define verb (string->symbol (format "list-~a" name)))
+      (for/list ([frame (in-list frames)])
+        (list (case-name name frame) `(select ,frame (,verb "v"))))])
+   '([len main floats dates nulls no-rows deep]
+     [sum main floats nulls no-rows]
+     [mean main floats dates nulls no-rows deep]
+     [min main floats dates nulls no-rows]
+     [max main floats dates nulls no-rows]
+     [n-unique main floats dates nulls no-rows deep])))
 
 (define selection-cases
   '([sum-bool (select bools (list-sum "b"))]
@@ -126,7 +135,7 @@
     [contains-categorical (select cats (list-contains "v" "tern"))]
     [contains-enum (select enums (list-contains "v" "a"))]
     [contains-enum-outside-raises (select enums (list-contains "v" "z"))
-                                  "conversion from `str` to `enum` failed"]
+                                  "1 of 1 value is not in the enum: z"]
     [contains-string-on-integers-raises
      (select main (list-contains "v" "k"))
      "'list.contains' cannot check for List(Int64) values in String data"]
@@ -256,17 +265,13 @@
           `(select ,frame ,form)
           (wrong-dtype-text reason frame))))
 
-;; #430's wrong results and panics, recorded from Python, so their fix turns these red.
+;; #430's faults that remain, recorded from Python: fixing one turns its case red.
 (define inherited-cases
   '([min-categorical (select cats (list-min "v"))]
     [max-categorical (select cats (list-max "v"))]
     [contains-list-null-row-panics
      (select deep (list-contains "v" (cast (concat-list 1) '(list i64))))
      "polars panicked"]
-    [head-column-no-rows (select no-rows (list-head "v" "n"))]
-    [head-null-column-one-row (select one-row (list-head "v" "n"))]
-    [tail-null-column-one-row-raises (select one-row (list-tail "v" "n"))
-                                     "could not extract number from any-value of dtype: 'Null'"]
     [join-one-row-many-separators
      (select one-row (list-join "t" (explode (concat-list (lit "-") (lit "+")))))]
     [get-int64-min-panics (select main (list-get "v" (- (expt 2 63)) #:null-on-oob #t))

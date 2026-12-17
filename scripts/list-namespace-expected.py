@@ -1,7 +1,6 @@
 """Writes polars/scribblings/data/list-namespace-expected.rktd: the columns Python polars gives
 for each case of polars/tests/generic/list-namespace-table.rkt, or the class of the exception
-it raises. The cases from min-categorical to get-int64-min-panics record #430's wrong results and
-panics.
+it raises.
 
 Run from the repo root with Python polars 1.42.1:
     python3 -I scripts/list-namespace-expected.py
@@ -43,9 +42,8 @@ FRAMES = {
     "nulls": pl.DataFrame({"v": lists([[None, None], [], None], pl.Null)}),
     "arrays": pl.DataFrame({"v": pl.Series([[1, 2], None], dtype=pl.Array(I64, 2))}),
     "flat": pl.DataFrame({"v": [1, 2]}),
-    "no-rows": pl.DataFrame(schema={"v": pl.List(I64), "n": I64}),
-    "one-row": pl.DataFrame({"v": [[1, 2, 3]], "t": [["a", "b"]],
-                             "n": pl.Series([None], dtype=I64)}),
+    "no-rows": pl.DataFrame(schema={"v": pl.List(I64)}),
+    "one-row": pl.DataFrame({"t": [["a", "b"]]}),
     "keyed": pl.DataFrame({"g": ["a", "b", "a"], "v": [[2, 1], [3], [None, 4]]}),
 }
 main, tags, keyed = FRAMES["main"], FRAMES["tags"], FRAMES["keyed"]
@@ -207,9 +205,6 @@ SELECTIONS = [
     ("max-categorical", "cats", v.max()),
     ("contains-list-null-row-panics", "deep", v.contains(
         pl.concat_list(pl.lit(1)).cast(pl.List(I64)))),
-    ("head-column-no-rows", "no-rows", v.head("n")),
-    ("head-null-column-one-row", "one-row", v.head("n")),
-    ("tail-null-column-one-row-raises", "one-row", v.tail("n")),
     ("join-one-row-many-separators", "one-row", t.join(
         pl.concat_list(pl.lit("-"), pl.lit("+")).explode())),
     ("get-int64-min-panics", "main", v.get(-2**63, null_on_oob=True)),

@@ -6,19 +6,20 @@
            rackunit
            racket/match
            (only-in racket/list
-                    append* check-duplicates drop drop-right filter-not last make-list range
-                    remove-duplicates take)
+                    append-map check-duplicates drop drop-right filter-map filter-not make-list
+                    range remove-duplicates take)
+           (only-in racket/sequence in-slice)
            (only-in racket/set list->seteq)
            (only-in racket/string string-join string-contains?)
            (only-in threading ~>)
            (only-in polars
-                    * + > = agg alias cast col dataframe element explode expr->string filter
-                    group-by implode is-null len list-eval list-tail max meta-output-name
-                    meta-root-names min mod n-unique polars-null polars-null? ref select series
-                    series->list slice sort sum vstack)
+                    * + > = agg alias cast col collect dataframe element explode expr->string
+                    filter first group-by implode is-null last lazy len list-eval list-tail max
+                    meta-output-name meta-root-names min mod n-unique polars-null polars-null?
+                    ref select series series->list slice sort sum vstack with-columns)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns)
            (only-in polars/tests/generic/list-namespace-table
-                    cases fixtures list-functions recorded run)
+                    cases fixtures list-functions recorded run wrong-dtype-text)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases leaf-pool)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
            (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of
@@ -62,18 +63,45 @@
          (check-refused form verb text)
          (check-refused (lazily form) 'collect text)])))
 
+  (define null-count-cases
+    (append
+     `([(select no-rows (list-head "v" "n")) (("v" (list int64) ()))]
+       [(select one-row (list-head "v" "n")) (("v" (list int64) (,N)))]
+       [(select one-row (list-tail "v" "n")) (("v" (list int64) (,N)))]
+       [(filter stacked (is-null (list-head "v" "n")))
+        (("v" (list int64) ((7 8 9))) ("n" int64 (,N)))]
+       [(filter stacked (> (list-len (list-head "v" "n")) 2))
+        (("v" (list int64) ()) ("n" int64 ()))]
+       [(with-columns all-null-first (list-head "v" "n"))
+        (("v" (list int64) (,N ,N (1) (4 5))) ("n" int64 (1 2 1 2)))]
+       [(sort (agg (group-by stacked "n") (list-tail "v" "n")) "n")
+        (("n" int64 (,N 1 2)) ("v" (list (list int64)) ((,N) ((3)) ((5 6)))))])
+     (append-map
+      (match-lambda
+        [(list form cells)
+         `([(select stacked ,form) (("v" (list int64) ,cells))]
+           [(with-columns stacked ,form) (("v" (list int64) ,cells) ("n" int64 (1 2 ,N)))])])
+      `([(list-head "v" "n") ((1) (4 5) ,N)]
+        [(list-tail "v" "n") ((3) (5 6) ,N)]
+        [(list-slice "v" 0 "n") ((1) (4 5) ,N)]
+        [(list-slice "v" "n" 1) ((2) (6) ,N)]
+        [(list-slice "v" "n") ((2 3) (6) ,N)]
+        [(list-slice "v" "n" "n") ((2) (6) ,N)]))))
+
+  (for ([row (in-list null-count-cases)])
+    (match-define (list form expected) row)
+    (test-case (format "~s gives a null count's row null, lazily too" form)
+      (check-equal? (columns-of (run form)) expected)
+      (check-equal? (columns-of (run (lazily form))) expected)))
+
   (define integers '(int8 int32 int64))
   (define leaves (append integers '(boolean string date)))
 
-  (define (flat-leaf-case generated)
-    (match generated
-      [(list _ (list 'list (? symbol? leaf)) cells) (list leaf cells)]
-      [_ #f]))
-
   (define list-columns
-    (filter values
-            (map flat-leaf-case
-                 (generated-cases 120 #:seed 412 #:leaves leaves #:kinds '(list)))))
+    (filter-map (match-lambda
+                  [(list _ (list 'list (? symbol? leaf)) cells) (list leaf cells)]
+                  [_ #f])
+                (generated-cases 120 #:seed 412 #:leaves leaves #:kinds '(list))))
 
   (test-case "the generated columns cover every leaf"
     (check-equal? (list->seteq (map car list-columns)) (list->seteq leaves)))
@@ -86,16 +114,21 @@
     (define df (list-frame leaf cells))
     (define height (length cells))
     (define twice (append cells cells))
-    (list (list df cells)
-          (list (vstack df df) twice)
-          (list (slice (vstack df df) 1 height) (take (drop twice (min 1 height)) height))
-          (list (filter df (= (mod (col "i") 2) 1))
-                (for/list ([cell (in-list cells)] [i (in-naturals)] #:when (odd? i)) cell))))
+    (define odd-cells
+      (for/list ([cell (in-list cells)] [i (in-naturals)] #:when (odd? i)) cell))
+    (define odd-rows (= (mod (col "i") 2) 1))
+    (list (list leaf df cells)
+          (list leaf (vstack df df) twice)
+          (list leaf (slice (vstack df df) 1 height) (take (drop twice (min 1 height)) height))
+          (list leaf (filter df odd-rows) odd-cells)
+          (list leaf (filter (vstack df df) odd-rows) (append odd-cells odd-cells))))
 
   (define copies
-    (for*/list ([column (in-list list-columns)]
-                [copy (in-list (apply stacked-sliced-and-filtered column))])
-      (cons (car column) copy)))
+    (append-map (match-lambda [(list leaf cells) (stacked-sliced-and-filtered leaf cells)])
+                list-columns))
+
+  (define (of-leaves wanted rows)
+    (filter (match-lambda [(list leaf _ ...) (memq leaf wanted)]) rows))
 
   (define (values-of df e)
     (series->list (ref (select df e) "v")))
@@ -135,10 +168,16 @@
   (define ((window offset count) cell)
     (define height (length cell))
     (define (clamp i) (max 0 (min i height)))
-    (define start (if (negative? offset) (+ height offset) offset))
-    (define from (clamp start))
-    (define to (if count (clamp (+ start count)) height))
-    (take (drop cell from) (max 0 (- to from))))
+    (cond
+      [(or (polars-null? offset) (polars-null? count)) N]
+      [else
+       (define start (if (negative? offset) (+ height offset) offset))
+       (define from (clamp start))
+       (define to (if count (clamp (+ start count)) height))
+       (take (drop cell from) (max 0 (- to from)))]))
+
+  (define (last-window count)
+    (if (or (polars-null? count) (zero? count)) (window 0 count) (window (- count) count)))
 
   (define ((some ignore-nulls) cell)
     (cond
@@ -158,12 +197,12 @@
   (define counterparts
     (append
      (list (list '(list-len "v") length leaves)
-           (list '(list-n-unique "v") (lambda (cell) (length (remove-duplicates cell))) leaves)
+           (list '(list-n-unique "v") (compose1 length remove-duplicates) leaves)
            (list '(list-sum "v") (wrapped-sum 64) '(int8 int64))
            (list '(list-sum "v") (wrapped-sum 32) '(int32))
            (list '(list-mean "v") (of-present rounded-mean) '(int8 int32))
-           (list '(list-min "v") (of-present (lambda (xs) (car (sort xs before?)))) leaves)
-           (list '(list-max "v") (of-present (lambda (xs) (last (sort xs before?)))) leaves)
+           (list '(list-min "v") (of-present (compose1 first (sorted #f #f))) leaves)
+           (list '(list-max "v") (of-present (compose1 last (sorted #f #f))) leaves)
            (list '(list-first "v") (at 0) leaves)
            (list '(list-last "v") (at -1) leaves)
            (list '(list-head "v") (window 0 5) leaves)
@@ -172,25 +211,26 @@
            (list '(list-drop-nulls "v") present leaves)
            (list '(list-unique "v" #:maintain-order #t) remove-duplicates leaves)
            (list '(~> "v" list-unique list-sort)
-                 (lambda (cell) ((sorted #f #f) (remove-duplicates cell)))
+                 (compose1 (sorted #f #f) remove-duplicates)
                  leaves)
            (list '(list-sort (list-sort "v")) (sorted #f #f) leaves))
      (for*/list ([descending (in-list flags)] [nulls-last (in-list flags)])
        (list `(list-sort "v" #:descending ,descending #:nulls-last ,nulls-last)
              (sorted descending nulls-last)
              leaves))
-     (append*
-      (for/list ([ignore-nulls (in-list flags)])
+     (append-map
+      (lambda (ignore-nulls)
         (list (list `(list-any "v" #:ignore-nulls ,ignore-nulls) (some ignore-nulls) '(boolean))
               (list `(list-all "v" #:ignore-nulls ,ignore-nulls) (every ignore-nulls) '(boolean))
               (list `(list-join "v" "-" #:ignore-nulls ,ignore-nulls) (joined ignore-nulls)
-                    '(string)))))
+                    '(string))))
+      flags)
      (for/list ([i (in-range -5 5)])
        (list `(list-get "v" ,i #:null-on-oob #t) (at i) leaves))
      (for/list ([n (in-range 6)])
        (list `(list-head "v" ,n) (window 0 n) leaves))
      (for/list ([n (in-range 6)])
-       (list `(list-tail "v" ,n) (if (zero? n) (window 0 0) (window (- n) n)) leaves))
+       (list `(list-tail "v" ,n) (last-window n) leaves))
      (for/list ([offset (in-range -5 6)])
        (list `(list-slice "v" ,offset) (window offset #f) leaves))
      (for*/list ([offset (in-range -5 6)] [count (in-range 4)])
@@ -205,18 +245,80 @@
     (test-case (format "~s is its Racket counterpart on each list, stacked, sliced and filtered too"
                        form)
       (define e (run form))
-      (for ([copy (in-list copies)] #:when (memq (car copy) defined))
+      (for ([copy (in-list (of-leaves defined copies))])
         (match-define (list leaf df cells) copy)
         (check-equal? (values-of df e)
                       (for/list ([cell (in-list cells)])
                         (if (polars-null? cell) N (counterpart cell)))
                       (format "~s ~s" leaf cells)))))
 
+  (define parts-by-column
+    (list (list '(list-head "v" "n") (lambda (_offset n) (window 0 n)))
+          (list '(list-tail "v" "n") (lambda (_offset n) (last-window n)))
+          (list '(list-slice "v" 1 "n") (lambda (_offset n) (window 1 n)))
+          (list '(list-slice "v" "offset") (lambda (offset _n) (window offset #f)))
+          (list '(list-slice "v" "offset" 2) (lambda (offset _n) (window offset 2)))
+          (list '(list-slice "v" "offset" "n") window)))
+
+  (define nonempty-columns
+    (filter (match-lambda [(list _ cells) (pair? cells)]) list-columns))
+
+  (define (stack frames)
+    (for/fold ([df (car frames)]) ([below (in-list (cdr frames))]) (vstack df below)))
+
+  (define (rows->frame leaf rows)
+    (match-define (list (list cells offsets counts) ...) rows)
+    (dataframe ["v" cells #:dtype (list 'list leaf)]
+               ["offset" offsets #:dtype 'i64]
+               ["n" counts #:dtype 'i64]))
+
+  (for ([row (in-list parts-by-column)])
+    (match-define (list form part) row)
+    (test-case (format "~s gives a stacked frame what it gives the same rows in one chunk" form)
+      (define e (run form))
+      (define missing (is-null e))
+      (for ([column (in-list nonempty-columns)])
+        (match-define (list leaf cells) column)
+        (define rows
+          (for/list ([cell (in-list cells)]
+                     [offset (in-cycle (list -2 N 1 0 N))]
+                     [n (in-cycle (list N 2 0))])
+            (list cell offset n)))
+        (define whole (rows->frame leaf rows))
+        (check-equal? (values-of whole e)
+                      (for/list ([row (in-list rows)])
+                        (match-define (list cell offset n) row)
+                        (if (polars-null? cell) N ((part offset n) cell)))
+                      (format "~s ~s" leaf rows))
+        (for* ([height (in-list '(1 2))]
+               [in-context (in-list (list (lambda (df) (with-columns df e))
+                                          (lambda (df) (filter df missing))
+                                          (lambda (df) (select df e))
+                                          (lambda (df) (collect (with-columns (lazy df) e)))))])
+          (define chunked
+            (stack (for/list ([chunk (in-slice height rows)]) (rows->frame leaf chunk))))
+          (check-equal? (columns-of (in-context chunked))
+                        (columns-of (in-context whole))
+                        (format "~s ~a ~s" leaf height rows))))))
+
+  (test-case "is-in and list-contains read the rows of a sliced and of a filtered stack"
+    (define df (dataframe ["k" '(1 5 9 2)] ["v" '((1 2) (3) (9) (4 2 2))]))
+    (define stacked (stack (list df df df)))
+    (for* ([row (in-list (list (list (slice stacked 1 9) '(#f #t #t #t #f #t #t #t #f))
+                               (list (filter stacked (> (col "k") 1))
+                                     '(#f #t #t #f #t #t #f #t #t))))]
+           [e (in-list (run '(list (alias (is-in "k" (col "v")) "v")
+                                   (list-contains "v" (col "k")))))])
+      (match-define (list rows expected) row)
+      (check-equal? (values-of rows e) expected (format "~a" e))))
+
   (define deep-columns
-    (for/list ([generated (in-list (generated-cases 80 #:seed 413))]
-               #:when (eq? (car (cadr generated)) 'list))
-      (match-define (list _ dtype cells) generated)
-      (dataframe ["v" cells #:dtype dtype])))
+    (filter-map (match-lambda
+                  [(list _ (and dtype (list 'list _)) cells) (dataframe ["v" cells #:dtype dtype])]
+                  [_ #f])
+                (generated-cases 80 #:seed 413)))
+
+  (define flat-columns (map (match-lambda [(list _ df _) df]) copies))
 
   (define leaf-columns
     (for/list ([leaf (in-list build-leaves)])
@@ -247,16 +349,15 @@
                        form other)
       (define e (run form))
       (define other-e (run other))
-      (for ([df (in-list (if (null? scope) (append leaf-columns deep-columns) (map cadr copies)))])
+      (for ([df (in-list (if (null? scope) (append leaf-columns deep-columns) flat-columns))])
         (check-equal? (columns-of (select df e))
                       (columns-of (select df other-e))
                       (format "~s" (columns-of df))))))
 
   (test-case "list-any is the negation of list-all on the negated elements"
     (for* ([ignore-nulls (in-list flags)]
-           [copy (in-list copies)]
-           #:when (eq? (car copy) 'boolean))
-      (define df (cadr copy))
+           [copy (in-list (of-leaves '(boolean) copies))])
+      (match-define (list _ df _) copy)
       (check-equal?
        (columns-of (select df (run `(list-any "v" #:ignore-nulls ,ignore-nulls))))
        (columns-of
@@ -264,38 +365,35 @@
                                         #:ignore-nulls ,ignore-nulls))))))))
 
   (define filled-frames
-    (for*/list ([column (in-list list-columns)]
-                [cells (in-value (filter-not (lambda (cell) (or (polars-null? cell) (null? cell)))
-                                             (cadr column)))]
-                #:when (pair? cells))
-      (list (car column) (list-frame (car column) cells))))
+    (for/list ([column (in-list list-columns)])
+      (match-define (list leaf cells) column)
+      (list leaf (list-frame leaf (filter pair? cells)))))
 
   (test-case "an elementwise list-eval is explode, the expression, then implode per row"
-    (for* ([row (in-list
-                 `([is-null ,leaves]
-                   [(lambda (e) (cast e 'str)) ,leaves]
-                   [(lambda (e) (+ e 1)) ,integers]
-                   [(lambda (e) (* e 2)) ,integers]
-                   [(lambda (e) (> e 0)) ,integers]))]
-           [filled (in-list filled-frames)]
-           #:when (memq (car filled) (cadr row)))
-      (match-define (list transform _) row)
-      (match-define (list leaf df) filled)
-      (check-equal? (columns-of (select df "i" (run `(list-eval "v" (,transform (element))))))
-                    (columns-of (~> df
-                                    (explode "v")
-                                    (select "i" (run `(,transform (col "v"))))
-                                    (group-by "i")
-                                    (agg (col "v"))
-                                    (sort "i")))
-                    (format "~s ~a ~s" transform leaf (columns-of df)))))
+    (for ([row (in-list
+                `([is-null ,leaves]
+                  [(lambda (e) (cast e 'str)) ,leaves]
+                  [(lambda (e) (+ e 1)) ,integers]
+                  [(lambda (e) (* e 2)) ,integers]
+                  [(lambda (e) (> e 0)) ,integers]))])
+      (match-define (list transform defined) row)
+      (for ([filled (in-list (of-leaves defined filled-frames))])
+        (match-define (list leaf df) filled)
+        (check-equal? (columns-of (select df "i" (run `(list-eval "v" (,transform (element))))))
+                      (columns-of (~> df
+                                      (explode "v")
+                                      (select "i" (run `(,transform (col "v"))))
+                                      (group-by "i")
+                                      (agg (col "v"))
+                                      (sort "i")))
+                      (format "~s ~a ~s" transform leaf (columns-of df))))))
 
   (test-case "the reductions equal a group-by of the exploded rows"
     (define listed
       (run '(list (alias (list-sum "v") "sum") (alias (list-min "v") "min")
                   (alias (list-max "v") "max") (alias (list-n-unique "v") "n"))))
-    (for ([filled (in-list filled-frames)] #:when (eq? (car filled) 'int8))
-      (define df (cadr filled))
+    (for ([filled (in-list (of-leaves '(int8) filled-frames))])
+      (match-define (list _ df) filled)
       (check-equal? (columns-of (apply select df "i" listed))
                     (columns-of (~> df
                                     (explode "v")
@@ -318,7 +416,7 @@
                                         "a list needs the number of elements to drop")))
                (lambda () (list-tail '(1 2)))))
 
-  (test-case "polars' list-tail shadows a module language's, and element clashes with xml's alone"
+  (test-case "polars' list-tail shadows a module language's, and element clashes with a library's"
     (define namespace (make-base-namespace))
     (define (declared-value lang required)
       (define name (gensym 'client))
@@ -330,9 +428,11 @@
         (dynamic-require `',name 'value)))
     (for ([lang (in-list '(racket racket/base))])
       (check-equal? (declared-value lang '(polars)) '(2 3)))
-    (check-equal? (declared-value 'racket/base '((except-in xml element) polars)) '(2 3))
-    (check-exn #rx"identifier already required.*element"
-               (lambda () (declared-value 'racket/base '(xml polars)))))
+    (for ([library (in-list '(xml scribble/core))])
+      (check-equal? (declared-value 'racket/base `((except-in ,library element) polars)) '(2 3))
+      (check-exn #rx"identifier already required.*element"
+                 (lambda () (declared-value 'racket/base `(,library polars)))
+                 (format "~a" library))))
 
   (define (check-contract-refusal form expected)
     (match-define (list verb _ ...) form)
@@ -385,9 +485,10 @@
   (test-case "a flat column, an Array column or a missing one raises under the verb that ran the plan"
     (for* ([row (in-list list-functions)]
            [frame (in-list '(flat arrays))])
-      (match-define (list _ form _) row)
-      (check-refused `(with-columns ,frame ,form) 'with-columns "")
-      (check-refused `(filter ,frame (is-null ,form)) 'filter ""))
+      (match-define (list _ form reason) row)
+      (define text (wrong-dtype-text reason frame))
+      (check-refused `(with-columns ,frame ,form) 'with-columns text)
+      (check-refused `(filter ,frame (is-null ,form)) 'filter text))
     (for ([row (in-list list-functions)])
       (match-define (list _ (list verb _ arguments ...) _) row)
       (check-refused `(select main (,verb "zz" ,@arguments)) 'select
