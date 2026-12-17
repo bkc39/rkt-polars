@@ -97,6 +97,64 @@
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))
 
+  (define-runtime-path guide-path "../../scribblings/guide/expressions.scrbl")
+
+  (define run-guide
+    (make-runner
+     (filter (match-lambda [(list name _) (memq name '(weather result result2 weather-by-day
+                                                                rank-pct))])
+             (definitions (read-manual guide-path)))
+     #:require '(gregor)))
+
+  (test-case "the guide's lists section gives what Python's lists_and_arrays.py does"
+    (for ([row (in-list
+                `([(dataframe
+                    [names '(("Anne" "Averill" "Adams") ("Brandon" "Brooke" "Borden" "Branson")
+                             ("Camila" "Campbell") ("Dennis" "Doyle"))]
+                    [children_ages '((5 7) () () (8 11 18))]
+                    [medical_appointments (list '() '() '() (list (datetime 2022 5 22 16 30)))])
+                   (("names" (list string) (("Anne" "Averill" "Adams")
+                                            ("Brandon" "Brooke" "Borden" "Branson")
+                                            ("Camila" "Campbell")
+                                            ("Dennis" "Doyle")))
+                    ("children_ages" (list int64) ((5 7) () () (8 11 18)))
+                    ("medical_appointments" (list (datetime microseconds #f))
+                                            (() () () (,(run-guide '(datetime 2022 5 22 16 30))))))]
+                  [(select (explode weather "temperatures" #:empty-as-null #f) "temperatures")
+                   (("temperatures" string
+                                    ("20" "5" "5" "E1" "7" "13" "19" "9" "6" "20"
+                                     "18" "8" "16" "11" "23" "E2" "8" "E2" "E2" "E2" "90" "70" "40"
+                                     "19" "24" "E9" "16" "6" "12" "10" "22"
+                                     "E2" "E0" "15" "7" "8" "10" "E1" "24" "17" "13" "6"
+                                     "14" "8" "E0" "16" "22" "24" "E1")))]
+                  [(select (with-columns weather
+                             (~> "temperatures" (list-head 3) (alias "head"))
+                             (~> "temperatures" (list-tail 3) (alias "tail"))
+                             (~> "temperatures" (list-slice -3 2) (alias "two_next_to_last")))
+                           "head" "tail" "two_next_to_last")
+                   (("head" (list string)
+                            (("20" "5" "5") ("18" "8" "16") ("19" "24" "E9") ("E2" "E0" "15")
+                             ("14" "8" "E0")))
+                    ("tail" (list string)
+                            (("9" "6" "20") ("90" "70" "40") ("12" "10" "22") ("17" "13" "6")
+                             ("22" "24" "E1")))
+                    ("two_next_to_last" (list string)
+                                        (("9" "6") ("90" "70") ("12" "10") ("17" "13")
+                                         ("22" "24"))))]
+                  [(select result "errors") (("errors" uint32 (1 4 1 3 2)))]
+                  [(select result2 "errors") (("errors" uint32 (1 4 1 3 2)))]
+                  [(~> weather-by-day
+                       (with-columns (alias (concat-list (exclude (all) "station")) "all_temps"))
+                       (select (~> "all_temps" (list-eval rank-pct) (alias "temps_rank"))))
+                   (("temps_rank" (list float64)
+                                  ((0.33 1.0 0.67) (0.83 0.83 0.33) (1.0 0.67 0.33)
+                                   (0.67 1.0 0.33) (0.33 1.0 0.67) (0.67 1.0 0.33)
+                                   (0.33 1.0 0.67) (1.0 0.67 0.33) (1.0 0.67 0.33)
+                                   (0.33 0.67 1.0))))]))])
+      (match-define (list form expected) row)
+      (test-case (format "~s" form)
+        (check-equal? (columns-of (run-guide form)) expected))))
+
   (test-case "list-tail on a plain list drops elements, as the reference shows"
     (check-equal? (run '(list-tail '(1 2 3) 1)) '(2 3)))
 

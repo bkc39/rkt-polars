@@ -65,8 +65,8 @@
           (~> (col "height") max (alias "tallest")))))
 
 ;; --- more complex queries ------------------------------------------------
-;; API gaps: no str.split / list.first (str-extract with a regex instead), no
-;; name.prefix (alias each column).
+;; API gaps: str.split(" ").list.first() needs str.split (#414), so a regex
+;; str-extract takes the first word; no name.prefix (alias each column).
 (displayln
  (~> df
      (with-columns decade

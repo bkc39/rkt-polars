@@ -49,6 +49,7 @@ python user-guide/getting-started/expressions_and_contexts.py
 | Topic | Racket | Python |
 | --- | --- | --- |
 | Expression expansion | `expression-expansion.rkt` | `expression_expansion.py` |
+| Lists and arrays | `lists-and-arrays.rkt` | `lists_and_arrays.py` |
 | Categorical data and enums | `categorical-data-and-enums.rkt` | `categorical_data_and_enums.py` |
 | Window functions | `window-functions.rkt` | `window_functions.py` |
 

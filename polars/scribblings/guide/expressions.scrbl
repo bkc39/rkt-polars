@@ -223,6 +223,111 @@ selector, by regexp or by dtype, nothing.
 (eval:error (meta-output-name (col 'bool)))
 ]
 
+@section[#:tag "expressions-lists"]{Lists and arrays}
+
+A List column holds a list per row, every element of one data type, of any
+length. API gap: no @tt{arr} namespace yet (#413), so this section covers
+lists only.
+
+@subsection[#:tag "lists-dtype"]{The data type List}
+
+@examples[#:eval ev #:label #f
+(dataframe
+ [names '(("Anne" "Averill" "Adams")
+          ("Brandon" "Brooke" "Borden" "Branson")
+          ("Camila" "Campbell")
+          ("Dennis" "Doyle"))]
+ [children_ages '((5 7) () () (8 11 18))]
+ [medical_appointments (list '() '() '() (list (datetime 2022 5 22 16 30)))])
+]
+
+@subsection[#:tag "lists-creating"]{Programmatically creating lists}
+
+Weather stations record a temperature, or an error code when a reading
+fails. API gap: no @tt{str.split} yet (#414), so the readings are built as
+lists rather than split from strings.
+
+@examples[#:eval ev #:label #f
+(define weather
+  (dataframe
+   [station (for/list ([i (in-range 1 6)]) (format "Station ~a" i))]
+   [temperatures '(("20" "5" "5" "E1" "7" "13" "19" "9" "6" "20")
+                   ("18" "8" "16" "11" "23" "E2" "8" "E2" "E2" "E2" "90" "70" "40")
+                   ("19" "24" "E9" "16" "6" "12" "10" "22")
+                   ("E2" "E0" "15" "7" "8" "10" "E1" "24" "17" "13" "6")
+                   ("14" "8" "E0" "16" "22" "24" "E1"))]))
+weather
+(explode weather "temperatures" #:empty-as-null #f)
+]
+
+@subsection[#:tag "lists-operating"]{Operating on lists}
+
+@racket[list-head], @racket[list-tail] and @racket[list-slice] slice each
+list.
+
+@examples[#:eval ev #:label #f
+(with-columns weather
+  (~> "temperatures" (list-head 3) (alias "head"))
+  (~> "temperatures" (list-tail 3) (alias "tail"))
+  (~> "temperatures" (list-slice -3 2) (alias "two_next_to_last")))
+]
+
+@subsection[#:tag "lists-element-wise"]{Element-wise computation within lists}
+
+@racket[list-eval] runs an expression on each list, with @racket[element]
+standing for its elements. @racket[cast] turns an unconvertible value into
+null, as @tt{strict=False} does, so counting the nulls counts the errors.
+
+@examples[#:eval ev #:label #f
+(define result
+  (with-columns weather
+    (~> "temperatures"
+        (list-eval (is-null (cast (element) 'i64)))
+        list-sum
+        (alias "errors"))))
+result
+]
+
+A regular expression finds the same errors. API gap: no
+@tt{DataFrame.equals}; compare the columns.
+
+@examples[#:eval ev #:label #f
+(define result2
+  (with-columns weather
+    (~> "temperatures"
+        (list-eval (str-contains (element) "(?i)[a-z]"))
+        list-sum
+        (alias "errors"))))
+(equal? (series->list (ref result "errors")) (series->list (ref result2 "errors")))
+]
+
+@subsection[#:tag "lists-aggregation"]{Aggregation & sorting}
+
+API gap: upstream's example sorts and aggregates lists of structs, whose
+fields need @tt{struct.field} (#413), and there is no @tt{list.agg}.
+
+@subsection[#:tag "lists-row-wise"]{Row-wise computations}
+
+@racket[concat-list] gathers a row's columns into one list, and
+@racket[list-eval] ranks each station's temperatures across the days. API
+gap: @racket[list-eval] has no @tt{parallel} option; the result is the same.
+
+@examples[#:eval ev #:label #f
+(define weather-by-day
+  (dataframe
+   [station (for/list ([i (in-range 1 11)]) (format "Station ~a" i))]
+   [day_1 '(17 11 8 22 9 21 20 8 8 17)]
+   [day_2 '(15 11 10 8 7 14 18 21 15 13)]
+   [day_3 '(16 15 24 24 8 23 19 23 16 10)]))
+weather-by-day
+(define rank-pct
+  (round (/ (rank (element) #:descending #t) (count (element))) #:decimals 2))
+(~> weather-by-day
+    (with-columns (alias (concat-list (exclude (all) "station")) "all_temps"))
+    (select (exclude (all) "all_temps")
+            (~> "all_temps" (list-eval rank-pct) (alias "temps_rank"))))
+]
+
 @section[#:tag "expressions-categoricals"]{Categorical data and enums}
 
 A column of strings drawn from a small set can be stored as a dictionary:

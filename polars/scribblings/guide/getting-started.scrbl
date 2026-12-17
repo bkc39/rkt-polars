@@ -121,8 +121,9 @@ no @tt{pl.len()} (count a column instead).
          (~> (col "height") mean (round #:decimals 2) (alias "avg_height"))))
 ]
 
-API gaps: no @tt{str.split} / @tt{list.first} (regex @racket[str-extract]
-instead); no @tt{name.prefix}.
+API gaps: upstream's @tt{str.split(" ").list.first()} needs @tt{str.split}
+(#414), so a regex @racket[str-extract] takes the first word; no
+@tt{name.prefix}.
 
 @section[#:tag "gs-combining"]{Combining dataframes}
 
