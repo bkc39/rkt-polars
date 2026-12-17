@@ -44,6 +44,19 @@ pub(crate) unsafe fn exprs_arg(
         .ok_or_else(|| polars_err!(ComputeError: "an expression is null"))
 }
 
+/// The union of `selectors`, as deep as the logarithm of their number:
+/// Polars resolves a union by recursion.
+fn union_of(selectors: &[Selector]) -> Selector {
+    match selectors {
+        [] => Selector::Empty,
+        [selector] => selector.clone(),
+        _ => {
+            let (left, right) = selectors.split_at(selectors.len() / 2);
+            union_of(left) | union_of(right)
+        }
+    }
+}
+
 /// The union of the selectors at `columns`, where a plain column selects
 /// itself; an expression that computes anything is an error.
 ///
@@ -53,13 +66,13 @@ pub(crate) unsafe fn selector_arg(
     columns: *const *const Expr,
     n: usize,
 ) -> PolarsResult<Selector> {
-    let mut selected = Selector::Empty;
+    let mut selectors = Vec::with_capacity(n);
     for column in unsafe { exprs_arg(columns, n) }? {
-        selected |= column.clone().into_selector().ok_or_else(|| {
+        selectors.push(column.clone().into_selector().ok_or_else(|| {
             polars_err!(InvalidOperation: "expr `{}` is not a selector", column)
-        })?;
+        })?);
     }
-    Ok(selected)
+    Ok(union_of(&selectors))
 }
 
 pub(crate) fn explode_options(

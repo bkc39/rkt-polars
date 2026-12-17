@@ -146,8 +146,8 @@ fn nested_verbs_clear_a_stale_reason() {
     let x = col("x");
     let exprs: [*const Expr; 1] = [&x];
     let verbs: [(&str, fn(*const *const Expr) -> *mut Expr); 4] = [
-        ("expr_explode", |es| expr_explode(*es, 1, 1)),
-        ("expr_implode", |es| expr_implode(*es, 1)),
+        ("expr_explode", |es| expr_explode(unsafe { *es }, 1, 1)),
+        ("expr_implode", |es| expr_implode(unsafe { *es }, 1)),
         ("expr_as_struct", |es| expr_as_struct(es, 1)),
         ("expr_concat_list", |es| expr_concat_list(es, 1)),
     ];

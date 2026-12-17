@@ -342,6 +342,18 @@ const PLAN_VERBS: [(&str, PlanVerb); 2] = [
 ];
 
 #[test]
+fn nested_plan_verbs_take_many_columns() {
+    let lf = plan_of(vec![
+        int_lists("v", &[Some(&[1, 2])]),
+        struct_of("home", &[Series::new("zip".into(), [1i64])], &[1]),
+    ]);
+    let df = exploded(&lf, &vec![col("v"); 20_000], 1, 1).unwrap();
+    assert_eq!(cells(&df, "v"), [Some(1), Some(2)]);
+    let df = unnested(&lf, &vec![col("home"); 20_000], None).unwrap();
+    assert_eq!(names(&df), ["v", "zip"]);
+}
+
+#[test]
 fn nested_plan_verbs_report_a_null_argument() {
     let (lf, v) = (people(), col("home"));
     let lf: *const LazyFrame = &lf;

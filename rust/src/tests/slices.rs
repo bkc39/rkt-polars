@@ -1,3 +1,4 @@
+use super::test_util::expr_pointers;
 use super::*;
 
 #[test]
@@ -71,11 +72,34 @@ fn selector_arg_unions_the_selectors() {
     assert_eq!(none.unwrap(), Selector::Empty);
     let (a, b) = (col("a"), col("^b$"));
     let columns: [*const Expr; 2] = [&a, &b];
+    let one = unsafe { selector_arg(columns.as_ptr(), 1) };
+    assert_eq!(one.unwrap(), by_name(["a"], true, false));
     let both = unsafe { selector_arg(columns.as_ptr(), 2) };
     assert_eq!(
         both.unwrap(),
-        Selector::Empty
-            | by_name(["a"], true, false)
-            | Selector::Matches("^b$".into())
+        by_name(["a"], true, false) | Selector::Matches("^b$".into())
     );
+}
+
+/// The most unions above any one leaf.
+fn union_depth(selector: &Selector) -> usize {
+    let mut deepest = 0usize;
+    let mut pending = vec![(selector, 0)];
+    while let Some((selector, depth)) = pending.pop() {
+        deepest = deepest.max(depth);
+        if let Selector::Union(left, right) = selector {
+            pending.push((&**left, depth + 1));
+            pending.push((&**right, depth + 1));
+        }
+    }
+    deepest
+}
+
+#[test]
+fn selector_arg_keeps_the_union_of_many_columns_shallow() {
+    let columns: Vec<Expr> =
+        (0..20_000).map(|i| col(format!("c{i}"))).collect();
+    let columns = expr_pointers(&columns);
+    let union = unsafe { selector_arg(columns.as_ptr(), columns.len()) };
+    assert_eq!(union_depth(&union.unwrap()), 15);
 }
