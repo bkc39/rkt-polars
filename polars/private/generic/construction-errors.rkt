@@ -46,10 +46,11 @@
 (define (common-kind who vals position)
   (match-define (cons v0 _) vals)
   (define kind (value-kind v0))
-  (match (findf (lambda (v) (not (eq? (value-kind v) kind))) vals)
+  (match (memf (lambda (v) (not (eq? (value-kind v) kind))) vals)
     [#f kind]
-    [other (raise-construction who position "cannot infer a dtype from ~a beside ~a"
-                               (show-value v0) (show-value other))]))
+    [(cons other _)
+     (raise-construction who position "cannot infer a dtype from ~a beside ~a"
+                         (show-value v0) (show-value other))]))
 
 (define integer-dtype-ranges
   (for/hash ([dtype (in-list '(int8 int16 int32 int64 uint8 uint16 uint32 uint64))]

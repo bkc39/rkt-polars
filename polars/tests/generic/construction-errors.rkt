@@ -33,7 +33,9 @@
   (test-case "values of two kinds name the first value and the first of another kind"
     (check-equal? (common-kind 'series '(1 2.5) #f) 'real)
     (check-equal? (refusal (lambda () (common-kind 'series '(1 2 "x" #t) #f)))
-                  '("series: cannot infer a dtype from 1 beside \"x\"" #t #f)))
+                  '("series: cannot infer a dtype from 1 beside \"x\"" #t #f))
+    (check-equal? (refusal (lambda () (common-kind 'series '(1 #f) #f)))
+                  '("series: cannot infer a dtype from 1 beside #f" #t #f)))
 
   (test-case "a null leaf takes only polars-null, which the check pass passes before it"
     (check-equal? (refusal (lambda () (leaf-check 'series 'null 1 '(list _))))

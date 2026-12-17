@@ -79,6 +79,8 @@
   (check-equal? (for/list ([x dests]) x) (list 'IAH polars-null 'ATL 'IAH))
   (check-equal? (series-dtype (series (vector "a" 'b) #:dtype 'categorical)) 'categorical)
   (check-exn #rx"cannot infer a dtype" (lambda () (series (list 'a "b"))))
+  (check-exn #rx"^series: cannot infer a dtype from 1 beside #f$" (lambda () (series '(1 #f))))
+  (check-exn #rx"^series: cannot infer a dtype from #f beside 1$" (lambda () (series '(#f 1))))
   (for ([row (in-list `((string (1) "(or/c string? polars-null?)" "1")
                          (categorical (1) "(or/c string? symbol? polars-null?)" "1")
                          ((enum a) (1) "(or/c string? symbol? polars-null?)" "1")
