@@ -7,6 +7,8 @@
 @(define ev (make-polars-eval))
 @(define-runtime-path iris-csv-path "iris.csv")
 @(ev `(define iris-csv ,(path->string iris-csv-path)))
+@(define-runtime-path nested-ndjson-path "../data/nested.ndjson")
+@(ev `(define nested (read-ndjson ,(path->string nested-ndjson-path))))
 
 @title[#:tag "interop" #:style 'toc]{Interoperability}
 
@@ -61,12 +63,23 @@ A datetime keeps its column's full precision, down to the nanosecond, where
 
 API gap: a @racket['binary] column has no Racket value.
 
+A list, array or struct column converts recursively, as @tt{to_list} gives
+lists and dicts: a list, a fresh vector, and an immutable hash from each
+field's name to its value, with the @racket[#:null] value for a null at any
+depth.
+
+@examples[#:eval ev #:label #f
+(series->list (ref nested "deep"))
+]
+
 @section[#:tag "interop-iterating"]{Iterating}
 
 A series is a sequence, so @racket[for] walks it directly, as Python's
 @tt{for x in s} does; @racket[in-series] adds @racket[#:null]. Rows are
 converted 4096 at a time, so the loop streams: it never holds the whole
 column's buffer, and one that stops early converts little more than it reads.
+A list or array cell comes out as a series, as Python's loop gives a
+@tt{Series}; @racket[series->list] and the other bulk readers give plain values.
 @racket[in-dataframe-columns] walks a frame's columns as series, as
 @tt{DataFrame.iter_columns()} does.
 
@@ -76,6 +89,8 @@ column's buffer, and one that stops early converts little more than it reads.
 (for/first ([v (in-series (series (build-list 1000000 values)))]
             #:when (> v 41))
   v)
+(for/list ([tags (ref nested "tags")])
+  (if (polars-null? tags) 0 (len tags)))
 (for/list ([column (in-dataframe-columns df)])
   (cons (series-name column) (dtype column)))
 ]

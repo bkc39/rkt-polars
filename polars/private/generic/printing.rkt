@@ -12,13 +12,15 @@
          racket/list
          racket/match
          racket/string
+         (only-in polars/private/dtype-spelling nested-dtype?)
          (only-in polars/private/expr
                   expr-all expr-drop lazyframe-collect/raw lazyframe-select)
          (only-in (submod polars/private/expr-dt internal) expr-dt-strftime/who)
          (only-in (submod polars/private/expr internal) call-with-plan)
          (only-in polars/private/resource with-release)
          polars/private/foreign
-         (only-in (submod polars/private/foreign internal) dataframe-column/who series-slice/who)
+         (only-in (submod polars/private/foreign internal)
+                  dataframe-column/who series-cell-text series-slice/who)
          (only-in threading ~>>))
 
 (provide series->printed series->string)
@@ -185,6 +187,7 @@
    (lambda ()
      (cond
        [(eq? i 'ellipsis) "…"]
+       [(nested-dtype? dt) (series-cell-text 'series->string s i)]
        [(eq? dt 'binary)
         (value->cell (series-ref-bytes 'series->string s i (add1 binary-shown-bytes)) dt)]
        [else (value->cell (series-value 'series->string s i #:unreadable unreadable)

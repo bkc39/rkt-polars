@@ -69,7 +69,8 @@
                     series-eq-i32 series-ge-i32 series-gt-i32 series-head series-le-i32
                     series-lt-i32 series-mod-i32 series-mod-i64 series-mod-u32 series-mod-u64
                     series-mul-i32 series-mul-i64 series-mul-u32 series-mul-u64 series-ne-i32
-                    series-new-null series-ref-bytes series-ref-cat series-slice series-sort
+                    series-cell-text series-cell-text/raw series-new-null series-ref-bytes
+                    series-ref-cat series-slice series-sort
                     series-std series-strings series-sub-i32 series-sub-i64 series-sub-u32
                     series-sub-u64 series-tail series-var)
            (only-in polars/private/bulk series->list)
@@ -1697,6 +1698,19 @@
       (check-exn #rx"^series-cast: cannot cast to \\(array i64 2\\): "
                  (lambda () (series-cast ragged '(array i64 2)))))
     (check-equal? (drops-during series-drop-count refuse) 0))
+
+  (test-case "a nested row's text is polars' cell, and an index past the end its reason"
+    (define nested
+      (dataframe-read-json-lines (build-path polars-dir "scribblings" "data" "nested.ndjson")))
+    (define point (dataframe-column nested "point"))
+    (check-equal? (for/list ([i (in-range 3)]) (series-cell-text 'series->string point i))
+                  '("{1.5,\"p\"}" "null" "{-2.0,\"q\"}"))
+    (check-equal? (drops-during str-block-drop-count (lambda () (series-cell-text/raw point 0))) 1)
+    (check-exn (lambda (e)
+                 (equal? (exn-message e)
+                         (string-append "series->string: cannot print row 3: index 3 out of range"
+                                        " for a series of length 3")))
+               (lambda () (series-cell-text 'series->string point 3))))
 
   (test-case "a malformed nested dtype is the caller's contract violation at series-cast"
     (define target (series-new-null "n" 1))

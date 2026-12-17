@@ -1,0 +1,4 @@
+[{"id": 1, "xs": [1, null], "pair": [1.5, null], "rec": {"a": null, "b": "x", "c": ["p", null]}, "deep": [{"k": [1, null]}, null, {"k": null}]},
+ {"id": 2, "xs": [null], "pair": [null, null], "rec": {"a": 1, "b": null, "c": null}, "deep": null},
+ {"id": 3, "xs": [], "pair": null, "rec": null, "deep": []},
+ {"id": 4, "xs": null, "pair": [3.0, 4.0], "rec": {"a": 2, "b": "y", "c": []}, "deep": [{"k": []}]}]

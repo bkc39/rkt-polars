@@ -6,17 +6,21 @@
          (only-in ffi/unsafe/alloc allocator)
          (only-in ffi/vector _f64vector f64vector-length make-f64vector)
          (only-in racket/match match)
+         (only-in racket/vector vector-copy)
          syntax/parse/define
          (only-in threading ~>>)
          (only-in polars/private/foreign
-                  _Series-ptr _Series-ptr/null copy-zoned-datetimes dataframe-column
-                  dataframe-column-names dataframe-height decimal-ref define-compat
+                  _DataFrame-ptr/null _Series-ptr _Series-ptr/null call/foreign-error
+                  copy-zoned-datetimes dataframe-column dataframe-column-names dataframe-drop
+                  dataframe-height decimal-ref define-compat
                   duration-value->period polars-null series-copy-bool series-copy-decimal
                   series-copy-f32 series-copy-f64 series-copy-i16 series-copy-i32
                   series-copy-i64 series-copy-i8 series-copy-str series-copy-u16
                   series-copy-u32 series-copy-u64 series-copy-u8 series-drop series-dtype
-                  series-len series-name series-null-count series-str-byte-len)
+                  series-len series-name series-null-count series-ref-unsupported
+                  series-str-byte-len)
          (only-in polars/private/resource with-raw-buffer with-release with-releases)
+         (only-in (submod polars/private/foreign internal) series-rename/who series-slice/who)
          (only-in polars/private/temporal
                   days->date epoch->datetime epoch->moment nanoseconds->time))
 
@@ -36,6 +40,16 @@
   (_fun _Series-ptr _size _size _pointer _size _bytes _size -> _Series-ptr/null)
   #:wrap (allocator series-drop))
 
+(define-compat series-copy-list/raw
+  (_fun _Series-ptr _size _size _pointer _size _bytes _size -> _Series-ptr/null)
+  #:c-id series_copy_list
+  #:wrap (allocator series-drop))
+
+(define-compat series-copy-struct/raw
+  (_fun _Series-ptr _size _size _bytes _size -> _DataFrame-ptr/null)
+  #:c-id series_copy_struct
+  #:wrap (allocator dataframe-drop))
+
 (define-compat series-copy-as-f64
   (_fun (s dst offset stride null-value) ::
         (s : _Series-ptr)
@@ -49,6 +63,9 @@
          'boolean 'string 'date 'time 'null 'categorical
          `(datetime ,_ ,_) `(duration ,_) `(decimal ,_ ,_) `(enum . ,_))
      #t]
+    [`(list ,inner) (convertible? inner)]
+    [`(array ,inner ,_) (convertible? inner)]
+    [`(struct (,_ ,fields) ...) (andmap convertible? fields)]
     [_ #f]))
 
 (define (checked who dtype status)
@@ -59,10 +76,12 @@
 (define (reject who message field s dtype)
   (raise-arguments-error who message field (series-name s) "dtype" dtype))
 
-(define (convertible-dtype who field s)
+(define (convertible-dtype who field s
+                           #:refuse [refuse (lambda (who dtype)
+                                              (reject who "unsupported dtype" field s dtype))])
   (define dtype (series-dtype s))
   (unless (convertible? dtype)
-    (reject who "unsupported dtype" field s dtype))
+    (refuse who dtype))
   dtype)
 
 (define (has-nulls? s)
@@ -161,6 +180,46 @@
     (checked who dtype (series-copy-decimal s start count words (* 2 count) valid (valid-len valid)))
     (collect shape count valid null-value i (decimal-ref words i scale))))
 
+(define (copy-nested who dtype copy)
+  (call/foreign-error who copy "could not copy a series of dtype ~v" dtype))
+
+(define (series-copy-list who s dtype start count offsets valid)
+  (copy-nested who dtype
+               (lambda ()
+                 (series-copy-list/raw s start count offsets (add1 count)
+                                       valid (valid-len valid)))))
+
+(define (series-copy-struct who s dtype start count valid)
+  (copy-nested who dtype
+               (lambda () (series-copy-struct/raw s start count valid (valid-len valid)))))
+
+(define (span cell-shape elements from to)
+  (if (eq? cell-shape 'list)
+      (for/list ([x (in-vector elements from to)]) x)
+      (vector-copy elements from to)))
+
+(define (list-rows shape cell-shape who s dtype inner start count valid null-value)
+  (with-raw-buffer ([offsets (add1 count) _int64])
+    (with-release ([inner-series (series-copy-list who s dtype start count offsets valid)
+                                 series-drop])
+      (define (offset i) (ptr-ref offsets _int64 i))
+      (define elements (rows 'vector who inner-series inner 0 (offset count) null-value))
+      (collect shape count valid null-value i
+               (span cell-shape elements (offset i) (offset (add1 i)))))))
+
+(define (struct-rows shape who s dtype names field-dtypes start count valid null-value)
+  (with-release ([frame (series-copy-struct who s dtype start count valid) dataframe-drop])
+    (with-releases ([fields ([name (in-list names)]) (dataframe-column frame name) series-drop])
+      (define-values (keys columns)
+        (for/lists (keys columns) ([name (in-list names)]
+                                   [field (in-list fields)]
+                                   [field-dtype (in-list field-dtypes)])
+          (values (string->immutable-string name)
+                  (rows 'vector who field field-dtype 0 count null-value))))
+      (collect shape count valid null-value i
+               (for/hash ([key (in-list keys)] [column (in-list columns)])
+                 (values key (vector-ref column i)))))))
+
 (define (rows shape who s dtype start count null-value
               #:scratch [scratch #f]
               #:nulls? [nulls? (has-nulls? s)])
@@ -190,9 +249,40 @@
      (categorical-rows shape who s dtype start count valid null-value scratch)]
     [`(decimal ,_ ,scale)
      (decimal-rows shape who s dtype scale start count valid null-value scratch)]
+    [`(list ,inner) (list-rows shape 'list who s dtype inner start count valid null-value)]
+    [`(array ,inner ,_) (list-rows shape 'vector who s dtype inner start count valid null-value)]
+    [`(struct (,names ,field-dtypes) ...)
+     (struct-rows shape who s dtype names field-dtypes start count valid null-value)]
     ['null (if (eq? shape 'list)
                (for/list ([_ (in-range count)]) null-value)
                (make-vector count null-value))]))
+
+(define (cell-dtype? dtype)
+  (match dtype
+    [(or `(list ,_) `(array ,_ ,_)) #t]
+    [_ #f]))
+
+(define (unnamed who s)
+  (series-rename/who who s "")
+  s)
+
+(define (cell-series who s dtype start count null-value wrap)
+  (define valid (and (has-nulls? s) (make-bytes count)))
+  (with-raw-buffer ([offsets (add1 count) _int64])
+    (with-release ([inner (series-copy-list who s dtype start count offsets valid) series-drop])
+      (unnamed who inner)
+      (define (offset i) (ptr-ref offsets _int64 i))
+      (for/vector #:length count ([i (in-range count)])
+        (if (and valid (eq? 0 (bytes-ref valid i)))
+            null-value
+            (wrap (series-slice/who who inner (offset i) (- (offset (add1 i)) (offset i)))))))))
+
+(define (series-nested-value who s index #:wrap [wrap values])
+  (define dtype (convertible-dtype who "series" s #:refuse series-ref-unsupported))
+  (if (cell-dtype? dtype)
+      (with-raw-buffer ([offsets 2 _int64])
+        (wrap (unnamed who (series-copy-list who s dtype index 1 offsets #f))))
+      (vector-ref (rows 'vector who s dtype index 1 polars-null) 0)))
 
 (define (column->vector who field s null-value)
   (rows 'vector who s (convertible-dtype who field s) 0 (series-len s) null-value))
@@ -206,9 +296,16 @@
 
 (define series-chunk-rows 4096)
 
-(define (in-series s #:null [null-value polars-null] #:chunk-rows [chunk-rows series-chunk-rows])
+(define (in-series s
+                   #:null [null-value polars-null]
+                   #:chunk-rows [chunk-rows series-chunk-rows]
+                   #:wrap [wrap values])
   (define dtype (convertible-dtype 'in-series "series" s))
   (define n (series-len s))
+  (define (block start count)
+    (if (cell-dtype? dtype)
+        (cell-series 'in-series s dtype start count null-value wrap)
+        (rows 'vector 'in-series s dtype start count null-value)))
   (make-do-sequence
    (lambda ()
      (define chunk-start 0)
@@ -217,7 +314,7 @@
        (unless (< (- i chunk-start) (vector-length chunk))
          (define count (min chunk-rows (- n i)))
          (set! chunk-start i)
-         (set! chunk (rows 'vector 'in-series s dtype i count null-value)))
+         (set! chunk (block i count)))
        (vector-ref chunk (- i chunk-start)))
      (values element add1 0 (lambda (i) (< i n)) #f #f))))
 
@@ -344,3 +441,7 @@
              (values j ncols)))
        (copy-as-f64! who "column" s out offset stride null-value))
      (values out nrows ncols))))
+
+(module+ internal
+  (provide series-copy-list series-copy-list/raw series-copy-struct series-copy-struct/raw
+           series-nested-value))

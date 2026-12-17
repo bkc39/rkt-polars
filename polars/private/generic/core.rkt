@@ -7,6 +7,7 @@
          (for-syntax racket/base)
          (only-in ffi/unsafe prop:cpointer)
          (only-in polars/private/bulk in-series)
+         (only-in (submod polars/private/bulk internal) series-nested-value)
          (only-in polars/private/expr-core lazyframe-dropped)
          polars/private/foreign
          (only-in (submod polars/private/foreign internal) dataframe-column/who dataframe-select/who)
@@ -47,7 +48,7 @@
   #:property prop:cpointer 0                ; marshals as a _Series-ptr
   #:property prop:owned-pointer 0
   #:property prop:custom-write (write-owned 'series series-dropped series->printed)
-  #:property prop:sequence in-series
+  #:property prop:sequence (lambda (s) (in-series s #:wrap wrap-series))
   #:methods gen:has-ref
   [(define (ref s [key unset] #:columns [columns unset] #:rows [rows unset])
      (series-ref* s key columns rows))]
@@ -149,7 +150,9 @@
     (error 'ref "series row slicing not supported"))
   (when (eq? key unset)
     (error 'ref "ref on a series requires an index"))
-  (series-value 'ref s key))
+  (series-value 'ref s key
+                #:read-nested (lambda (who s index)
+                                (series-nested-value who s index #:wrap wrap-series))))
 
 (define (column->name d c)
   (cond

@@ -494,6 +494,7 @@
     (check-equal? (column grouped "g") '("a" "b"))
     (check-equal? (len grouped) 2)
     (check-equal? (dtype (ref grouped "v")) '(list int64))
+    (check-equal? (series->list (ref grouped "v")) '((1 3) (2)))
     (check-equal? (dtype (cast nothing '(struct [id u32] ["first name" str])))
                   '(struct ("id" uint32) ("first name" string)))
     (check-equal? (dtype (cast nothing '(array (list f32) 3))) '(array (list float32) 3))
