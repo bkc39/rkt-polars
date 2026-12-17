@@ -6,21 +6,21 @@ fn built(e: *mut Expr) -> Expr {
 }
 
 fn explode(e: &Expr, empty_as_null: u8, keep_nulls: u8) -> Expr {
-    built(unsafe { expr_explode(e, empty_as_null, keep_nulls) })
+    built(expr_explode(e, empty_as_null, keep_nulls))
 }
 
 fn implode(e: &Expr, maintain_order: u8) -> Expr {
-    built(unsafe { expr_implode(e, maintain_order) })
+    built(expr_implode(e, maintain_order))
 }
 
 fn struct_of(exprs: &[Expr]) -> Expr {
     let exprs = expr_pointers(exprs);
-    built(unsafe { expr_as_struct(exprs.as_ptr(), exprs.len()) })
+    built(expr_as_struct(exprs.as_ptr(), exprs.len()))
 }
 
 fn lists_of(exprs: &[Expr]) -> Expr {
     let exprs = expr_pointers(exprs);
-    built(unsafe { expr_concat_list(exprs.as_ptr(), exprs.len()) })
+    built(expr_concat_list(exprs.as_ptr(), exprs.len()))
 }
 
 fn selected(columns: Vec<Series>, e: Expr) -> Series {
@@ -94,13 +94,13 @@ fn concat_list_joins_lists_and_appends_scalars() {
 #[test]
 fn no_expressions_are_refused() {
     set_last_error("stale");
-    assert!(unsafe { expr_as_struct(ptr::null(), 0) }.is_null());
+    assert!(expr_as_struct(ptr::null(), 0).is_null());
     assert_eq!(
         recorded_error().as_deref(),
         Some("as_struct needs at least one expression")
     );
     set_last_error("stale");
-    assert!(unsafe { expr_concat_list(ptr::null(), 0) }.is_null());
+    assert!(expr_concat_list(ptr::null(), 0).is_null());
     let reason = recorded_error().expect("a reason");
     assert!(reason.contains("concat_list"), "{reason}");
 }
@@ -109,8 +109,8 @@ fn no_expressions_are_refused() {
 fn nested_verbs_report_a_null_expression() {
     type Verb = fn(*const Expr) -> *mut Expr;
     let verbs: [(&str, Verb); 2] = [
-        ("expr_explode", |e| unsafe { expr_explode(e, 1, 1) }),
-        ("expr_implode", |e| unsafe { expr_implode(e, 1) }),
+        ("expr_explode", |e| expr_explode(e, 1, 1)),
+        ("expr_implode", |e| expr_implode(e, 1)),
     ];
     for (name, verb) in verbs {
         set_last_error("stale");
@@ -123,10 +123,8 @@ fn nested_verbs_report_a_null_expression() {
 fn nested_verbs_report_a_null_among_their_inputs() {
     type Verb = fn(*const *const Expr, usize) -> *mut Expr;
     let verbs: [(&str, Verb); 2] = [
-        ("expr_as_struct", |es, n| unsafe { expr_as_struct(es, n) }),
-        ("expr_concat_list", |es, n| unsafe {
-            expr_concat_list(es, n)
-        }),
+        ("expr_as_struct", |es, n| expr_as_struct(es, n)),
+        ("expr_concat_list", |es, n| expr_concat_list(es, n)),
     ];
     let x = col("x");
     let exprs: [*const Expr; 2] = [&x, ptr::null()];
@@ -148,10 +146,10 @@ fn nested_verbs_clear_a_stale_reason() {
     let x = col("x");
     let exprs: [*const Expr; 1] = [&x];
     let verbs: [(&str, fn(*const *const Expr) -> *mut Expr); 4] = [
-        ("expr_explode", |es| unsafe { expr_explode(*es, 1, 1) }),
-        ("expr_implode", |es| unsafe { expr_implode(*es, 1) }),
-        ("expr_as_struct", |es| unsafe { expr_as_struct(es, 1) }),
-        ("expr_concat_list", |es| unsafe { expr_concat_list(es, 1) }),
+        ("expr_explode", |es| expr_explode(*es, 1, 1)),
+        ("expr_implode", |es| expr_implode(*es, 1)),
+        ("expr_as_struct", |es| expr_as_struct(es, 1)),
+        ("expr_concat_list", |es| expr_concat_list(es, 1)),
     ];
     for (name, verb) in verbs {
         set_last_error("stale");

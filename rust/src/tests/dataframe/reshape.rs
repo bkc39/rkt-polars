@@ -120,15 +120,13 @@ fn exploded(
     keep_nulls: u8,
 ) -> Result<DataFrame, String> {
     let columns = expr_pointers(columns);
-    collected(unsafe {
-        lazyframe_explode(
-            lf,
-            columns.as_ptr(),
-            columns.len(),
-            empty_as_null,
-            keep_nulls,
-        )
-    })
+    collected(lazyframe_explode(
+        lf,
+        columns.as_ptr(),
+        columns.len(),
+        empty_as_null,
+        keep_nulls,
+    ))
 }
 
 fn unnested(
@@ -138,15 +136,13 @@ fn unnested(
 ) -> Result<DataFrame, String> {
     let columns = expr_pointers(columns);
     let separator = separator.map(str_block);
-    collected(unsafe {
-        lazyframe_unnest(
-            lf,
-            columns.as_ptr(),
-            columns.len(),
-            0,
-            separator.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-        )
-    })
+    collected(lazyframe_unnest(
+        lf,
+        columns.as_ptr(),
+        columns.len(),
+        0,
+        separator.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+    ))
 }
 
 fn names(df: &DataFrame) -> Vec<&str> {
@@ -287,14 +283,10 @@ fn unnest_prefixes_the_fields_given_a_separator() {
 #[test]
 fn unnest_takes_every_struct_without_reading_the_columns() {
     let lf = people();
-    let df = collected(unsafe {
-        lazyframe_unnest(&lf, ptr::null(), 3, 1, ptr::null())
-    });
+    let df = collected(lazyframe_unnest(&lf, ptr::null(), 3, 1, ptr::null()));
     assert_eq!(names(&df.unwrap()), ["name", "city", "zip", "x"]);
     let flat = plan_of(vec![Series::new("n".into(), [1i64])]);
-    let df = collected(unsafe {
-        lazyframe_unnest(&flat, ptr::null(), 0, 1, ptr::null())
-    });
+    let df = collected(lazyframe_unnest(&flat, ptr::null(), 0, 1, ptr::null()));
     assert_eq!(names(&df.unwrap()), ["n"]);
 }
 
@@ -333,9 +325,7 @@ fn unnest_reports_what_it_refuses() {
 #[test]
 fn unnest_refuses_a_malformed_separator() {
     let (lf, bad) = (people(), [2u64, 1]);
-    let got = collected(unsafe {
-        lazyframe_unnest(&lf, ptr::null(), 0, 1, bad.as_ptr())
-    });
+    let got = collected(lazyframe_unnest(&lf, ptr::null(), 0, 1, bad.as_ptr()));
     assert_eq!(got.unwrap_err(), StrError::Truncated.to_string());
 }
 
@@ -343,10 +333,10 @@ type PlanVerb =
     fn(*const LazyFrame, *const *const Expr, usize) -> *mut LazyFrame;
 
 const PLAN_VERBS: [(&str, PlanVerb); 2] = [
-    ("lazyframe_explode", |lf, columns, n| unsafe {
+    ("lazyframe_explode", |lf, columns, n| {
         lazyframe_explode(lf, columns, n, 1, 1)
     }),
-    ("lazyframe_unnest", |lf, columns, n| unsafe {
+    ("lazyframe_unnest", |lf, columns, n| {
         lazyframe_unnest(lf, columns, n, 0, ptr::null())
     }),
 ];

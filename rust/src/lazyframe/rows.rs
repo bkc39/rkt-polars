@@ -26,11 +26,8 @@ pub extern "C" fn lazyframe_drop_nulls(lf: *mut LazyFrame) -> *mut LazyFrame {
 }
 
 /// The list and array columns that the `n` selectors pick, exploded together.
-///
-/// # Safety
-/// `lf` is NULL or a live plan, and `columns` is as for `selector_arg`.
 #[no_mangle]
-pub unsafe extern "C" fn lazyframe_explode(
+pub extern "C" fn lazyframe_explode(
     lf: *const LazyFrame,
     columns: *const *const Expr,
     n: usize,
@@ -49,12 +46,8 @@ pub unsafe extern "C" fn lazyframe_explode(
 /// `columns` unread, when `all_structs` is not 0, each replaced by its
 /// fields. A non-NULL `separator` names a field
 /// `<column><separator><field>`.
-///
-/// # Safety
-/// `lf` is NULL or a live plan, `columns` is as for `selector_arg`, and
-/// `separator` is as for `str_arg`.
 #[no_mangle]
-pub unsafe extern "C" fn lazyframe_unnest(
+pub extern "C" fn lazyframe_unnest(
     lf: *const LazyFrame,
     columns: *const *const Expr,
     n: usize,

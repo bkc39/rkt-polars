@@ -178,10 +178,8 @@ pub extern "C" fn expr_sort_with_options(
     Box::into_raw(Box::new(inner.sort(opts)))
 }
 
-/// # Safety
-/// `e` is NULL or a live expression.
 #[no_mangle]
-pub unsafe extern "C" fn expr_explode(
+pub extern "C" fn expr_explode(
     e: *const Expr,
     empty_as_null: u8,
     keep_nulls: u8,
@@ -193,10 +191,8 @@ pub unsafe extern "C" fn expr_explode(
     })
 }
 
-/// # Safety
-/// `e` is NULL or a live expression.
 #[no_mangle]
-pub unsafe extern "C" fn expr_implode(
+pub extern "C" fn expr_implode(
     e: *const Expr,
     maintain_order: u8,
 ) -> *mut Expr {
@@ -206,10 +202,8 @@ pub unsafe extern "C" fn expr_implode(
     })
 }
 
-/// # Safety
-/// As for `exprs_arg`.
 #[no_mangle]
-pub unsafe extern "C" fn expr_as_struct(
+pub extern "C" fn expr_as_struct(
     exprs: *const *const Expr,
     n: usize,
 ) -> *mut Expr {
@@ -223,10 +217,8 @@ pub unsafe extern "C" fn expr_as_struct(
     })
 }
 
-/// # Safety
-/// As for `exprs_arg`.
 #[no_mangle]
-pub unsafe extern "C" fn expr_concat_list(
+pub extern "C" fn expr_concat_list(
     exprs: *const *const Expr,
     n: usize,
 ) -> *mut Expr {

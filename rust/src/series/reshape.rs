@@ -77,11 +77,8 @@ pub extern "C" fn series_sort_with_options(
 
 /// The cells of a List or Array series, one per row; any other series is
 /// unchanged.
-///
-/// # Safety
-/// `s` is NULL or a live series.
 #[no_mangle]
-pub unsafe extern "C" fn series_explode(
+pub extern "C" fn series_explode(
     s: *const Series,
     empty_as_null: u8,
     keep_nulls: u8,
@@ -93,11 +90,8 @@ pub unsafe extern "C" fn series_explode(
 }
 
 /// A one-row List series of every value of `s`, in order.
-///
-/// # Safety
-/// `s` is NULL or a live series.
 #[no_mangle]
-pub unsafe extern "C" fn series_implode(s: *const Series) -> *mut Series {
+pub extern "C" fn series_implode(s: *const Series) -> *mut Series {
     boxed_result(|| {
         let s = unsafe { deref_arg(s, "series") }?;
         Ok(s.implode()?.into_series())
