@@ -80,10 +80,14 @@ reaches the node; Python 1.42.1's `engine="streaming"` sends it there and
 returns too many rows. In polars-io, the CSV reader makes an unclosed quote
 in a field a parse error (#347), and its line counter skips the comment
 lines after its last counted newline before it judges a last line without
-a newline (#335; see the `read-csv` facts for all three). Its polars-expr
-and polars-parquet carry upstream fixes (the `SortExpr` and `write-parquet`
-facts). The `polars-fork` flake check holds `Cargo.toml` and `Cargo.lock`
-to the one rev, and `polars/native-libs/BUILDING.md` has the mechanics.
+a newline (#335; see the `read-csv` facts for all three). Its polars-ops
+rechunks a list column once for both its offsets and its values in `is_in`
+(#433): upstream took the values unrechunked, so `is-in` against, or
+`list-contains` on, a sliced list column of several chunks compared the
+wrong rows, as Python 1.42.1 does. Its polars-expr and polars-parquet carry
+upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
+flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
+`polars/native-libs/BUILDING.md` has the mechanics.
 
 The published package is the **`polars/` subdirectory** (the catalog source is
 this repo with `?path=polars`). Package metadata lives in `polars/info.rkt`,

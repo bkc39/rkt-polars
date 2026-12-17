@@ -309,6 +309,23 @@ fn list_contains_finds_a_null_only_when_nulls_are_equal() {
 }
 
 #[test]
+fn a_sliced_list_column_of_several_chunks_keeps_its_rows() {
+    let mut twice = v();
+    twice.append(&v()).unwrap();
+    let cut = twice.slice(1, 4);
+    assert_eq!(cut.n_chunks(), 2);
+    let want = [Some(false), None, Some(false), Some(true)];
+    let contains = built(expr_list_contains(&col("v"), &lit(3i64), 1));
+    let is_in = built(expr_is_in(&col("x"), &col("v")));
+    let threes = Series::new("x".into(), [3i64; 4]);
+    for e in [contains, is_in] {
+        let out = selected(vec![cut.clone(), threes.clone()], e.clone());
+        let got: Vec<Option<bool>> = out.bool().unwrap().iter().collect();
+        assert_eq!(got, want, "{e}");
+    }
+}
+
+#[test]
 fn list_sort_takes_each_pair_of_flags() {
     let v = col("v");
     let sorted: [(u8, u8, Row); 4] = [
