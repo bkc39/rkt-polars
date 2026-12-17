@@ -45,9 +45,8 @@
                        [l '((1) (2))]
                        [i '(1 2)])]))
 
-;; A symbol after the form names the record our result equals where Python's differs; a string is
-;; what a refusal carries. explode-pairs-wrong-rows and explode-keeps-wrong-row hold the wrong rows
-;; of #428, recorded from Python, so its fix turns them red.
+;; explode-pairs-wrong-rows and explode-keeps-wrong-row, and their -tf twins, hold the wrong rows of
+;; #428, recorded from Python, so its fix turns them red.
 (define cases
   '([explode-frame-tt (explode rows "v" #:empty-as-null #t #:keep-nulls #t)]
     [explode-frame-tf (explode rows "v" #:empty-as-null #t #:keep-nulls #f)]
@@ -88,7 +87,9 @@
     [explode-no-match (explode rows "^z.*$") "no columns"]
     [explode-not-selector (explode rows (alias (col "v") "q")) "col(\"v\").alias(\"q\")"]
     [explode-pairs-wrong-rows (explode paired "a" "b" #:empty-as-null #f)]
+    [explode-pairs-wrong-rows-tf (explode paired "a" "b" #:keep-nulls #f)]
     [explode-keeps-wrong-row (explode widthless "v" #:empty-as-null #f)]
+    [explode-keeps-wrong-row-tf (explode widthless "v" #:keep-nulls #f)]
     [unnest-null-row (unnest people "home")]
     [unnest-every (unnest structs)]
     [unnest-every-of-none (unnest keyed)]

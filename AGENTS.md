@@ -1332,10 +1332,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   value is a literal, so an integer is a constant there and a column index in
   `select`, `explode` and `unnest`; a symbol is refused, since `lit` would
   read it as a string, and a list is spliced, where Python reads a later one
-  as a list literal. Polars' `explode` returns wrong rows when a keyword is
-  `#f` (#428): with several columns it can pair values from different rows,
-  a null beside an empty list, and a width-0 Array column can keep the wrong
-  row. The parity table, `nested-verbs-expected.rktd`, records both.
+  as a list literal. On a series `implode` refuses `#:maintain-order`, as
+  Python's has none. Polars' `explode` returns wrong rows when exactly one
+  keyword is `#f` (#428): with several columns it can pair values from
+  different rows, a null beside an empty list, and a width-0 Array column
+  can keep the wrong row. The parity table, `nested-verbs-expected.rktd`,
+  records both under each keyword. `explode` and `unnest` unite their
+  columns as a balanced tree (`selector_arg`), since Polars resolves a
+  selector union by recursion and a chain of 14,000 overflowed the stack.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

@@ -1,6 +1,7 @@
 """Writes polars/scribblings/data/nested-verbs-expected.rktd: the columns Python polars gives
 for each form of polars/tests/generic/nested.rkt's table, or the class of the exception it
-raises. explode-pairs-wrong-rows and explode-keeps-wrong-row record #428's wrong rows.
+raises. explode-pairs-wrong-rows and explode-keeps-wrong-row, and their -tf twins, record
+#428's wrong rows.
 
 Run from the repo root with Python polars 1.42.1:
     python3 -I scripts/nested-verbs-expected.py
@@ -50,16 +51,14 @@ shapes = pl.DataFrame({"r": pl.Series([[1, 2], [3, 4]], dtype=pl.Array(I64, 2)),
                        "ll": [[[1]], [[2]]], "l": [[1], [2]], "i": [1, 2]})
 
 
-def exploded(x, e, k):
-    return x.explode(empty_as_null=e, keep_nulls=k)
-
-
 def keyword_cases():
     for tag, e, k in KEYWORDS:
         yield f"explode-frame-{tag}", lambda e=e, k=k: rows.explode(
             "v", empty_as_null=e, keep_nulls=k)
-        yield f"explode-expr-{tag}", lambda e=e, k=k: rows.select(exploded(pl.col("v"), e, k))
-        yield f"explode-series-{tag}", lambda e=e, k=k: exploded(rows["v"], e, k)
+        yield f"explode-expr-{tag}", lambda e=e, k=k: rows.select(
+            pl.col("v").explode(empty_as_null=e, keep_nulls=k))
+        yield f"explode-series-{tag}", lambda e=e, k=k: rows["v"].explode(
+            empty_as_null=e, keep_nulls=k)
 
 
 TABLE = [
@@ -92,7 +91,9 @@ TABLE = [
     ("explode-no-match", lambda: rows.explode("^z.*$")),
     ("explode-not-selector", lambda: rows.explode(pl.col("v").alias("q"))),
     ("explode-pairs-wrong-rows", lambda: paired.explode("a", "b", empty_as_null=False)),
+    ("explode-pairs-wrong-rows-tf", lambda: paired.explode("a", "b", keep_nulls=False)),
     ("explode-keeps-wrong-row", lambda: widthless.explode("v", empty_as_null=False)),
+    ("explode-keeps-wrong-row-tf", lambda: widthless.explode("v", keep_nulls=False)),
     ("unnest-null-row", lambda: people.unnest("home")),
     ("unnest-every", lambda: structs.unnest()),
     ("unnest-every-of-none", lambda: keyed.unnest()),

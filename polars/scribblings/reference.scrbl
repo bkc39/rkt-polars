@@ -809,8 +809,9 @@ by-quarter
   An empty row gives a null, or nothing with @racket[#:empty-as-null #f]; a
   null row gives a null, or nothing with @racket[#:keep-nulls #f]. Polars 2.0
   changes the first default to @racket[#f], and this one will follow it.
-  With several columns, either keyword @racket[#f] can pair values from
-  different rows when a null sits beside an empty list (#428).
+  Exactly one of the two @racket[#f] can give wrong rows (#428): several
+  columns can pair values from different rows when a null sits beside an
+  empty list, and a width-0 Array column can keep the wrong row.
 
   @examples[#:eval ev
 (define posts
@@ -1569,8 +1570,9 @@ stations
          (or/c series? Expr-ptr?)]{
   All the values as one list (@tt{Expr.implode}), which @racket[explode]
   undoes. In @racket[agg] a plain column is already that list. A series
-  gives a series of one row, always in order; @racket[#:maintain-order #f]
-  lets an expression's list come in any order.
+  gives a series of one row, in order, and takes no
+  @racket[#:maintain-order]; @racket[#:maintain-order #f] lets an
+  expression's list come in any order.
 
   @examples[#:eval ev
 (define keyed (dataframe [k '("a" "b" "a")] [v '(3 1 2)]))
