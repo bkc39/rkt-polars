@@ -38,6 +38,10 @@
  str-len-bytes str-len-chars str-head str-tail str-slice
  str-find str-find-literal str-count-matches str-extract
  str->date str->time str->datetime
+ list-len list-sum list-mean list-min list-max list-n-unique
+ list-get list-first list-last list-head list-tail list-slice
+ list-contains list-any list-all
+ list-sort list-reverse list-unique list-drop-nulls list-join list-eval element
  series series? series->string dtype len null-count rename rename! clone series-clone
  series->list series->vector series->f64vector in-series define-enum
  dataframe dataframe? shape shape/values height width column-names column-name

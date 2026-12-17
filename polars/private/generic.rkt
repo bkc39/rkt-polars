@@ -38,6 +38,7 @@
          polars/private/generic/window
          polars/private/generic/meta
          polars/private/generic/nested
+         polars/private/generic/lists
          (only-in polars/private/generic/dtype define-enum))
 
 (provide series series? series->string
@@ -85,6 +86,11 @@
          dt-millisecond dt-microsecond dt-nanosecond
          dt-timestamp dt-strftime dt-truncate
          dt-convert-time-zone dt-replace-time-zone
+         list-len list-sum list-mean list-min list-max list-n-unique
+         list-get list-first list-last list-head list-tail list-slice
+         list-contains list-any list-all
+         list-sort list-reverse list-unique list-drop-nulls list-join
+         list-eval element
          rename rename! clone series-clone
          then otherwise else-when
          all exclude

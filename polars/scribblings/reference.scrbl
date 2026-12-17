@@ -2177,13 +2177,174 @@ stations
 @examples[#:eval ev #:label #f
 (eval:error (dt-convert-time-zone (ref clocks "clock") "UTC\u0000x"))]}
 
+@deftogether[(@defproc[(list-len [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-sum [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-mean [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-min [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-max [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-n-unique [x col-expr/c]) Expr-ptr?])]{
+  One value per list of a List column (@tt{.list.len} to
+  @tt{.list.n_unique}). A null list gives null. An empty one gives 0 for
+  @racket[list-len], @racket[list-sum] and @racket[list-n-unique], and null
+  for the rest. @racket[list-len] counts nulls and @racket[list-n-unique]
+  counts null as a value; the rest skip them. The sum of @racket['int8],
+  @racket['int16], @racket['uint8] or @racket['uint16] elements is
+  @racket['int64]. Polars orders categorical elements by category code, not
+  by name, in @racket[list-min] and @racket[list-max] (#430);
+  @racket[list-sort] orders them by name.
+
+  @examples[#:eval ev
+(define weather
+  (dataframe [city '("Oslo" "Rome" "Bern")]
+             [temps (list (list 3 7 polars-null) '(21 25) '())]))
+(select weather "city"
+        (alias (list-len "temps") "n")
+        (alias (list-max "temps") "max")
+        (alias (list-mean "temps") "mean"))
+(select weather
+        (alias (list-sum "temps") "sum")
+        (alias (list-min "temps") "min")
+        (alias (list-n-unique "temps") "distinct"))
+(eval:error (select weather (list-len "city")))]}
+
+@deftogether[(@defproc[(list-get [x col-expr/c]
+                                 [index (or/c int64/c col-expr/c)]
+                                 [#:null-on-oob null-on-oob boolean? #f])
+                       Expr-ptr?]
+              @defproc[(list-first [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-last [x col-expr/c]) Expr-ptr?])]{
+  The element of each list at @racket[index] (@tt{.list.get},
+  @tt{.list.first}, @tt{.list.last}), which counts from 0, or back from the
+  end when negative; a string names a column of indices. An index past the
+  end raises when the plan runs, or gives null with
+  @racket[#:null-on-oob #t]. @racket[list-first] and @racket[list-last] give
+  null for an empty list.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-get "temps" 1 #:null-on-oob #t) "second")
+        (alias (list-first "temps") "first")
+        (alias (list-last "temps") "last"))
+(eval:error (select weather (list-get "temps" 0)))]}
+
+@deftogether[(@defproc[(list-head [x col-expr/c]
+                                  [n (or/c nonnegative-int64/c col-expr/c) 5])
+                       Expr-ptr?]
+              @defproc[(list-tail [x (or/c null? pair? col-expr/c)]
+                                  [n (or/c nonnegative-int64/c col-expr/c) 5])
+                       any/c]
+              @defproc[(list-slice [x col-expr/c]
+                                   [offset (or/c int64/c col-expr/c)]
+                                   [length (or/c #f nonnegative-int64/c col-expr/c) #f])
+                       Expr-ptr?])]{
+  The first @racket[n] elements of each list, its last @racket[n], or the
+  @racket[length] elements from @racket[offset] (@tt{.list.head},
+  @tt{.list.tail}, @tt{.list.slice}). On a plain list or pair
+  @racket[list-tail] is @racketmodname[racket/base]'s, which drops @racket[n]
+  elements, where this one keeps them, and needs @racket[n]. A negative
+  @racket[offset] counts from the end, and a @racket[length] of @racket[#f]
+  runs to it. A string names a column of counts or offsets; a null in one
+  makes its row null.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-head "temps" 2) "head")
+        (alias (list-tail "temps" 1) "tail")
+        (alias (list-slice "temps" 1) "rest"))
+(list-tail '(1 2 3) 1)
+(eval:error (list-head "temps" -1))]}
+
+@deftogether[(@defproc[(list-contains [x col-expr/c]
+                                      [item (or/c Expr-ptr? lit-value/c)]
+                                      [#:nulls-equal nulls-equal boolean? #t])
+                       Expr-ptr?]
+              @defproc[(list-any [x col-expr/c]
+                                 [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?]
+              @defproc[(list-all [x col-expr/c]
+                                 [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?])]{
+  Whether each list holds @racket[item], any true element, or only true ones
+  (@tt{.list.contains}, @tt{.list.any}, @tt{.list.all}). A string
+  @racket[item] is a value, so @racket[(col "k")] names a column. A null
+  @racket[item] is found in a list with a null, or gives null everywhere with
+  @racket[#:nulls-equal #f]. @racket[list-any] and @racket[list-all] skip
+  nulls; with @racket[#:ignore-nulls #f] a null element makes the answer null
+  unless another element decides it.
+
+  @examples[#:eval ev
+(define warm (list-eval "temps" (> (element) 20)))
+(select weather
+        (alias (list-contains "temps" 21) "has 21")
+        (alias (list-any warm) "any")
+        (alias (list-all warm) "all"))
+(eval:error (select weather (list-contains "temps" "21")))]}
+
+@deftogether[(@defproc[(list-sort [x col-expr/c]
+                                  [#:descending descending boolean? #f]
+                                  [#:nulls-last nulls-last boolean? #f])
+                       Expr-ptr?]
+              @defproc[(list-reverse [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-unique [x col-expr/c]
+                                    [#:maintain-order maintain-order boolean? #f])
+                       Expr-ptr?]
+              @defproc[(list-drop-nulls [x col-expr/c]) Expr-ptr?])]{
+  Each list sorted, reversed, without its repeated elements, or without its
+  nulls (@tt{.list.sort}, @tt{.list.reverse}, @tt{.list.unique},
+  @tt{.list.drop_nulls}). Nulls sort first, in either direction, unless
+  @racket[#:nulls-last]. @racket[list-unique] gives any order without
+  @racket[#:maintain-order #t].
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-sort "temps" #:descending #t #:nulls-last #t) "sorted")
+        (alias (list-reverse "temps") "reversed")
+        (alias (list-drop-nulls "temps") "clean"))
+(define posts (dataframe [tags (list '("b" "a" "b") (list "c" polars-null) polars-null)]))
+(select posts
+        (alias (list-unique "tags" #:maintain-order #t) "distinct")
+        (alias (list-n-unique "tags") "n"))
+(eval:error (select weather (list-sort "city")))]}
+
+@defproc[(list-join [x col-expr/c]
+                    [separator (or/c string? Expr-ptr?)]
+                    [#:ignore-nulls ignore-nulls boolean? #t])
+         Expr-ptr?]{
+  One string per list of strings, with @racket[separator] between the
+  elements (@tt{.list.join}); an expression gives each row its own. A null
+  element is skipped, or makes the row null with @racket[#:ignore-nulls #f].
+
+  @examples[#:eval ev
+(select posts
+        (alias (list-join "tags" "-") "joined")
+        (alias (list-join "tags" "-" #:ignore-nulls #f) "strict"))
+(select posts (~> (col "tags") list-sort (list-join ",")))
+(eval:error (select weather (list-join "temps" "-")))]}
+
+@deftogether[(@defproc[(list-eval [x col-expr/c] [evaluation Expr-ptr?]) Expr-ptr?]
+              @defproc[(element) Expr-ptr?])]{
+  Runs @racket[evaluation] over the elements of each list
+  (@tt{.list.eval}), where @racket[(element)] stands for them
+  (@tt{pl.element}). Any expression without a named column works, a filter, a
+  rank or another @racket[list-eval] included. A list always comes back, of
+  one value when @racket[evaluation] is an aggregate. @racket[(element)]
+  raises anywhere else.
+
+  @examples[#:eval ev
+(select weather (list-eval "temps" (+ (/ (* (element) 9) 5.0) 32)))
+(select weather (list-eval "temps" (rank (element) #:descending #t)))
+(select weather (list-eval "temps" (filter (element) (> (element) 5))))
+(eval:error (select weather (element)))
+(eval:error (select weather (list-eval "temps" (col "city"))))]}
+
 @subsection[#:tag "fluent-shadowing"]{Shadowed bindings}
 
 @racket[(require polars)] re-exports a handful of generic operations whose names
 also live in @racketmodname[racket/base] (@racket[min], @racket[max],
-@racket[sort], @racket[filter], @racket[>], @racket[<], @racket[>=],
-@racket[<=], @racket[=]) and in @racketmodname[racket/list] (@racket[first],
-@racket[last], @racket[count], @racket[group-by]). Under
+@racket[sort], @racket[filter], @racket[list-tail], @racket[>], @racket[<],
+@racket[>=], @racket[<=], @racket[=]) and in @racketmodname[racket/list]
+(@racket[first], @racket[last], @racket[count], @racket[group-by]);
+@racketmodname[xml] also provides @racket[element]. Under
 @hash-lang[] @racketmodname[racket/base] this is seamless — these names are
 either not bound (so polars simply provides them) or bound only by the module
 @emph{language} (which an explicit @racket[require] silently shadows), and the
@@ -2204,6 +2365,9 @@ Resolve it with the usual @racket[require] sub-forms:
 
 (code:comment "keep polars', reach racket/list's under a prefix:")
 (require polars (prefix-in list: racket/list))
+
+(code:comment "keep polars' element, drop xml's:")
+(require (except-in xml element) polars)
 ]
 
 @section[#:tag "ref-series"]{Series}
@@ -2686,7 +2850,9 @@ dtype but a struct with no fields; NDJSON keeps lists and structs, reads an
 Array back as a List, and writes every Array row after a null row as nulls
 (#425). Values read back as in @secref["ref-series-convert"].
 @racket[as-struct], @racket[concat-list] and @racket[implode] build one from
-flat columns; @racket[explode] and @racket[unnest] flatten it.
+flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
+from @racket[list-len] to @racket[list-eval] work on the lists of a List
+column; an Array column needs a @racket[cast] to a List first.
 
 @examples[#:eval ev #:label #f
 (define grouped

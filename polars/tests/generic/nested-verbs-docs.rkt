@@ -4,7 +4,8 @@
   (require rackunit
            racket/match
            (only-in polars polars-null)
-           (only-in polars/tests/generic/nested-verbs-table columns-of run)
+           (only-in polars/tests/generic/frame-table columns-of)
+           (only-in polars/tests/generic/nested-verbs-table run)
            (only-in polars/tests/test-helpers contract-violation-of who-prefix))
 
   (define N polars-null)
