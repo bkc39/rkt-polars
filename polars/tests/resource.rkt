@@ -432,6 +432,30 @@
                              path<?))
                   '("bracket.rkt" "nested.rkt" "spaced.rkt" "split.rkt" "star.rkt")))
 
+  (define (internal-submodule? form)
+    (match form
+      [(list* 'module+ 'internal _) #t]
+      [_ #f]))
+  (define (early-internal-offenders sources)
+    (for/list ([f (in-list sources)]
+               #:when (match (read-source f)
+                        [`(module ,_ ,_ (#%module-begin ,before ... ,_))
+                         (ormap internal-submodule? before)]
+                        [_ #f]))
+      f))
+  (check-equal? (early-internal-offenders (polars-sources))
+                '()
+                "(module+ internal ...) is not the module's last form: move it to the end")
+  (with-planted-sources (root ["private/early.rkt"
+                               (module-text '(module+ internal (provide f)) '(define (f) 1))]
+                              ["private/last.rkt"
+                               (module-text '(define (f) 1) '(module+ internal (provide f)))]
+                              ["private/none.rkt" (module-text '(define (f) 1))]
+                              ["private/empty.rkt" (module-text)])
+    (check-equal? (map (lambda (f) (path->string (file-name-from-path f)))
+                       (early-internal-offenders (polars-sources root #:dirs '("private"))))
+                  '("early.rkt")))
+
   (define (spec-inner spec)
     (match spec
       [(list 'prefix-in _ inner) (list inner)]

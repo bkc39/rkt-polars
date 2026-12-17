@@ -35,10 +35,6 @@
          series->list
          series->vector)
 
-(module+ internal
-  (provide series-copy-list series-copy-list/raw series-copy-struct series-copy-struct/raw
-           series-nested-value))
-
 ;; Validity and string buffers are GC memory the collector may move: never #:blocking?.
 (define-compat series-copy-cat
   (_fun _Series-ptr _size _size _pointer _size _bytes _size -> _Series-ptr/null)
@@ -445,3 +441,7 @@
              (values j ncols)))
        (copy-as-f64! who "column" s out offset stride null-value))
      (values out nrows ncols))))
+
+(module+ internal
+  (provide series-copy-list series-copy-list/raw series-copy-struct series-copy-struct/raw
+           series-nested-value))
