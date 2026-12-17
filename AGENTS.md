@@ -1550,9 +1550,16 @@ it. Racket side: `define-compat` with `#:c-id`.
   each tested by a `#lang resyntax/test` file (`raco test lint`). `lint/` is
   outside the published package and the nix build never compiles it. A
   review comment that is a semantics-preserving local rewrite becomes a rule
-  there; anything else becomes a grep gate. The Resyntax run takes minutes
-  (one large file alone takes about four), so it is not a push gate; CI runs
-  it on every PR.
+  there; anything else becomes a grep gate. Resyntax is branch `fast` of
+  bkc39/resyntax, pinned in `flake.nix`: upstream, faster, with `--jobs`,
+  `--cache` and `--make`. The script analyzes `RESYNTAX_JOBS` files at a time
+  (default: every core) and, outside CI, skips files unchanged since an
+  earlier run, through `~/.cache/resyntax`; the cache misses a change to a
+  macro that an unchanged file uses. Never run `resyntax --make` here: it
+  compiles `lint/`, and `raco setup --check-pkg-deps` then reads Resyntax as a
+  dependency. CI runs the script on every PR; `scripts/resyntax-lint-test.sh`
+  (the `resyntax-lint-test` gate, a push gate and a step of CI's Lint job)
+  holds its arguments and exit status against a stub.
 - A grep that reads files never hides its exit status: in a grep gate 1 is
   no match, and above 1 (a missing directory or file, an unreadable one)
   fails the gate with 2 and says so. `scripts/grep-gates-test.sh` (the

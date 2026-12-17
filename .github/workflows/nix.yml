@@ -127,6 +127,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: nix develop --command bash scripts/release/gates-test.sh polars/native-libs
 
+      - name: The Resyntax gate against a stub
+        if: ${{ !cancelled() }}
+        run: scripts/resyntax-lint-test.sh
+
       - name: Resyntax suite tests
         if: ${{ !cancelled() }}
         run: nix develop --command raco test lint
