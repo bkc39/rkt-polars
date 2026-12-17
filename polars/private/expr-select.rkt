@@ -12,6 +12,7 @@
          (only-in polars/private/foreign
                   Series-ptr? _Series-ptr polars-null? series-new-bool series-new-f64
                   series-new-i64 series-new-null series-new-str series-new-u64 sort-flags)
+         (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/series series-new-temporal)
          (only-in polars/private/temporal temporal-value-dtype temporal-values-dtype zone-conflict))
 
@@ -292,6 +293,30 @@
   (or (expr-sort/raw e descending nulls-last)
       (error 'expr-sort "failed to build the sort expression")))
 
+(define-reasoned (expr-explode e empty-as-null keep-nulls) #:who-variant expr-explode/who
+  (define-compat expr-explode/raw
+    (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null)
+    #:c-id expr_explode
+    #:wrap (allocator expr-drop)))
+
+(define-reasoned (expr-implode e maintain-order) #:who-variant expr-implode/who
+  (define-compat expr-implode/raw
+    (_fun _Expr-ptr _stdbool -> _Expr-ptr/null)
+    #:c-id expr_implode
+    #:wrap (allocator expr-drop)))
+
+(define-reasoned (expr-as-struct exprs) #:who-variant expr-as-struct/who
+  (define-compat expr-as-struct/raw
+    (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null)
+    #:c-id expr_as_struct
+    #:wrap (allocator expr-drop)))
+
+(define-reasoned (expr-concat-list exprs) #:who-variant expr-concat-list/who
+  (define-compat expr-concat-list/raw
+    (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null)
+    #:c-id expr_concat_list
+    #:wrap (allocator expr-drop)))
+
 (define-compat expr-when-then/c
   (_fun (conds : (_list i _Expr-ptr))
         (vals : (_list i _Expr-ptr))
@@ -318,5 +343,5 @@
     [else (error '->key-expr "expected string or Expr-ptr, got ~v" v)]))
 
 (module+ internal
-  (provide expr-head expr-rank expr-slice expr-sort expr-sort-by expr-std expr-tail expr-var
-           rank-methods))
+  (provide expr-as-struct/who expr-concat-list/who expr-explode/who expr-head expr-implode/who
+           expr-rank expr-slice expr-sort expr-sort-by expr-std expr-tail expr-var rank-methods))

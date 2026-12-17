@@ -37,6 +37,7 @@
          polars/private/generic/selectors
          polars/private/generic/window
          polars/private/generic/meta
+         polars/private/generic/nested
          (only-in polars/private/generic/dtype define-enum))
 
 (provide series series? series->string
@@ -69,6 +70,7 @@
          sort-by rank gather
          select drop with-column with-columns cast join vstack hstack
          join-asof pivot unpivot
+         explode unnest implode as-struct concat-list
          group-by agg grouped? lazy collect explain scan-csv scan-parquet
          str-to-lowercase str-to-uppercase
          str-contains str-starts-with str-ends-with
