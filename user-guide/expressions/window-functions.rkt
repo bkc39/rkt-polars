@@ -79,14 +79,13 @@
          (~> (col "Speed") mean (over (col "Type 1")) (alias "Mean speed in group"))))
 
 ;; --- more examples -------------------------------------------------------
-;; API gap: no explode, so rank within the window and filter for the rows;
-;; the strongest and alphabetical first three follow the same pattern.
+;; agg and explode give the rows of Python's mapping_strategy="explode".
 (displayln
  (~> pokemon
-     (with-columns (~> (col "Speed")
-                       (rank #:method 'ordinal #:descending #t)
-                       (over "Type 1")
-                       (alias "fastest/group")))
-     (filter (<= (col "fastest/group") 3))
-     (select "Type 1" "Name" "fastest/group")
-     (sort '("Type 1" "fastest/group"))))
+     (group-by "Type 1")
+     (agg (~> (col "Name") (sort-by #:by "Speed" #:descending #t) (head 3) (alias "fastest/group"))
+          (~> (col "Name") (sort-by #:by "Attack" #:descending #t) (head 3)
+              (alias "strongest/group"))
+          (~> (col "Name") sort (head 3) (alias "sorted_by_alphabet")))
+     (sort "Type 1")
+     (explode "fastest/group" "strongest/group" "sorted_by_alphabet")))

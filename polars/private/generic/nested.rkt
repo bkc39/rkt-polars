@@ -3,10 +3,17 @@
 (require (only-in racket/contract/base
                   -> ->* ->i and/c contract-out flat-named-contract listof not/c or/c)
          (only-in racket/list append*)
-         (only-in polars/private/expr Expr-ptr?)
+         (only-in polars/private/expr Expr-ptr? col)
+         (only-in (submod polars/private/expr internal)
+                  expr-as-struct/who expr-concat-list/who expr-explode/who expr-implode/who
+                  lazyframe-explode/who lazyframe-unnest/who)
+         (only-in polars/private/expr-core ->expr/who)
          (only-in (submod polars/private/expr-core internal) lit-value/c)
-         (only-in polars/private/generic/core dataframe? lazyframe? series?)
-         (only-in polars/private/generic/expr-util col-expr/c))
+         (only-in (submod polars/private/foreign internal) series-explode/who series-implode/who)
+         (only-in polars/private/generic/core
+                  dataframe? lazyframe? series? wrap-lazyframe wrap-series)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c)
+         (only-in polars/private/generic/reshape collect-frame specs->exprs))
 
 (provide (contract-out
           [explode
@@ -57,17 +64,36 @@
   (and/c (listof (or/c expr-input/c (listof expr-input/c)))
          (flat-named-contract 'at-least-one-expr-input (lambda (inputs) (pair? (spliced inputs))))))
 
+(define (inputs->exprs who inputs)
+  (for/list ([input (in-list (spliced inputs))])
+    (if (string? input) (col input) (->expr/who who input))))
+
+(define (extend-frame who x extend)
+  (if (dataframe? x) (collect-frame who x extend) (wrap-lazyframe (extend x))))
+
 (define (explode x #:empty-as-null [empty-as-null #t] #:keep-nulls [keep-nulls #t] . columns)
-  (error 'unimplemented))
+  (cond
+    [(frame? x)
+     (extend-frame 'explode x
+                   (lambda (plan)
+                     (lazyframe-explode/who 'explode plan (specs->exprs 'explode x columns)
+                                            empty-as-null keep-nulls)))]
+    [(series? x) (wrap-series (series-explode/who 'explode x empty-as-null keep-nulls))]
+    [else (expr-explode/who 'explode (->col-expr 'explode x) empty-as-null keep-nulls)]))
 
 (define (unnest x #:separator [separator #f] . columns)
-  (error 'unimplemented))
+  (extend-frame 'unnest x
+                (lambda (plan)
+                  (lazyframe-unnest/who 'unnest plan (specs->exprs 'unnest x columns)
+                                        (null? columns) separator))))
 
 (define (implode x #:maintain-order [maintain-order #t])
-  (error 'unimplemented))
+  (if (series? x)
+      (wrap-series (series-implode/who 'implode x))
+      (expr-implode/who 'implode (->col-expr 'implode x) maintain-order)))
 
 (define (as-struct . inputs)
-  (error 'unimplemented))
+  (expr-as-struct/who 'as-struct (inputs->exprs 'as-struct inputs)))
 
 (define (concat-list . inputs)
-  (error 'unimplemented))
+  (expr-concat-list/who 'concat-list (inputs->exprs 'concat-list inputs)))
