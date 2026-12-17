@@ -3,6 +3,7 @@ use super::*;
 
 mod core;
 mod division;
+mod list;
 mod meta;
 mod nested;
 mod selectors;
@@ -21,4 +22,14 @@ fn aliased(e: *const Expr, name: &str) -> *mut Expr {
     let out = expr_alias_v2(e, n.as_ptr());
     assert!(!out.is_null(), "expr_alias returned null for {:?}", name);
     out
+}
+
+fn built(e: *mut Expr) -> Expr {
+    test_util::take_box(e)
+        .unwrap_or_else(|| panic!("refused: {:?}", test_util::recorded_error()))
+}
+
+fn selected(columns: Vec<Series>, e: Expr) -> Series {
+    let df = test_util::plan_of(columns).select([e]).collect().unwrap();
+    df.columns()[0].as_materialized_series().clone()
 }

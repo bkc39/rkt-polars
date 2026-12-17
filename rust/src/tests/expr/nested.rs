@@ -1,10 +1,6 @@
 use super::test_util::*;
 use super::*;
 
-fn built(e: *mut Expr) -> Expr {
-    take_box(e).unwrap_or_else(|| panic!("refused: {:?}", recorded_error()))
-}
-
 fn explode(e: &Expr, empty_as_null: u8, keep_nulls: u8) -> Expr {
     built(expr_explode(e, empty_as_null, keep_nulls))
 }
@@ -21,11 +17,6 @@ fn struct_of(exprs: &[Expr]) -> Expr {
 fn lists_of(exprs: &[Expr]) -> Expr {
     let exprs = expr_pointers(exprs);
     built(expr_concat_list(exprs.as_ptr(), exprs.len()))
-}
-
-fn selected(columns: Vec<Series>, e: Expr) -> Series {
-    let df = plan_of(columns).select([e]).collect().unwrap();
-    df.columns()[0].as_materialized_series().clone()
 }
 
 fn assert_lists(got: &Series, name: &str, rows: &[Option<&[i64]>]) {

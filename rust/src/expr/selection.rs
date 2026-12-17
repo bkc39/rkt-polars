@@ -33,6 +33,18 @@ pub extern "C" fn expr_sort_by_with_options(
     Box::into_raw(Box::new(ee.sort_by(by_vec, opts)))
 }
 
+#[no_mangle]
+pub extern "C" fn expr_unique(e: *const Expr, maintain_order: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        Ok(if maintain_order != 0 {
+            e.unique_stable()
+        } else {
+            e.unique()
+        })
+    })
+}
+
 /// rank with `method` (0 average, 1 min, 2 max, 3 dense, 4 ordinal),
 /// `descending`, and an optional `seed`.
 #[no_mangle]

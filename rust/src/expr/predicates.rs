@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::{boxed_result, deref_arg};
 
 /// A Series literal on the right of `is_in` is the collection itself, so it
 /// is imploded into one list value, as Python does with a list argument;
@@ -20,6 +21,22 @@ expr_unop!(expr_is_unique, |e| e.is_unique());
 expr_unop!(expr_is_duplicated, |e| e.is_duplicated());
 expr_unop!(expr_is_first_distinct, |e| e.is_first_distinct());
 expr_unop!(expr_is_last_distinct, |e| e.is_last_distinct());
+
+#[no_mangle]
+pub extern "C" fn expr_bool_any(e: *const Expr, ignore_nulls: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().any(ignore_nulls != 0))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_bool_all(e: *const Expr, ignore_nulls: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().all(ignore_nulls != 0))
+    })
+}
 
 /// `is_between` with a `closed` selector: 0 = both, 1 = left, 2 = right,
 /// 3 = none (any other value treated as `both`).
