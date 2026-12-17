@@ -55,6 +55,11 @@ fn tags() -> Series {
     )
 }
 
+/// The first `rows` rows of `v`.
+fn v_of(rows: usize) -> Series {
+    v().slice(0, rows)
+}
+
 /// `v` beside an index column and a length column.
 fn indexed() -> Vec<Series> {
     vec![
@@ -293,6 +298,31 @@ fn list_slice_and_tail_cut_each_list() {
     assert_rows(expr_list_slice(&v, &i, &n), [head, empty, None, None]);
     assert_rows(expr_list_tail(&v, &lit(2i64)), [tail, empty, None, two]);
     assert_rows(expr_list_tail(&v, &n), [tail, empty, None, None]);
+}
+
+#[test]
+fn a_null_offset_or_length_gives_a_null_row_in_any_frame() {
+    let (v, i, n) = (col("v"), col("i"), col("n"));
+    let null = lit(Null {}).cast(DataType::Int64);
+    let of_null = [
+        expr_list_slice(&v, &lit(0i64), &n),
+        expr_list_slice(&v, &i, &lit(1i64)),
+        expr_list_slice(&v, &i, &n),
+        expr_list_tail(&v, &n),
+        expr_list_slice(&v, &lit(0i64), &null),
+        expr_list_slice(&v, &null, &lit(1i64)),
+    ]
+    .map(built);
+    for rows in 0..4 {
+        let nulls = Series::full_null("i".into(), rows, &DataType::Int64);
+        let frame =
+            vec![v_of(rows), nulls.clone(), nulls.with_name("n".into())];
+        for e in &of_null {
+            let out = selected(frame.clone(), e.clone());
+            assert_eq!(out.dtype(), frame[0].dtype(), "{rows} rows: {e}");
+            assert_eq!(int_rows(&out), vec![None; rows], "{rows} rows: {e}");
+        }
+    }
 }
 
 #[test]
