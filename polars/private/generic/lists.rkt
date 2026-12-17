@@ -108,7 +108,8 @@
       (expr-list-tail/who 'list-tail (->col-expr 'list-tail x) (->operand-expr 'list-tail n))))
 
 (define-list-op (list-slice e offset [length #f])
-  (expr-list-slice/who who e (->operand-expr who offset)
+  (define from (if (and (not length) (exact-integer? offset)) (max offset (- int64-max)) offset))
+  (expr-list-slice/who who e (->operand-expr who from)
                        (->operand-expr who (or length int64-max))))
 
 (define-list-op (list-contains e item #:nulls-equal [nulls-equal #t])
