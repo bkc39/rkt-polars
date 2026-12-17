@@ -178,6 +178,61 @@ pub extern "C" fn expr_sort_with_options(
     Box::into_raw(Box::new(inner.sort(opts)))
 }
 
+/// # Safety
+/// `e` is NULL or a live expression.
+#[no_mangle]
+pub unsafe extern "C" fn expr_explode(
+    e: *const Expr,
+    empty_as_null: u8,
+    keep_nulls: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone()
+            .explode(explode_options(empty_as_null, keep_nulls)))
+    })
+}
+
+/// # Safety
+/// `e` is NULL or a live expression.
+#[no_mangle]
+pub unsafe extern "C" fn expr_implode(
+    e: *const Expr,
+    maintain_order: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().implode(maintain_order != 0))
+    })
+}
+
+/// # Safety
+/// As for `exprs_arg`.
+#[no_mangle]
+pub unsafe extern "C" fn expr_as_struct(
+    exprs: *const *const Expr,
+    n: usize,
+) -> *mut Expr {
+    boxed_result(|| {
+        let exprs = unsafe { exprs_arg(exprs, n) }?;
+        polars_ensure!(
+            !exprs.is_empty(),
+            ComputeError: "as_struct needs at least one expression"
+        );
+        Ok(as_struct(exprs))
+    })
+}
+
+/// # Safety
+/// As for `exprs_arg`.
+#[no_mangle]
+pub unsafe extern "C" fn expr_concat_list(
+    exprs: *const *const Expr,
+    n: usize,
+) -> *mut Expr {
+    boxed_result(|| concat_list(unsafe { exprs_arg(exprs, n) }?))
+}
+
 // LazyGroupBy::agg consumes self and LazyGroupBy is not Clone, which
 // breaks the Racket allocator/deallocator round-tripping pattern.  Fold
 // group_by + agg into a single FFI call so the intermediate state never

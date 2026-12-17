@@ -32,6 +32,46 @@ pub(crate) unsafe fn collect_exprs(
     Some(out)
 }
 
+/// The expressions at `ptrs`, cloned; a NULL one is an error.
+///
+/// # Safety
+/// A non-NULL `ptrs` points to `n` pointers, each NULL or to a live `Expr`.
+pub(crate) unsafe fn exprs_arg(
+    ptrs: *const *const Expr,
+    n: usize,
+) -> PolarsResult<Vec<Expr>> {
+    unsafe { collect_exprs(ptrs, n) }
+        .ok_or_else(|| polars_err!(ComputeError: "an expression is null"))
+}
+
+/// The union of the selectors at `columns`, where a plain column selects
+/// itself; an expression that computes anything is an error.
+///
+/// # Safety
+/// As for `exprs_arg`.
+pub(crate) unsafe fn selector_arg(
+    columns: *const *const Expr,
+    n: usize,
+) -> PolarsResult<Selector> {
+    let mut selected = Selector::Empty;
+    for column in unsafe { exprs_arg(columns, n) }? {
+        selected |= column.clone().into_selector().ok_or_else(|| {
+            polars_err!(InvalidOperation: "expr `{}` is not a selector", column)
+        })?;
+    }
+    Ok(selected)
+}
+
+pub(crate) fn explode_options(
+    empty_as_null: u8,
+    keep_nulls: u8,
+) -> ExplodeOptions {
+    ExplodeOptions {
+        empty_as_null: empty_as_null != 0,
+        keep_nulls: keep_nulls != 0,
+    }
+}
+
 unsafe fn collect_flags(
     ptr: *const u8,
     n: usize,

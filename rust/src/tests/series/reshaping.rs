@@ -143,7 +143,7 @@ fn sort_of_a_sorted_series_honours_nulls_last() {
 
 type SeriesOp = fn(*mut Series) -> *mut Series;
 
-const SERIES_RESHAPES: [(&str, SeriesOp); 9] = [
+const SERIES_RESHAPES: [(&str, SeriesOp); 11] = [
     ("series_head", |s| series_head(s, 1)),
     ("series_tail", |s| series_tail(s, 1)),
     ("series_slice", |s| series_slice(s, 0, 1)),
@@ -155,6 +155,8 @@ const SERIES_RESHAPES: [(&str, SeriesOp); 9] = [
     ("series_sort_with_options", |s| {
         series_sort_with_options(s, 0, 0)
     }),
+    ("series_explode", |s| unsafe { series_explode(s, 1, 1) }),
+    ("series_implode", |s| unsafe { series_implode(s) }),
 ];
 
 #[test]
@@ -182,4 +184,37 @@ fn reshaping_clears_a_stale_reason() {
         series_drop(out);
     }
     series_drop(s);
+}
+
+#[test]
+fn explode_takes_each_pair_of_flags() {
+    let s = int_lists("v", &LIST_ROWS);
+    for (empty_as_null, keep_nulls, _, values) in EXPLODED {
+        let out = unsafe { series_explode(&s, empty_as_null, keep_nulls) };
+        let out = take_box(out).expect("a series");
+        assert_eq!(out.name().as_str(), "v");
+        assert_eq!(i64_values(&out), values, "{empty_as_null}{keep_nulls}");
+    }
+}
+
+#[test]
+fn explode_leaves_a_flat_series_alone() {
+    let s = Series::new("v".into(), [Some(1i64), None]);
+    let out = take_box(unsafe { series_explode(&s, 0, 0) }).expect("a series");
+    assert_eq!(out.name().as_str(), "v");
+    assert_eq!(i64_values(&out), [Some(1), None]);
+}
+
+#[test]
+fn implode_gives_one_list_that_explodes_back() {
+    let full = Series::new("v".into(), [Some(3i64), None, Some(1)]);
+    let empty = Series::new("v".into(), Vec::<i64>::new());
+    for s in [full, empty] {
+        let list = take_box(unsafe { series_implode(&s) }).expect("a series");
+        assert_eq!((list.name().as_str(), list.len()), ("v", 1));
+        assert_eq!(list.null_count(), 0);
+        assert_eq!(list.dtype(), &DataType::List(Box::new(DataType::Int64)));
+        let back = take_box(unsafe { series_explode(&list, 0, 1) });
+        assert_eq!(i64_values(&back.expect("a series")), i64_values(&s));
+    }
 }

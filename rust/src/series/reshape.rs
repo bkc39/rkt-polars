@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use crate::{
-    boxed_result, clear_last_error, deref_arg, guard_panic, record,
-    set_last_error,
+    boxed_result, clear_last_error, deref_arg, explode_options, guard_panic,
+    record, set_last_error,
 };
 
 #[no_mangle]
@@ -73,4 +73,33 @@ pub extern "C" fn series_sort_with_options(
         .with_nulls_last(nulls_last != 0);
     guard_panic(|| record(s.sort_with(opts)))
         .map_or(ptr::null_mut(), |out| Box::into_raw(Box::new(out)))
+}
+
+/// The cells of a List or Array series, one per row; any other series is
+/// unchanged.
+///
+/// # Safety
+/// `s` is NULL or a live series.
+#[no_mangle]
+pub unsafe extern "C" fn series_explode(
+    s: *const Series,
+    empty_as_null: u8,
+    keep_nulls: u8,
+) -> *mut Series {
+    boxed_result(|| {
+        let s = unsafe { deref_arg(s, "series") }?;
+        s.explode(explode_options(empty_as_null, keep_nulls))
+    })
+}
+
+/// A one-row List series of every value of `s`, in order.
+///
+/// # Safety
+/// `s` is NULL or a live series.
+#[no_mangle]
+pub unsafe extern "C" fn series_implode(s: *const Series) -> *mut Series {
+    boxed_result(|| {
+        let s = unsafe { deref_arg(s, "series") }?;
+        Ok(s.implode()?.into_series())
+    })
 }

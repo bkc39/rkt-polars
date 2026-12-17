@@ -64,3 +64,18 @@ fn deref_mut_arg_refuses_null_and_lends_the_value() {
     *unsafe { deref_mut_arg(&mut value, "count") }.unwrap() += 1;
     assert_eq!(value, 5);
 }
+
+#[test]
+fn selector_arg_unions_the_selectors() {
+    let none = unsafe { selector_arg(ptr::null(), 0) };
+    assert_eq!(none.unwrap(), Selector::Empty);
+    let (a, b) = (col("a"), col("^b$"));
+    let columns: [*const Expr; 2] = [&a, &b];
+    let both = unsafe { selector_arg(columns.as_ptr(), 2) };
+    assert_eq!(
+        both.unwrap(),
+        Selector::Empty
+            | by_name(["a"], true, false)
+            | Selector::Matches("^b$".into())
+    );
+}

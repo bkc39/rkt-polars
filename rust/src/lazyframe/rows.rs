@@ -1,4 +1,8 @@
 use crate::prelude::*;
+use crate::{
+    boxed_result, deref_arg, explode_options, optional_name, selector_arg,
+    StrArg,
+};
 
 #[no_mangle]
 pub extern "C" fn lazyframe_unique(lf: *mut LazyFrame) -> *mut LazyFrame {
@@ -19,6 +23,53 @@ pub extern "C" fn lazyframe_drop_nulls(lf: *mut LazyFrame) -> *mut LazyFrame {
     let lf_ref = unsafe { (*lf).clone() };
     let subset: Option<Selector> = None;
     Box::into_raw(Box::new(lf_ref.drop_nulls(subset)))
+}
+
+/// The list and array columns that the `n` selectors pick, exploded together.
+///
+/// # Safety
+/// `lf` is NULL or a live plan, and `columns` is as for `selector_arg`.
+#[no_mangle]
+pub unsafe extern "C" fn lazyframe_explode(
+    lf: *const LazyFrame,
+    columns: *const *const Expr,
+    n: usize,
+    empty_as_null: u8,
+    keep_nulls: u8,
+) -> *mut LazyFrame {
+    boxed_result(|| {
+        let lf = unsafe { deref_arg(lf, "lazyframe") }?;
+        let columns = unsafe { selector_arg(columns, n) }?;
+        let options = explode_options(empty_as_null, keep_nulls);
+        Ok(lf.clone().explode(columns, options))
+    })
+}
+
+/// The struct columns that the `n` selectors pick, or every one, with
+/// `columns` unread, when `all_structs` is not 0, each replaced by its
+/// fields. A non-NULL `separator` names a field
+/// `<column><separator><field>`.
+///
+/// # Safety
+/// `lf` is NULL or a live plan, `columns` is as for `selector_arg`, and
+/// `separator` is as for `str_arg`.
+#[no_mangle]
+pub unsafe extern "C" fn lazyframe_unnest(
+    lf: *const LazyFrame,
+    columns: *const *const Expr,
+    n: usize,
+    all_structs: u8,
+    separator: StrArg,
+) -> *mut LazyFrame {
+    boxed_result(|| {
+        let lf = unsafe { deref_arg(lf, "lazyframe") }?;
+        let columns = if all_structs != 0 {
+            Selector::ByDType(DataTypeSelector::Struct)
+        } else {
+            unsafe { selector_arg(columns, n) }?
+        };
+        Ok(lf.clone().unnest(columns, optional_name(separator)?))
+    })
 }
 
 // ===== Phase A7: lazy head / tail / slice =====

@@ -1,3 +1,4 @@
+use super::test_util::i64_values;
 use super::*;
 use polars::series::IsSorted;
 
@@ -13,10 +14,6 @@ fn opts(descending: bool, nulls_last: bool) -> SortOptions {
 
 fn bool_values(s: &Series) -> Vec<Option<bool>> {
     s.bool().unwrap().iter().collect()
-}
-
-fn i64_values(s: &Series) -> Vec<Option<i64>> {
-    s.i64().unwrap().iter().collect()
 }
 
 #[test]
