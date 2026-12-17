@@ -16,7 +16,8 @@ pub(crate) use self::results::{
 };
 pub(crate) use self::schema::decode_schema;
 pub(crate) use self::slices::{
-    collect_exprs, named_sort, slice_or_empty, sort_multiple_options,
+    collect_exprs, explode_options, exprs_arg, named_sort, selector_arg,
+    slice_or_empty, sort_multiple_options,
 };
 #[cfg(test)]
 pub(crate) use self::strings::StrError;

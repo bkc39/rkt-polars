@@ -443,20 +443,18 @@ An aggregation over a window is repeated on every row of its group.
 
 @subsection[#:tag "window-more"]{More examples}
 
-API gap: without @tt{explode}, the three fastest of each type are picked as
-rows instead: rank within the window, then filter. The strongest and the
-alphabetical first three follow the same pattern over @racket["Attack"]
-and @racket["Name"].
+The three fastest, the three strongest and the alphabetical first three of
+each type. @racket[agg] collects the lists and @racket[explode] gives them a
+row per element, the rows upstream gets from its @tt{explode} strategy.
 
 @examples[#:eval ev #:label #f
 (~> pokemon
-    (with-columns (~> (col "Speed")
-                      (rank #:method 'ordinal #:descending #t)
-                      (over "Type 1")
-                      (alias "fastest/group")))
-    (filter (<= (col "fastest/group") 3))
-    (select "Type 1" "Name" "fastest/group")
-    (sort '("Type 1" "fastest/group")))
+    (group-by "Type 1")
+    (agg (~> (col "Name") (sort-by #:by "Speed" #:descending #t) (head 3) (alias "fastest/group"))
+         (~> (col "Name") (sort-by #:by "Attack" #:descending #t) (head 3) (alias "strongest/group"))
+         (~> (col "Name") sort (head 3) (alias "sorted_by_alphabet")))
+    (sort "Type 1")
+    (explode "fastest/group" "strongest/group" "sorted_by_alphabet"))
 ]
 
 @(close-eval ev)

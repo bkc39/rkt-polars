@@ -19,7 +19,8 @@
          (for-syntax racket/base racket/syntax (only-in racket/string string-replace) syntax/parse))
 
 (provide (except-out (all-defined-out)
-                     define-typed-reduction define-typed-reductions series-head series-n-unique
+                     define-typed-reduction define-typed-reductions series-explode series-head
+                     series-implode series-n-unique
                      series-n-unique/raw series-quantile series-quantile/raw series-slice
                      series-sort series-sort/who series-std series-std/raw series-str-op
                      series-tail series-var series-var/raw typed-reductions
@@ -33,7 +34,7 @@
                      series-lt-f64 series-le-f64 series-gt-f64 series-ge-f64 series-eq-f64
                      series-ne-f64
                      (matching-identifiers-out
-                      #rx"^series-(?:(?:sum|min|max|mean)-[iuf][0-9]+|head|tail|slice|reverse|drop-nulls|unique|n-unique|std|var)/who$"
+                      #rx"^series-(?:(?:sum|min|max|mean)-[iuf][0-9]+|head|tail|slice|reverse|drop-nulls|unique|n-unique|std|var|explode|implode)/who$"
                       (all-defined-out)))
          (contract-out
           [series-sort (->* (Series-ptr?) (#:descending boolean? #:nulls-last boolean?)
@@ -114,6 +115,12 @@
   (_fun _Series-ptr -> _Series-ptr/null))
 
 (define-reasoned (series-unique s) #:who-variant series-unique/who
+  (_fun _Series-ptr -> _Series-ptr/null))
+
+(define-reasoned (series-explode s empty-as-null keep-nulls) #:who-variant series-explode/who
+  (_fun _Series-ptr _stdbool _stdbool -> _Series-ptr/null))
+
+(define-reasoned (series-implode s) #:who-variant series-implode/who
   (_fun _Series-ptr -> _Series-ptr/null))
 
 (define-compat series-sort/raw
@@ -259,7 +266,8 @@
     #:wrap (allocator series-drop)))
 
 (module+ internal
-  (provide series-drop-nulls/who series-head/who series-n-unique/who series-reverse/who
+  (provide series-drop-nulls/who series-explode/who series-head/who series-implode/who
+           series-n-unique/who series-reverse/who
            series-slice/who series-sort/who series-std/who series-tail/who series-unique/who
            series-var/who typed-reductions
            series-add-i32 series-add-i64 series-add-u32 series-add-u64

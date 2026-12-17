@@ -20,7 +20,7 @@
 (define scribblings '(("scribblings/polars.scrbl" (multi-page))))
 
 (define pkg-desc "Racket bindings to the Polars DataFrame library")
-(define version "0.4")
+(define version "0.4.1")
 (define pkg-authors '(bkc))
 (define license '(Apache-2.0 OR MIT))
 

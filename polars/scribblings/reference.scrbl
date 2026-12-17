@@ -543,6 +543,37 @@ total
 (~> (dataframe [a '(1 2 3)])
     (with-columns (alias (* (col "a") 2) "double")))]}
 
+@defproc[(as-struct [input (or/c expr-input/c (listof expr-input/c))] ...+) Expr-ptr?]{
+  One Struct column of the @racket[input]s (@tt{pl.struct}), in argument
+  order and named after the first. An @racket[expr-input/c] is a column name,
+  an expression, or any other value @racket[lit] takes but a symbol; a
+  string is always a column, so @racket[(lit "x")] is the constant. A list is
+  spliced, and an expression such as @racket[(all)] gives a field per column.
+  @racket[alias] on an input names its field, and @racket[cast] gives the
+  struct a schema. Two fields of one name raise when the plan runs.
+
+  @examples[#:eval ev
+(define points (dataframe [x '(1 2)] [y (list 3 polars-null)]))
+(select points (alias (as-struct "x" "y") "pt"))
+(select points (as-struct (alias "x" "a") (alias (+ (col "y") 1) "b")))
+(dtype (ref (select points (cast (as-struct "x" "y") '(struct [x f64] [y i64]))) "x"))
+(eval:error (select points (as-struct "x" (alias "y" "x"))))]}
+
+@defproc[(concat-list [input (or/c expr-input/c (listof expr-input/c))] ...+) Expr-ptr?]{
+  One List column that joins the @racket[input]s row by row
+  (@tt{pl.concat_list}), named after the first. A list is joined and any
+  other value is one element; a null list makes the row null, where a null
+  scalar is a null element. The elements take the inputs' supertype, and
+  inputs without one raise when the plan runs. An @racket[expr-input/c] is as
+  for @racket[as-struct].
+
+  @examples[#:eval ev
+(with-columns points (alias (concat-list "x" "y" 0) "xs"))
+(define list-pair (dataframe [a '((1 2) (3))] [b (list '(4) polars-null)]))
+(select list-pair (concat-list "a" "b"))
+(define arrays (dataframe [a '((1 2) (3 4)) #:dtype '(array i64 2)] [n '(5 6)]))
+(eval:error (select arrays (concat-list "a" "n")))]}
+
 @defproc[(cast [x (or/c Expr-ptr? series? string?)]
                [dtype (or/c dtype-spec? 'binary 'duration)])
          (or/c Expr-ptr? series?)]{
@@ -762,6 +793,54 @@ by-quarter
   @examples[#:eval ev
 (unpivot by-quarter #:on '("q1" "q2") #:index '("store"))
 (eval:error (unpivot by-quarter #:on '("nope") #:index '("store")))]}
+
+@defproc[(explode [x (or/c dataframe? lazyframe? series? col-expr/c)]
+                  [column (or/c string? exact-nonnegative-integer? Expr-ptr? list?)] ...
+                  [#:empty-as-null empty-as-null boolean? #t]
+                  [#:keep-nulls keep-nulls boolean? #t])
+         (or/c dataframe? lazyframe? series? Expr-ptr?)]{
+  One row per element of a List or Array column (@tt{df.explode}). A frame
+  needs at least one @racket[column], given as to @racket[select] (an index
+  on a @tech{dataframe} only); several explode together, must match in
+  element count, and repeat the other columns. A series or an expression
+  takes none, and a string is a column name, so @racket[(explode "v")] is an
+  expression; there a flat column is unchanged.
+
+  An empty row gives a null, or nothing with @racket[#:empty-as-null #f]; a
+  null row gives a null, or nothing with @racket[#:keep-nulls #f]. Polars 2.0
+  changes the first default to @racket[#f], and this one will follow it.
+  Exactly one of the two @racket[#f] can give wrong rows (#428): several
+  columns can pair values from different rows when a null sits beside an
+  empty list, and a width-0 Array column can keep the wrong row.
+
+  @examples[#:eval ev
+(define posts
+  (dataframe [id '("a" "b" "c")]
+             [tags (list '("x" "y") '() polars-null)]))
+(explode posts "tags")
+(explode posts "tags" #:empty-as-null #f #:keep-nulls #f)
+(~> posts (select (~> (col "tags") explode)))
+(explode (series (list '(1 2) '() polars-null)))
+(eval:error (explode posts "id"))]}
+
+@defproc[(unnest [x (or/c dataframe? lazyframe?)]
+                 [column (or/c string? exact-nonnegative-integer? Expr-ptr? list?)] ...
+                 [#:separator separator (or/c #f string?) #f])
+         (or/c dataframe? lazyframe?)]{
+  Puts the fields of each Struct @racket[column] in its place
+  (@tt{df.unnest}), one level deep. No @racket[column] means every Struct
+  column, and @racket['()] none. A field whose name the frame already has
+  raises, unless @racket[#:separator] puts the column's name and
+  @racket[separator] before every field's.
+
+  @examples[#:eval ev
+(define residents
+  (dataframe [name '("Ann" "Bob")]
+             [home (list (hash "city" "Oslo" "zip" 1) polars-null)]))
+(unnest residents "home")
+(unnest residents #:separator "_")
+(eval:error
+ (unnest (dataframe [zip '(2)] [home (list (hash "city" "Oslo" "zip" 1))]) "home"))]}
 
 @defproc[(join [left (or/c dataframe? lazyframe?)]
                [right (or/c dataframe? lazyframe?)]
@@ -1485,6 +1564,22 @@ stations
                [v '(1 2 3)])
     (group-by "k")
     (agg (alias (sum "v") "total")))]}
+
+@defproc[(implode [x (or/c series? col-expr/c)]
+                  [#:maintain-order maintain-order boolean? #t])
+         (or/c series? Expr-ptr?)]{
+  All the values as one list (@tt{Expr.implode}), which @racket[explode]
+  undoes. In @racket[agg] a plain column is already that list. A series
+  gives a series of one row, in order, and takes no
+  @racket[#:maintain-order]; @racket[#:maintain-order #f] lets an
+  expression's list come in any order.
+
+  @examples[#:eval ev
+(define keyed (dataframe [k '("a" "b" "a")] [v '(3 1 2)]))
+(select keyed (implode "v"))
+(~> keyed (group-by "k") (agg (~> (col "v") sort implode)) (sort "k"))
+(implode (ref keyed "v"))
+(eval:error (implode 1))]}
 
 @defproc[(over [e col-expr/c] [key col-expr/c] ...+) Expr-ptr?]{
   A window function (@tt{Expr.over}): @racket[e] is computed within each
@@ -2590,6 +2685,8 @@ such as @racket['(list _)]. A Parquet file keeps every nested
 dtype but a struct with no fields; NDJSON keeps lists and structs, reads an
 Array back as a List, and writes every Array row after a null row as nulls
 (#425). Values read back as in @secref["ref-series-convert"].
+@racket[as-struct], @racket[concat-list] and @racket[implode] build one from
+flat columns; @racket[explode] and @racket[unnest] flatten it.
 
 @examples[#:eval ev #:label #f
 (define grouped

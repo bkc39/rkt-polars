@@ -302,7 +302,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   `series_enum_categories_v2`, `expr_lit_temporal_v2`, the three that take
   a dtype's text (`series_cast_text`, `expr_cast_text`,
   `expr_dtype_col_text`), the nested copies and cell text
-  (`series_copy_list`, `series_copy_struct`, `series_cell_text`),
+  (`series_copy_list`, `series_copy_struct`, `series_cell_text`), the nested
+  verbs (`lazyframe_explode`, `lazyframe_unnest`, `expr_explode`,
+  `expr_implode`, `expr_as_struct`, `expr_concat_list`, `series_explode`,
+  `series_implode`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -1320,6 +1323,23 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`series_cell_text`), byte for byte Python's repr cell, so its leaves
   print as Python's (`true`, unescaped strings) where a flat cell prints as
   Racket's. Reductions and scalar results that are nested still refuse.
+- `explode`, `unnest`, `implode`, `as-struct` and `concat-list` (#411) give
+  Python 1.42.1's columns. `#:empty-as-null` decides whether an empty row
+  becomes a null or no row, `#:keep-nulls` the same for a null row; both
+  default to `#t`, where Python deprecates omitting `empty_as_null`, whose
+  default Polars 2.0 changes to `False`: ours changes with that crate bump.
+  In `as-struct` and `concat-list` a string names a column and any other
+  value is a literal, so an integer is a constant there and a column index in
+  `select`, `explode` and `unnest`; a symbol is refused, since `lit` would
+  read it as a string, and a list is spliced, where Python reads a later one
+  as a list literal. On a series `implode` refuses `#:maintain-order`, as
+  Python's has none. Polars' `explode` returns wrong rows when exactly one
+  keyword is `#f` (#428): with several columns it can pair values from
+  different rows, a null beside an empty list, and a width-0 Array column
+  can keep the wrong row. The parity table, `nested-verbs-expected.rktd`,
+  records both under each keyword. `explode` and `unnest` unite their
+  columns as a balanced tree (`selector_arg`), since Polars resolves a
+  selector union by recursion and a chain of 14,000 overflowed the stack.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

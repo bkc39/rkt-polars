@@ -22,10 +22,12 @@
                     lazyframe-collect lazyframe-filter lazyframe-group-by-agg lazyframe-select
                     lazyframe-unique lazyframe-with-columns null-behavior/c rank-method/c)
            (only-in (submod polars/private/expr internal)
-                    call-with-plan collect-plan/who expr-cast-text/raw expr-diff expr-forward-fill
-                    expr-head expr-rank expr-round expr-shift expr-slice expr-sort expr-sort-by
-                    expr-std expr-tail expr-var lazyframe-explain lazyframe-head lazyframe-join
-                    lazyframe-slice lazyframe-sort lazyframe-tail rank-methods)
+                    call-with-plan collect-plan/who expr-as-struct/who expr-cast-text/raw
+                    expr-concat-list/who expr-diff expr-explode/who expr-forward-fill expr-head
+                    expr-implode/who expr-rank expr-round expr-shift expr-slice expr-sort
+                    expr-sort-by expr-std expr-tail expr-var lazyframe-explain
+                    lazyframe-explode/who lazyframe-head lazyframe-join lazyframe-slice
+                    lazyframe-sort lazyframe-tail lazyframe-unnest/who rank-methods)
            (only-in polars/private/expr-core
                     Expr-ptr? LazyFrame-ptr? col expr-alias expr-drop expr-drop-count
                     expr-dtype-col expr-lit-i32
@@ -1153,6 +1155,36 @@
     (check-equal? (dataframe-column-names
                    (dataframe-select-exprs nested (list (expr-dtype-col '(list i64)))))
                   '("l")))
+
+  (test-case "the nested verbs' entry points release their results once"
+    (define x (col "x"))
+    (define plan (dataframe-lazy df))
+    (for ([row (in-list
+                (list (list expr-drop-count expr-drop expr-explode/who x #t #t)
+                      (list expr-drop-count expr-drop expr-implode/who x #t)
+                      (list expr-drop-count expr-drop expr-as-struct/who (list x x))
+                      (list expr-drop-count expr-drop expr-concat-list/who (list x x))
+                      (list lazyframe-drop-count lazyframe-drop lazyframe-explode/who plan
+                            (list x) #t #t)
+                      (list lazyframe-drop-count lazyframe-drop lazyframe-unnest/who plan '() #t
+                            "_")))])
+      (match-define (list count drop verb args ...) row)
+      (check-equal? (drops-once count drop (lambda () (apply verb 'test args))) 1
+                    (format "~a" verb)))
+    (define not-selector (expr-alias x "q"))
+    (for ([row (in-list
+                (list (list "as_struct" expr-drop-count expr-as-struct/who '())
+                      (list "concat_list" expr-drop-count expr-concat-list/who '())
+                      (list "selector" lazyframe-drop-count lazyframe-explode/who plan
+                            (list not-selector) #t #t)
+                      (list "selector" lazyframe-drop-count lazyframe-unnest/who plan
+                            (list not-selector) #f #f)))])
+      (match-define (list reason count verb args ...) row)
+      (define (refuse)
+        (check-exn (regexp (string-append "^test: .*" reason))
+                   (lambda () (apply verb 'test args))
+                   (format "~a" verb)))
+      (check-equal? (drops-during count refuse) 0 (format "~a" verb))))
 
   (test-case "a malformed nested dtype is the caller's contract violation at expr-dtype-col"
     (define (refuse-all)

@@ -9,8 +9,9 @@
          (only-in polars/private/foreign
                   DataFrame-ptr? _DataFrame-ptr _DataFrame-ptr/null call/foreign-error
                   call/polars-reason dataframe-drop frame-sort/c provide-row-windows sort-flags)
+         (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/join-options frame-join/c join-keys join-symbol->code)
-         (only-in polars/private/resource _str-list with-release))
+         (only-in polars/private/resource _str-list _str/null with-release))
 
 (provide dataframe-lazy
          lazyframe-with-columns lazyframe-collect lazyframe-collect/raw
@@ -172,6 +173,31 @@
   (call/foreign-error who
                       (lambda () (lazyframe-join/c left right lon ron (join-symbol->code how)))))
 
+(define-reasoned (lazyframe-explode lf columns empty-as-null keep-nulls)
+  #:who-variant lazyframe-explode/who
+  (define-compat lazyframe-explode/raw
+    (_fun _LazyFrame-ptr
+          (columns : (_list i _Expr-ptr))
+          (_size = (length columns))
+          _stdbool
+          _stdbool
+          -> _LazyFrame-ptr/null)
+    #:c-id lazyframe_explode
+    #:wrap (allocator lazyframe-drop)))
+
+(define-reasoned (lazyframe-unnest lf columns all-structs separator)
+  #:who-variant lazyframe-unnest/who
+  (define-compat lazyframe-unnest/raw
+    (_fun _LazyFrame-ptr
+          (columns : (_list i _Expr-ptr))
+          (_size = (length columns))
+          _stdbool
+          _str/null
+          -> _LazyFrame-ptr/null)
+    #:c-id lazyframe_unnest
+    #:wrap (allocator lazyframe-drop)))
+
 (module+ internal
-  (provide call-with-plan collect-plan/who lazyframe-collect/who lazyframe-explain lazyframe-head
-           lazyframe-join lazyframe-join/who lazyframe-slice lazyframe-sort lazyframe-tail))
+  (provide call-with-plan collect-plan/who lazyframe-collect/who lazyframe-explain
+           lazyframe-explode/who lazyframe-head lazyframe-join lazyframe-join/who lazyframe-slice
+           lazyframe-sort lazyframe-tail lazyframe-unnest/who))

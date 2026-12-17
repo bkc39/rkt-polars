@@ -353,3 +353,59 @@ pub(super) fn entries(dir: &std::path::Path) -> Vec<String> {
     names.sort();
     names
 }
+
+pub(super) fn i64_values(s: &Series) -> Vec<Option<i64>> {
+    s.i64().unwrap().iter().collect()
+}
+
+/// An Int64 List series, null where a row is `None`.
+pub(super) fn int_lists(name: &str, rows: &[Option<&[i64]>]) -> Series {
+    let rows: Vec<Option<Series>> = rows
+        .iter()
+        .map(|row| row.map(|cells| Series::new(PlSmallStr::EMPTY, cells)))
+        .collect();
+    Series::new(name.into(), rows)
+}
+
+pub(super) fn plan_of(columns: Vec<Series>) -> LazyFrame {
+    let columns: Vec<Column> = columns.into_iter().map(Column::from).collect();
+    DataFrame::new_infer_height(columns).unwrap().lazy()
+}
+
+pub(super) fn expr_pointers(exprs: &[Expr]) -> Vec<*const Expr> {
+    exprs.iter().map(|e| e as *const Expr).collect()
+}
+
+pub(super) const LIST_ROWS: [Option<&[i64]>; 4] =
+    [Some(&[1, 2]), Some(&[]), None, Some(&[3])];
+
+type Cells = &'static [Option<i64>];
+
+/// `LIST_ROWS` exploded under each `(empty_as_null, keep_nulls)`: the row
+/// each value comes from, then the values.
+pub(super) const EXPLODED: [(u8, u8, Cells, Cells); 4] = [
+    (
+        1,
+        1,
+        &[Some(0), Some(0), Some(1), Some(2), Some(3)],
+        &[Some(1), Some(2), None, None, Some(3)],
+    ),
+    (
+        1,
+        0,
+        &[Some(0), Some(0), Some(1), Some(3)],
+        &[Some(1), Some(2), None, Some(3)],
+    ),
+    (
+        0,
+        1,
+        &[Some(0), Some(0), Some(2), Some(3)],
+        &[Some(1), Some(2), None, Some(3)],
+    ),
+    (
+        0,
+        0,
+        &[Some(0), Some(0), Some(3)],
+        &[Some(1), Some(2), Some(3)],
+    ),
+];

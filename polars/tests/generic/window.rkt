@@ -6,9 +6,12 @@
            (only-in (submod polars/private/generic/window internal) over)
            (only-in polars/private/generic/clauses dataframe)
            (only-in polars/private/generic/core column-names height series)
+           (only-in polars/private/generic/nested explode)
            (only-in polars/private/generic/operators > p- p/)
+           (only-in polars/private/generic/ordering sort sort-by)
            (only-in polars/private/generic/reductions alias max sum)
-           (only-in polars/private/generic/reshape agg collect group-by lazy select with-columns)
+           (only-in polars/private/generic/reshape
+                    agg collect group-by head lazy select with-columns)
            (only-in polars/tests/generic/test-fixtures Expr-ptr? col column ops-df))
   (define total (~> (col "value") sum (over "group") (alias "group_total")))
   (check-pred Expr-ptr? total)
@@ -49,6 +52,34 @@
                 '("value" "cost"))
   (check-equal? (column (select ops-df (over (p- (sum "value")) "group")) "value")
                 '(-35 -35 -37 -37 -18))
+  (test-case "the guide's three names a type are Python's over with the explode mapping"
+    (define pokemon
+      (dataframe [Name '("Bulbasaur" "Ivysaur" "Venusaur" "Charmander" "Charmeleon" "Charizard"
+                         "Mega Charizard X" "Squirtle" "Wartortle" "Blastoise")]
+                 ["Type 1" '(Grass Grass Grass Fire Fire Fire Fire Water Water Water)
+                           #:dtype '(enum Grass Water Fire)]
+                 [Attack '(49 62 82 52 64 84 130 48 63 83)]
+                 [Speed '(45 60 80 65 80 100 100 43 58 78)]))
+    (define top
+      (~> pokemon
+          (group-by "Type 1")
+          (agg (~> (col "Name") (sort-by #:by "Speed" #:descending #t) (head 3)
+                   (alias "fastest/group"))
+               (~> (col "Name") (sort-by #:by "Attack" #:descending #t) (head 3)
+                   (alias "strongest/group"))
+               (~> (col "Name") sort (head 3) (alias "sorted_by_alphabet")))
+          (sort "Type 1")
+          (explode "fastest/group" "strongest/group" "sorted_by_alphabet")))
+    (check-equal? (column-names top)
+                  '("Type 1" "fastest/group" "strongest/group" "sorted_by_alphabet"))
+    (check-equal? (for/list ([name (in-list (column-names top))]) (column top name))
+                  '((Grass Grass Grass Water Water Water Fire Fire Fire)
+                    ("Venusaur" "Ivysaur" "Bulbasaur" "Blastoise" "Wartortle" "Squirtle"
+                     "Charizard" "Mega Charizard X" "Charmeleon")
+                    ("Venusaur" "Ivysaur" "Bulbasaur" "Blastoise" "Wartortle" "Squirtle"
+                     "Mega Charizard X" "Charizard" "Charmeleon")
+                    ("Bulbasaur" "Ivysaur" "Venusaur" "Blastoise" "Squirtle" "Wartortle"
+                     "Charizard" "Charmander" "Charmeleon"))))
   (check-exn #rx"^over: contract violation" (lambda () (provided-over 42 "group")))
   (check-exn #rx"^over: contract violation" (lambda () (provided-over (col "value") 'group)))
   (check-exn #rx"^over: contract violation" (lambda () (provided-over (col "value") "group" 7)))

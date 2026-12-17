@@ -66,7 +66,8 @@
                     dataframe-join-asof dataframe-slice dataframe-sort dataframe-tail
                     dataframe-vstack series-add-i32 series-add-i64 series-add-u32 series-add-u64
                     series-div-i32 series-div-i64 series-div-u32 series-div-u64 series-drop
-                    series-eq-i32 series-ge-i32 series-gt-i32 series-head series-le-i32
+                    series-eq-i32 series-explode/who series-ge-i32 series-gt-i32 series-head
+                    series-implode/who series-le-i32
                     series-lt-i32 series-mod-i32 series-mod-i64 series-mod-u32 series-mod-u64
                     series-mul-i32 series-mul-i64 series-mul-u32 series-mul-u64 series-ne-i32
                     series-cell-text series-cell-text/raw series-new-null series-ref-bytes
@@ -1200,6 +1201,7 @@
   (define owned-mask (series-new-bool "m" '(#t #f #t)))
   (define owned-extra (series-new-i32 "e" '(7 8 9)))
   (define owned-null (series-new-null "n" 2))
+  (define owned-lists (series-cast owned-null '(list int64)))
 
   (define series-cases
     (list (list 'series-empty series-empty)
@@ -1211,6 +1213,8 @@
           (list 'series-reverse (lambda () (series-reverse owned-i32)))
           (list 'series-drop-nulls (lambda () (series-drop-nulls owned-i32)))
           (list 'series-unique (lambda () (series-unique owned-i32)))
+          (list 'series-explode/who (lambda () (series-explode/who 'test owned-lists #t #t)))
+          (list 'series-implode/who (lambda () (series-implode/who 'test owned-i32)))
           (list 'series-is-null (lambda () (series-is-null owned-i32)))
           (list 'series-is-not-null (lambda () (series-is-not-null owned-i32)))
           (list 'series-and (lambda () (series-and owned-bool owned-bool)))
@@ -1361,6 +1365,8 @@
                     (list series-drop-count series-drop series-reverse owned-i32)
                     (list series-drop-count series-drop series-drop-nulls owned-i32)
                     (list series-drop-count series-drop series-unique owned-i32)
+                    (list series-drop-count series-drop series-explode/who 'test owned-lists #t #t)
+                    (list series-drop-count series-drop series-implode/who 'test owned-i32)
                     (list series-drop-count series-drop series-is-null owned-i32)
                     (list series-drop-count series-drop series-is-not-null owned-i32)
                     (list dataframe-drop-count dataframe-drop dataframe-head owned-frame 2)

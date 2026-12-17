@@ -18,6 +18,7 @@
  when then else-when otherwise
  filter sort sort-by select with-columns cast vstack hstack with-column
  head tail slice reverse unique drop-nulls drop pivot unpivot join join-asof
+ explode unnest implode as-struct concat-list
  read-csv scan-csv write-csv read-parquet scan-parquet write-parquet
  read-json write-json read-ndjson scan-ndjson write-ndjson
  lazy lazyframe? collect explain group-by agg grouped? over
