@@ -140,7 +140,7 @@
             [(polars-null? cell) (if keep-nulls 1 0)]
             [(zero? (cell-length cell)) (if empty-as-null 1 0)]
             [else (cell-length cell)])))
-      (define df (dataframe (series cells #:dtype dtype #:name "v")))
+      (define df (dataframe [v cells #:dtype dtype]))
       (check-equal? (height (explode df "v" #:empty-as-null empty-as-null #:keep-nulls keep-nulls))
                     expected
                     (format "~s ~s" dtype cells))))
@@ -185,9 +185,9 @@
     (for* ([lengths (in-list '((0 1 2 3) (3 0 0 2)))]
            [others (in-list '((2 2 0 1) (0 0 0 0)))])
       (define df
-        (dataframe (series (map range lengths) #:dtype '(list i64) #:name "a")
-                   (series (map range others) #:dtype '(list i64) #:name "b")
-                   (series (list 7 N 8 N) #:name "c")))
+        (dataframe [a (map range lengths) #:dtype '(list i64)]
+                   [b (map range others) #:dtype '(list i64)]
+                   [c (list 7 N 8 N)]))
       (match-define (list (list "a" '(list int64) cells))
         (columns-of (select df (concat-list "a" "c" "b" 9 "a"))))
       (check-equal? (map length cells)
