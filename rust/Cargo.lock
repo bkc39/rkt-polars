@@ -401,6 +401,7 @@ dependencies = [
  "flate2",
  "libc",
  "polars",
+ "polars-arrow",
  "polars-async",
  "polars-buffer",
  "polars-core",

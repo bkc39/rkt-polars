@@ -50,6 +50,9 @@
 
 (displayln df-u8)
 
+;; --- nested values -------------------------------------------------------
+(displayln (series (list (hash "a" 1 "b" '(2 3)) (hash "a" 4 "b" '()))))
+
 ;; --- empty and all-null series -------------------------------------------
 (printf "~a ~a\n" (dtype (series '())) (dtype (series (list polars-null))))
 (displayln (series '() #:name "empty" #:dtype 'f64))

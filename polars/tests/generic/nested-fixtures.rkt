@@ -9,10 +9,11 @@
          (only-in polars
                   agg cast col dataframe group-by polars-null polars-null? read-json read-ndjson
                   read-parquet ref select series sort with-columns)
+         (only-in polars/tests/generic/nested-gen unbuildable-leaf?)
          (only-in polars/tests/generic/test-fixtures rktd-value)
          (only-in threading ~>))
 
-(provide agg-frame corpus corpus-entry corpus-frame deep-null labelled-columns nested-data-dir
+(provide agg-frame buildable-columns corpus corpus-entry corpus-frame deep-null labelled-columns nested-data-dir
          nested-section print-cases record-value
          (struct-out corpus-column)
          (struct-out corpus-source)
@@ -111,6 +112,10 @@
     (match-define (corpus-source source frame _) entry)
     (match-define (corpus-column name dtype cells) column)
     (labelled-column (format "~a ~a" source name) (ref frame name) dtype cells)))
+
+(define (buildable-columns)
+  (filter (lambda (column) (not (unbuildable-leaf? (labelled-column-dtype column))))
+          (labelled-columns)))
 
 (define (corpus-entry name)
   (for/first ([entry (in-list (corpus))] #:when (equal? (corpus-source-name entry) name))

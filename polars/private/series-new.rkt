@@ -8,7 +8,7 @@
          (only-in polars/private/c-integer size/c)
          (only-in polars/private/compat-opt polars-null?)
          (only-in polars/private/compat-ffi _c-string define-compat)
-         (only-in polars/private/owned Series-ptr? _Series-ptr/null)
+         (only-in polars/private/owned Series-ptr? _Series-ptr _Series-ptr/null)
          (only-in polars/private/reason call/foreign-error call/polars-reason)
          (only-in (submod polars/private/owned internal) series-drop)
          (only-in (submod polars/private/series-core internal) named)
@@ -16,7 +16,9 @@
          (for-syntax racket/base racket/syntax syntax/parse))
 
 (provide (except-out (all-defined-out)
-                     bool/null->u8 new-series new-series/valid series-new-null strings->series
+                     bool/null->u8 call/nested-reason new-series new-series/valid series-new-array
+                     series-new-array/raw series-new-list series-new-list/raw series-new-null
+                     series-new-struct series-new-struct/raw strings->series valid-length
                      vector-has-null?
                      (matching-identifiers-out
                       #rx"^series-new-(?:[iu](?:8|16|32|64)|f32|f64|bool|str)(?:/vec)?$"
@@ -219,5 +221,40 @@
 
 (define-series-constructors ymdhms _YMDHMS default-ymdhms)
 
+(define (valid-length valid)
+  (if valid (bytes-length valid) 0))
+
+(define-compat series-new-list/raw
+  (_fun _Series-ptr (offsets : (_list i _int64)) (_size = (length offsets))
+        (valid : _bytes) (_size = (valid-length valid))
+        -> _Series-ptr/null)
+  #:c-id series_new_list
+  #:wrap (allocator series-drop))
+
+(define-compat series-new-array/raw
+  (_fun _Series-ptr _size _size (valid : _bytes) (_size = (valid-length valid))
+        -> _Series-ptr/null)
+  #:c-id series_new_array
+  #:wrap (allocator series-drop))
+
+(define-compat series-new-struct/raw
+  (_fun (fields : (_list i _Series-ptr)) (_size = (length fields)) _size
+        (valid : _bytes) (_size = (valid-length valid))
+        -> _Series-ptr/null)
+  #:c-id series_new_struct
+  #:wrap (allocator series-drop))
+
+(define (call/nested-reason who dtype thunk)
+  (call/foreign-error who thunk "could not build a series of dtype ~v" dtype))
+
+(define (series-new-list who dtype inner offsets valid)
+  (call/nested-reason who dtype (lambda () (series-new-list/raw inner offsets valid))))
+
+(define (series-new-array who dtype inner width rows valid)
+  (call/nested-reason who dtype (lambda () (series-new-array/raw inner width rows valid))))
+
+(define (series-new-struct who dtype fields rows valid)
+  (call/nested-reason who dtype (lambda () (series-new-struct/raw fields rows valid))))
+
 (module+ internal
-  (provide series-new-null strings->series))
+  (provide series-new-array series-new-list series-new-null series-new-struct strings->series))

@@ -6,22 +6,21 @@
 (require racket/match
          (only-in racket/contract flat-contract-with-explanation raise-blame-error)
          (only-in racket/contract/base
-                  and/c contract-name flat-contract-predicate integer-in or/c rename-contract
-                  unsupplied-arg?)
+                  and/c contract-name flat-contract-predicate integer-in or/c unsupplied-arg?)
          (only-in racket/function negate)
          (only-in racket/sequence sequence-length)
-         (only-in polars/private/c-integer
-                  int16/c int32/c int64-min int64/c int8/c uint16/c uint32/c uint64-max uint64/c
-                  uint8/c)
+         (only-in polars/private/c-integer int64-min int64/c uint64-max uint64/c)
          (only-in polars/private/dtype-spelling dtype-aliases nested-dtype-spec?)
          polars/private/foreign
          (only-in polars/private/resource with-release)
          polars/private/series
-         (only-in polars/private/temporal temporal-values-dtype)
+         (only-in polars/private/temporal temporal-value-dtype temporal-values-dtype)
+         (only-in polars/private/generic/construction-errors
+                  integer-dtype-ranges present-values raise-construction)
          syntax/parse/define
          (for-syntax racket/base syntax/parse))
 
-(provide dtype->constructor infer-dtype coerce-elements
+(provide dtype->constructor infer-flat-dtype coerce-elements element-list
          numeric-dtypes numeric-dtype? temporal-dtype?
          define-enum series-elements/c)
 
@@ -37,29 +36,25 @@
               "duplicate enum category"
   (define name '(enum category.symbol ...)))
 
-(define (infer-dtype who elements)
-  (define all (if (vector? elements) (vector->list elements) elements))
-  (define vals
-    (for/list ([x (in-list all)]
-               #:unless (polars-null? x))
-      x))
-  ;; Defaults mirror Polars' inference for a Python list: integers -> Int64,
-  ;; reals -> Float64, strings -> String, booleans -> Boolean.
+(define (inferred-integer-dtype who vals position)
+  (define wide (findf (negate series-integer/c) vals))
   (cond
-    [(null? vals) 'null]
-    [(andmap boolean? vals) 'boolean]
-    [(andmap exact-integer? vals) (if (andmap int64/c vals) 'int64 'uint64)]
-    [(andmap real? vals) 'float64]              ; mixed int/float -> float64
-    [(andmap string? vals) 'string]
-    [(andmap symbol? vals) 'categorical]
-    [(temporal-values-dtype vals)]
-    [else (error who "cannot infer a dtype from elements; pass #:dtype explicitly")]))
+    [wide (raise-construction who position "expected ~a, given ~e"
+                              (contract-name series-integer/c) wide)]
+    [(andmap int64/c vals) 'int64]
+    [(andmap uint64/c vals) 'uint64]
+    [else (raise-construction who position "expected int64/c beside a negative integer, given ~e"
+                              (findf (negate int64/c) vals))]))
 
-(define integer-dtype-ranges
-  (for/hash ([dtype (in-list '(int8 int16 int32 int64 uint8 uint16 uint32 uint64))]
-             [range (in-list (list int8/c int16/c int32/c int64/c uint8/c uint16/c uint32/c
-                                   uint64/c))])
-    (values dtype (rename-contract range (string->symbol (format "~a/c" dtype))))))
+(define (infer-flat-dtype who kind vals position)
+  (match kind
+    ['boolean 'boolean]
+    ['real (if (andmap exact-integer? vals) (inferred-integer-dtype who vals position) 'float64)]
+    ['string 'string]
+    ['symbol 'categorical]
+    [_ (or (temporal-values-dtype vals)
+           (raise-construction who position "cannot infer a dtype from ~e"
+                               (or (findf (negate temporal-value-dtype) vals) (car vals))))]))
 
 (define series-integer/c (integer-in int64-min uint64-max))
 
@@ -72,7 +67,7 @@
   (raise-blame-error blame elements '(expected: "~a" given: "~e") expected given))
 
 (define (inferred-integers-explanation elements)
-  (define present (filter (negate polars-null?) (element-list elements)))
+  (define present (present-values (element-list elements)))
   (define integers? (andmap exact-integer? present))
   (define wide (and integers? (memf (negate series-integer/c) present)))
   (cond
@@ -99,29 +94,22 @@
 (define (element-range dtype)
   (match (if (symbol? dtype) (hash-ref dtype-aliases dtype #f) dtype)
     ['string string-element/c]
+    [(or 'float32 'float64) real?]
+    ['boolean boolean?]
     [(or 'categorical (? enum-dtype?)) category-element/c]
     [canonical (hash-ref integer-dtype-ranges canonical #f)]))
-
-(define (nested-elements/c dtype)
-  (flat-contract-with-explanation
-   (lambda (elements)
-     (lambda (blame)
-       (raise-blame-error blame elements
-                          '("cannot build a nested series from Racket values yet (#410);"
-                            " cast an existing column instead\n  dtype: ~e\n  given: ~e")
-                          dtype elements)))
-   #:name 'series-elements/c))
 
 (define (series-elements/c dtype)
   (cond
     [(or (unsupplied-arg? dtype) (not dtype)) (and/c elements/c inferred-integers/c)]
-    [(nested-dtype-spec? dtype) (nested-elements/c dtype)]
+    [(nested-dtype-spec? dtype) elements/c]
     [(element-range dtype)
      => (lambda (range)
           (and/c elements/c
                  (flat-contract-with-explanation (ranged-explanation range)
                                                  #:name 'series-elements/c)))]
     [else elements/c]))
+
 
 (define (dtype->constructor who canonical vec?)
   (case canonical
