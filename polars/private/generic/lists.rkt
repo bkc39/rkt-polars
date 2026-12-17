@@ -9,14 +9,15 @@
          (only-in polars/private/expr
                   Expr-ptr? expr-drop-nulls expr-lit-i64 expr-n-unique expr-reverse)
          (only-in (submod polars/private/expr internal)
-                  expr-all-true/who expr-any/who expr-element/who expr-list-agg/who
+                  expr-bool-all/who expr-bool-any/who expr-element/who expr-list-agg/who
                   expr-list-contains/who expr-list-eval/who expr-list-get/who expr-list-join/who
                   expr-list-len/who expr-list-max/who expr-list-mean/who expr-list-min/who
                   expr-list-slice/who expr-list-sort/who expr-list-sum/who expr-list-tail/who
                   expr-unique/who)
          (only-in polars/private/expr-core ->expr/who)
          (only-in (submod polars/private/expr-core internal) lit-value/c)
-         (only-in polars/private/generic/expr-util ->col-expr ->column-expr col-expr/c))
+         (only-in polars/private/generic/expr-util ->col-expr ->operand-expr col-expr/c)
+         (for-syntax racket/base))
 
 (provide (contract-out
           [list-len (-> col-expr/c Expr-ptr?)]
@@ -64,71 +65,66 @@
         [result (x) (if (plain-list? x) any/c Expr-ptr?)])
    'list-tail/c))
 
-(define-syntax-parse-rule (define-list-unops [name:id build:expr] ...)
-  (begin (define (name x) (build 'name (->col-expr 'name x))) ...))
-
-(define-list-unops
-  [list-len expr-list-len/who]
-  [list-sum expr-list-sum/who]
-  [list-mean expr-list-mean/who]
-  [list-min expr-list-min/who]
-  [list-max expr-list-max/who]
-  [list-n-unique (agg-elements expr-n-unique)]
-  [list-first (element-at 0)]
-  [list-last (element-at -1)]
-  [list-reverse (eval-elements expr-reverse)]
-  [list-drop-nulls (eval-elements expr-drop-nulls)])
-
-(define ((element-at index) who e)
-  (expr-list-get/who who e (expr-lit-i64 index) #t))
-
-(define ((agg-elements reduce) who e)
-  (expr-list-agg/who who e (reduce (expr-element/who who))))
-
-(define ((eval-elements transform) who e)
-  (expr-list-eval/who who e (transform (expr-element/who who))))
+(define-syntax-parse-rule (define-list-op (name:id e:id . options) body:expr ...+)
+  #:with who (datum->syntax #'name 'who)
+  (define (name x . options)
+    (let ([who 'name] [e (->col-expr 'name x)])
+      body ...)))
 
 (define (element) (expr-element/who 'element))
 
-(define (list-eval x evaluation)
-  (expr-list-eval/who 'list-eval (->col-expr 'list-eval x) evaluation))
+(define (element-at who e index)
+  (expr-list-get/who who e (expr-lit-i64 index) #t))
 
-(define (list-get x index #:null-on-oob [null-on-oob #f])
-  (expr-list-get/who 'list-get (->col-expr 'list-get x) (->column-expr 'list-get index)
-                     null-on-oob))
+(define (agg-elements who e reduce)
+  (expr-list-agg/who who e (reduce (expr-element/who who))))
 
-(define (list-head x [n 5])
-  (expr-list-slice/who 'list-head (->col-expr 'list-head x) (expr-lit-i64 0)
-                       (->column-expr 'list-head n)))
+(define (eval-elements who e transform)
+  (expr-list-eval/who who e (transform (expr-element/who who))))
+
+(define-list-op (list-len e) (expr-list-len/who who e))
+(define-list-op (list-sum e) (expr-list-sum/who who e))
+(define-list-op (list-mean e) (expr-list-mean/who who e))
+(define-list-op (list-min e) (expr-list-min/who who e))
+(define-list-op (list-max e) (expr-list-max/who who e))
+(define-list-op (list-n-unique e) (agg-elements who e expr-n-unique))
+(define-list-op (list-first e) (element-at who e 0))
+(define-list-op (list-last e) (element-at who e -1))
+(define-list-op (list-reverse e) (eval-elements who e expr-reverse))
+(define-list-op (list-drop-nulls e) (eval-elements who e expr-drop-nulls))
+
+(define-list-op (list-eval e evaluation)
+  (expr-list-eval/who who e evaluation))
+
+(define-list-op (list-get e index #:null-on-oob [null-on-oob #f])
+  (expr-list-get/who who e (->operand-expr who index) null-on-oob))
+
+(define-list-op (list-head e [n 5])
+  (expr-list-slice/who who e (expr-lit-i64 0) (->operand-expr who n)))
 
 (define (list-tail x [n 5])
   (if (plain-list? x)
       (base:list-tail x n)
-      (expr-list-tail/who 'list-tail (->col-expr 'list-tail x) (->column-expr 'list-tail n))))
+      (expr-list-tail/who 'list-tail (->col-expr 'list-tail x) (->operand-expr 'list-tail n))))
 
-(define (list-slice x offset [length #f])
-  (expr-list-slice/who 'list-slice (->col-expr 'list-slice x) (->column-expr 'list-slice offset)
-                       (->column-expr 'list-slice (or length int64-max))))
+(define-list-op (list-slice e offset [length #f])
+  (expr-list-slice/who who e (->operand-expr who offset)
+                       (->operand-expr who (or length int64-max))))
 
-(define (list-contains x item #:nulls-equal [nulls-equal #t])
-  (expr-list-contains/who 'list-contains (->col-expr 'list-contains x)
-                          (->expr/who 'list-contains item) nulls-equal))
+(define-list-op (list-contains e item #:nulls-equal [nulls-equal #t])
+  (expr-list-contains/who who e (->expr/who who item) nulls-equal))
 
-(define (list-any x #:ignore-nulls [ignore-nulls #t])
-  (define (any e) (expr-any/who 'list-any e ignore-nulls))
-  ((agg-elements any) 'list-any (->col-expr 'list-any x)))
+(define-list-op (list-any e #:ignore-nulls [ignore-nulls #t])
+  (agg-elements who e (lambda (elements) (expr-bool-any/who who elements ignore-nulls))))
 
-(define (list-all x #:ignore-nulls [ignore-nulls #t])
-  (define (all e) (expr-all-true/who 'list-all e ignore-nulls))
-  ((agg-elements all) 'list-all (->col-expr 'list-all x)))
+(define-list-op (list-all e #:ignore-nulls [ignore-nulls #t])
+  (agg-elements who e (lambda (elements) (expr-bool-all/who who elements ignore-nulls))))
 
-(define (list-sort x #:descending [descending #f] #:nulls-last [nulls-last #f])
-  (expr-list-sort/who 'list-sort (->col-expr 'list-sort x) descending nulls-last))
+(define-list-op (list-sort e #:descending [descending #f] #:nulls-last [nulls-last #f])
+  (expr-list-sort/who who e descending nulls-last))
 
-(define (list-unique x #:maintain-order [maintain-order #f])
-  (define (unique e) (expr-unique/who 'list-unique e maintain-order))
-  ((eval-elements unique) 'list-unique (->col-expr 'list-unique x)))
+(define-list-op (list-unique e #:maintain-order [maintain-order #f])
+  (eval-elements who e (lambda (elements) (expr-unique/who who elements maintain-order))))
 
-(define (list-join x separator #:ignore-nulls [ignore-nulls #t])
-  (expr-list-join/who 'list-join (->col-expr 'list-join x) (->expr/who 'list-join separator)
-                      ignore-nulls))
+(define-list-op (list-join e separator #:ignore-nulls [ignore-nulls #t])
+  (expr-list-join/who who e (->expr/who who separator) ignore-nulls))

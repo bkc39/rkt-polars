@@ -293,27 +293,25 @@
   (or (expr-sort/raw e descending nulls-last)
       (error 'expr-sort "failed to build the sort expression")))
 
-(define-reasoned-expr (expr-unique e maintain-order) #:who-variant expr-unique/who
+(define-reasoned-expr (expr-unique e maintain-order)
   (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-any e ignore-nulls) #:who-variant expr-any/who #:c-id expr_bool_any
+(define-reasoned-expr (expr-bool-any e ignore-nulls)
   (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-all-true e ignore-nulls)
-  #:who-variant expr-all-true/who
-  #:c-id expr_bool_all
+(define-reasoned-expr (expr-bool-all e ignore-nulls)
   (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-explode e empty-as-null keep-nulls) #:who-variant expr-explode/who
+(define-reasoned-expr (expr-explode e empty-as-null keep-nulls)
   (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-implode e maintain-order) #:who-variant expr-implode/who
+(define-reasoned-expr (expr-implode e maintain-order)
   (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-as-struct exprs) #:who-variant expr-as-struct/who
+(define-reasoned-expr (expr-as-struct exprs)
   (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-concat-list exprs) #:who-variant expr-concat-list/who
+(define-reasoned-expr (expr-concat-list exprs)
   (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null))
 
 (define-compat expr-when-then/c
@@ -342,6 +340,6 @@
     [else (error '->key-expr "expected string or Expr-ptr, got ~v" v)]))
 
 (module+ internal
-  (provide expr-all-true/who expr-any/who expr-as-struct/who expr-concat-list/who expr-explode/who
-           expr-head expr-implode/who expr-rank expr-slice expr-sort expr-sort-by expr-std expr-tail
-           expr-unique/who expr-var rank-methods))
+  (provide expr-as-struct/who expr-bool-all/who expr-bool-any/who expr-concat-list/who
+           expr-explode/who expr-head expr-implode/who expr-rank expr-slice expr-sort expr-sort-by
+           expr-std expr-tail expr-unique/who expr-var rank-methods))

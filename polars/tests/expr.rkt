@@ -23,8 +23,8 @@
                     lazyframe-collect lazyframe-filter lazyframe-group-by-agg lazyframe-select
                     lazyframe-unique lazyframe-with-columns null-behavior/c rank-method/c)
            (only-in (submod polars/private/expr internal)
-                    call-with-plan collect-plan/who expr-all-true/who expr-any/who
-                    expr-as-struct/who expr-cast-text/raw expr-concat-list/who expr-diff
+                    call-with-plan collect-plan/who expr-as-struct/who expr-bool-all/who
+                    expr-bool-any/who expr-cast-text/raw expr-concat-list/who expr-diff
                     expr-element/who expr-explode/who expr-forward-fill expr-head
                     expr-implode/who expr-list-agg/who expr-list-contains/who
                     expr-list-eval/who expr-list-get/who expr-list-join/who expr-list-len/who
@@ -1210,8 +1210,8 @@
             (list expr-list-sort/who x #t #f)
             (list expr-list-join/who x x #t)
             (list expr-unique/who x #t)
-            (list expr-any/who x #t)
-            (list expr-all-true/who x #t)))
+            (list expr-bool-any/who x #t)
+            (list expr-bool-all/who x #t)))
     (for ([row (in-list list-entries)])
       (match-define (list entry args ...) row)
       (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1

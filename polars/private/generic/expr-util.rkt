@@ -18,7 +18,8 @@
                      racket/syntax
                      (only-in syntax/parse/lib/function-header formals)))
 
-(provide ->col-expr ->column-expr col-expr/c define-expr-unop define-math-unop define-named spliced)
+(provide ->col-expr ->operand-expr col-expr/c
+         define-expr-unop define-math-unop define-named spliced)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -26,7 +27,7 @@
         [(string? x)   (col x)]
         [else (error who "expected an Expr or column name, got ~v" x)]))
 
-(define (->column-expr who v)
+(define (->operand-expr who v)
   (if (string? v) (col v) (->expr/who who v)))
 
 (define col-expr/c

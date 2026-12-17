@@ -5,43 +5,36 @@
          (only-in polars/private/expr-core _Expr-ptr _Expr-ptr/null)
          (only-in (submod polars/private/expr-core internal) define-reasoned-expr))
 
-(define-reasoned-expr (expr-element) #:who-variant expr-element/who
+(define-reasoned-expr (expr-element)
   (_fun -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-eval e evaluation) #:who-variant expr-list-eval/who
+(define-reasoned-expr (expr-list-eval e evaluation)
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-agg e evaluation) #:who-variant expr-list-agg/who
+(define-reasoned-expr (expr-list-agg e evaluation)
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
 
-(define-syntax-parse-rule (define-unary-exprs [name:id name/who:id] ...)
-  (begin
-    (define-reasoned-expr (name e) #:who-variant name/who
-      (_fun _Expr-ptr -> _Expr-ptr/null)) ...))
+(define-syntax-parse-rule (define-unary-exprs name:id ...)
+  (begin (define-reasoned-expr (name e) (_fun _Expr-ptr -> _Expr-ptr/null)) ...))
 
-(define-unary-exprs
-  [expr-list-len expr-list-len/who]
-  [expr-list-sum expr-list-sum/who]
-  [expr-list-mean expr-list-mean/who]
-  [expr-list-min expr-list-min/who]
-  [expr-list-max expr-list-max/who])
+(define-unary-exprs expr-list-len expr-list-sum expr-list-mean expr-list-min expr-list-max)
 
-(define-reasoned-expr (expr-list-get e index null-on-oob) #:who-variant expr-list-get/who
+(define-reasoned-expr (expr-list-get e index null-on-oob)
   (_fun _Expr-ptr _Expr-ptr _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-slice e offset len) #:who-variant expr-list-slice/who
+(define-reasoned-expr (expr-list-slice e offset len)
   (_fun _Expr-ptr _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-tail e n) #:who-variant expr-list-tail/who
+(define-reasoned-expr (expr-list-tail e n)
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-contains e item nulls-equal) #:who-variant expr-list-contains/who
+(define-reasoned-expr (expr-list-contains e item nulls-equal)
   (_fun _Expr-ptr _Expr-ptr _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-sort e descending nulls-last) #:who-variant expr-list-sort/who
+(define-reasoned-expr (expr-list-sort e descending nulls-last)
   (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null))
 
-(define-reasoned-expr (expr-list-join e separator ignore-nulls) #:who-variant expr-list-join/who
+(define-reasoned-expr (expr-list-join e separator ignore-nulls)
   (_fun _Expr-ptr _Expr-ptr _stdbool -> _Expr-ptr/null))
 
 (module+ internal

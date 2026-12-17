@@ -60,22 +60,16 @@
     #:c-id expr_drop
     #:wrap (deallocator)))
 
-(begin-for-syntax
-  (define (c-name name)
-    (format-id name "~a" (string-replace (symbol->string (syntax-e name)) "-" "_"))))
-
 (struct expr (ptr)
   #:property prop:cpointer 0
   #:property prop:custom-write
   (write-owned 'expr expr-dropped
                (lambda (e) (printed-or-placeholder 'expr (lambda () (expr->string/raw e))))))
 
-(define-syntax-parse-rule (define-reasoned-expr (name:id formal:id ...)
-                            #:who-variant name/who:id
-                            (~optional (~seq #:c-id c-id:id)
-                                       #:defaults ([c-id (c-name #'name)]))
-                            type:expr)
+(define-syntax-parse-rule (define-reasoned-expr (name:id formal:id ...) type:expr)
+  #:with name/who (format-id #'name "~a/who" #'name)
   #:with raw (format-id #'name "~a/raw" #'name)
+  #:with c-id (format-id #'name "~a" (string-replace (symbol->string (syntax-e #'name)) "-" "_"))
   (define-reasoned (name formal ...) #:who-variant name/who
     (define-compat raw type #:c-id c-id #:wrap (allocator expr-drop))))
 
