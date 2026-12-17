@@ -1174,7 +1174,7 @@
     (define not-selector (expr-alias x "q"))
     (for ([row (in-list
                 (list (list "as_struct" expr-drop-count expr-as-struct/who '())
-                      (list "" expr-drop-count expr-concat-list/who '())
+                      (list "concat_list" expr-drop-count expr-concat-list/who '())
                       (list "selector" lazyframe-drop-count lazyframe-explode/who plan
                             (list not-selector) #t #t)
                       (list "selector" lazyframe-drop-count lazyframe-unnest/who plan

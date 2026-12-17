@@ -1,8 +1,8 @@
 #lang racket/base
 
 (require (only-in racket/contract/base
-                  -> ->* ->i and/c contract-out flat-named-contract listof not/c or/c)
-         (only-in racket/list append*)
+                  -> ->* ->i and/c contract-out flat-named-contract listof not/c or/c
+                  unsupplied-arg?)
          (only-in polars/private/expr Expr-ptr? col)
          (only-in (submod polars/private/expr internal)
                   expr-as-struct/who expr-concat-list/who expr-explode/who expr-implode/who
@@ -11,8 +11,8 @@
          (only-in (submod polars/private/expr-core internal) lit-value/c)
          (only-in (submod polars/private/foreign internal) series-explode/who series-implode/who)
          (only-in polars/private/generic/core
-                  dataframe? lazyframe? series? wrap-lazyframe wrap-series)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c)
+                  dataframe? frame? lazyframe? series? wrap-lazyframe wrap-series)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c spliced)
          (only-in polars/private/generic/reshape collect-frame specs->exprs))
 
 (provide (contract-out
@@ -37,36 +37,34 @@
           [implode
            (->i ([x (or/c series? col-expr/c)])
                 (#:maintain-order [maintain-order boolean?])
+                #:pre/desc (x maintain-order)
+                (or (not (series? x))
+                    (unsupplied-arg? maintain-order)
+                    "a series takes no #:maintain-order")
                 [result (x) (if (series? x) series? Expr-ptr?)])]
           [as-struct (->* () #:rest expr-inputs/c Expr-ptr?)]
           [concat-list (->* () #:rest expr-inputs/c Expr-ptr?)]))
 
-(define (frame? x)
-  (or (dataframe? x) (lazyframe? x)))
+(define dataframe-column/c
+  (flat-named-contract 'dataframe-column/c (or/c string? exact-nonnegative-integer? Expr-ptr?)))
 
-(define frame-column/c
-  (flat-named-contract 'column-spec/c (or/c string? exact-nonnegative-integer? Expr-ptr?)))
-
-(define plan-column/c
-  (flat-named-contract 'column-spec/c (or/c string? Expr-ptr?)))
+(define lazyframe-column/c
+  (flat-named-contract 'lazyframe-column/c (or/c string? Expr-ptr?)))
 
 (define (columns/c x)
-  (define spec/c (if (dataframe? x) frame-column/c plan-column/c))
-  (listof (or/c spec/c (listof spec/c))))
+  (define column/c (if (dataframe? x) dataframe-column/c lazyframe-column/c))
+  (listof (or/c column/c (listof column/c))))
 
 (define expr-input/c
   (flat-named-contract 'expr-input/c (or/c string? Expr-ptr? (and/c lit-value/c (not/c symbol?)))))
-
-(define (spliced inputs)
-  (append* (for/list ([input (in-list inputs)]) (if (list? input) input (list input)))))
 
 (define expr-inputs/c
   (and/c (listof (or/c expr-input/c (listof expr-input/c)))
          (flat-named-contract 'at-least-one-expr-input (lambda (inputs) (pair? (spliced inputs))))))
 
 (define (inputs->exprs who inputs)
-  (for/list ([input (in-list (spliced inputs))])
-    (if (string? input) (col input) (->expr/who who input))))
+  (map (lambda (input) (if (string? input) (col input) (->expr/who who input)))
+       (spliced inputs)))
 
 (define (extend-frame who x extend)
   (if (dataframe? x) (collect-frame who x extend) (wrap-lazyframe (extend x))))

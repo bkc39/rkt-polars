@@ -10,6 +10,7 @@
 ;; shapes on top of it.
 
 (require (only-in racket/contract/base flat-named-contract or/c)
+         (only-in racket/list append-map)
          polars/private/foreign
          polars/private/expr
          syntax/parse/define
@@ -17,7 +18,7 @@
                      racket/syntax
                      (only-in syntax/parse/lib/function-header formals)))
 
-(provide ->col-expr col-expr/c define-expr-unop define-math-unop define-named)
+(provide ->col-expr col-expr/c define-expr-unop define-math-unop define-named spliced)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -27,6 +28,9 @@
 
 (define col-expr/c
   (flat-named-contract 'col-expr/c (or/c string? Expr-ptr?)))
+
+(define (spliced inputs)
+  (append-map (lambda (input) (if (list? input) input (list input))) inputs))
 
 ;; unary, non-shadowing (Polars-only): Expr/colname -> Expr.
 (define-syntax-parse-rule (define-expr-unop name:id who:expr expr-op:expr)

@@ -4,14 +4,14 @@
   (require rackunit
            racket/match
            (only-in racket/contract exn:fail:contract:blame?)
-           (only-in racket/list range)
+           (only-in racket/list make-list range)
            (only-in racket/set list->seteq)
            (only-in racket/string string-contains?)
            (only-in threading ~>)
            (only-in polars
-                    agg alias all as-struct col collect concat-list dataframe dataframe->rows explain
-                    explode group-by height implode lazy len polars-null polars-null? ref select series
-                    sort unnest)
+                    agg alias all as-struct col collect column-names concat-list dataframe
+                    dataframe->rows explain explode group-by height implode lazy len polars-null
+                    polars-null? ref rename select series sort unnest)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases leaf-pool)
            (only-in polars/tests/generic/nested-verbs-table
                     cases columns-of fixtures recorded recorded-columns run)
@@ -33,7 +33,7 @@
     (check-equal? (list->seteq (map car cases)) (list->seteq (hash-keys recorded))))
 
   (for ([row (in-list cases)])
-    (match-define (list name form difference ...) row)
+    (match-define (list name (and form (list verb _ ...)) difference ...) row)
     (define python (recorded-columns name))
     (test-case (format "~a gives Python's columns, or the difference the table names" name)
       (match difference
@@ -43,25 +43,25 @@
          (check-not-equal? python (recorded-columns other))]
         [(list (? string? carried))
          (check-false python)
-         (check-refused form (car form) carried)])))
+         (check-refused form verb carried)])))
 
   (define (lazily form)
     (match form
-      [(list (and verb (or 'explode 'unnest)) (not (list 'ref _ ...)) columns ...)
+      [(list (and verb (or 'explode 'unnest)) (and frame (not (list 'ref _ ...))) columns ...)
        #:when (not (ormap exact-integer? columns))
-       `(collect (,verb (lazy ,(cadr form)) ,@columns))]
+       `(collect (,verb (lazy ,frame) ,@columns))]
       [_ #f]))
 
-  (for* ([row (in-list cases)]
-         [lazy-form (in-value (lazily (cadr row)))]
-         #:when lazy-form)
+  (for ([row (in-list cases)])
     (match-define (list name form difference ...) row)
-    (test-case (format "~a on a lazyframe is the dataframe's result, or raises under collect" name)
-      (match difference
-        ['() (check-equal? (columns-of (run lazy-form)) (columns-of (run form)))]
-        [(list carried)
-         (check-refused lazy-form (if (eq? name 'explode-not-selector) 'explode 'collect)
-                        carried)])))
+    (define lazy-form (lazily form))
+    (when lazy-form
+      (test-case (format "~a on a lazyframe is the dataframe's result, or raises in collect" name)
+        (match difference
+          ['() (check-equal? (columns-of (run lazy-form)) (columns-of (run form)))]
+          [(list carried)
+           (check-refused lazy-form (if (eq? name 'explode-not-selector) 'explode 'collect)
+                          carried)]))))
 
   (test-case "the keyword pairs agree across dataframe, lazyframe, expression and series"
     (for* ([empty-as-null (in-list nullness)]
@@ -114,6 +114,10 @@
       (match-define (vector key cells ...) row)
       (hash-update groups key (lambda (rows) (cons cells rows)) '())))
 
+  (define (dtypes-of df)
+    (match-define (list (list _ dtypes _) ...) (columns-of df))
+    dtypes)
+
   (test-case "explode undoes group-by and agg, up to the order of the groups"
     (for ([seed (in-range 20)])
       (define keys (series (for/list ([i (in-range 8)]) (modulo (* i i seed) 5)) #:name "g"))
@@ -123,7 +127,7 @@
             (group-by "g")
             (agg (col "a") (col "b") (col "c") (col "d"))
             (explode "a" "b" "c" "d")))
-      (check-equal? (map cadr (columns-of exploded)) (map cadr (columns-of df)))
+      (check-equal? (dtypes-of exploded) (dtypes-of df))
       (check-equal? (rows-by-key exploded) (rows-by-key df))))
 
   (define (cell-length cell)
@@ -170,6 +174,26 @@
       (for ([form (in-list others)])
         (check-equal? (columns-of (run form)) expected (format "~s" form)))))
 
+  (test-case "a column index past the last one names the verb, the index and the width"
+    (for* ([verb (in-list '(explode unnest select with-columns))]
+           [columns (in-list '((4) ("g" 4) (("g" 4))))])
+      (check-exn (regexp (string-append (who-prefix verb)
+                                        "column index out of range\n  index: 4\n  width: 2$"))
+                 (lambda () (run `(,verb rows ,@(map (lambda (c) `',c) columns))))
+                 (format "~s ~s" verb columns))))
+
+  (test-case "20,000 columns resolve without deep recursion"
+    (define names
+      (for/list ([i (in-range 20000)]) (format "s~a" i)))
+    (define struct-column (run '(ref structs "u")))
+    (define wide
+      (apply dataframe (for/list ([name (in-list names)]) (rename struct-column name))))
+    (check-equal? (column-names (unnest wide names #:separator "."))
+                  (for/list ([name (in-list names)]) (string-append name ".c")))
+    (define exploded
+      (collect (explode (lazy (run 'uneven)) (make-list 20000 "a"))))
+    (check-equal? (columns-of (select exploded "a")) '(("a" int64 (1 2)))))
+
   (test-case "a frame with no columns left keeps its height"
     (check-equal? (run '(height (unnest (select fieldless "s") "s"))) 2))
 
@@ -180,6 +204,14 @@
       (define (aggregated e)
         (columns-of (sort (agg (group-by keyed "g") e) "g")))
       (check-equal? (aggregated (implode "a")) (aggregated (col "a")))))
+
+  (test-case "implode carries #:maintain-order into its expression"
+    (for ([row (in-list '([(implode "v") "col(\"v\").implode()"]
+                          [(implode "v" #:maintain-order #t) "col(\"v\").implode()"]
+                          [(implode "v" #:maintain-order #f)
+                           "col(\"v\").implode(maintain_order=False)"]))])
+      (match-define (list form printed) row)
+      (check-equal? (format "~a" (run form)) printed)))
 
   (test-case "a concat-list cell is as long as its lists and scalars together"
     (for* ([lengths (in-list '((0 1 2 3) (3 0 0 2)))]
@@ -208,7 +240,8 @@
       (for/list ([name (in-list names)]) (columns-of (run name))))
     (define before (snapshot))
     (for ([row (in-list cases)])
-      (message-of (lambda () (run (cadr row)))))
+      (match-define (list _ form _ ...) row)
+      (message-of (lambda () (run form))))
     (check-equal? (snapshot) before)
     (define plan (lazy (run 'people)))
     (define text (explain plan #:optimized #f))
@@ -228,20 +261,24 @@
                   [(explode (ref rows "v") "a") "a series or an expression takes no columns"]
                   [(explode (col "a") "b") "a series or an expression takes no columns"]
                   [(explode "a" "b") "a series or an expression takes no columns"]
-                  [(explode (lazy rows) 0) "column-spec/c"]
-                  [(explode rows 'v) "column-spec/c"]
-                  [(explode rows -1) "column-spec/c"]
-                  [(explode rows '(("v"))) "column-spec/c"]
+                  [(explode (lazy rows) 0) "lazyframe-column/c"]
+                  [(explode rows 'v) "dataframe-column/c"]
+                  [(explode rows -1) "dataframe-column/c"]
+                  [(explode rows '(("v"))) "dataframe-column/c"]
                   [(explode 5) "dataframe?"]
                   [(explode rows "v" #:empty-as-null 'no) "boolean?"]
                   [(explode "v" #:keep-nulls 1) "boolean?"]
                   [(unnest (ref rows "v")) "dataframe?"]
                   [(unnest "v") "dataframe?"]
-                  [(unnest (lazy structs) 0) "column-spec/c"]
+                  [(unnest (lazy structs) 0) "lazyframe-column/c"]
                   [(unnest structs #:separator 'x) "string?"]
                   [(implode 1) "col-expr/c"]
                   [(implode rows) "col-expr/c"]
                   [(implode "v" #:maintain-order 'no) "boolean?"]
+                  [(implode (ref rows "g") #:maintain-order #t)
+                   "a series takes no #:maintain-order"]
+                  [(implode (ref rows "g") #:maintain-order #f)
+                   "a series takes no #:maintain-order"]
                   [(as-struct) "at-least-one-expr-input"]
                   [(as-struct '()) "at-least-one-expr-input"]
                   [(as-struct 'x) "expr-input/c"]
@@ -250,9 +287,9 @@
                   [(concat-list) "at-least-one-expr-input"]
                   [(concat-list '()) "at-least-one-expr-input"]
                   [(concat-list "x" 'y) "expr-input/c"]))])
-      (match-define (list form expected) row)
+      (match-define (list (and form (list verb _ ...)) expected) row)
       (check-exn (lambda (e)
-                   (and ((contract-violation-of (car form)) e)
+                   (and ((contract-violation-of verb) e)
                         (contains-all? (exn-message e) (list expected "blaming: top-level"))))
                  (lambda () (run form))
                  (format "~s" form))))

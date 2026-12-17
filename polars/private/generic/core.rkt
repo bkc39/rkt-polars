@@ -109,6 +109,8 @@
 (define (lazyframe? v) (lazyframe-rec? v))
 (define (wrap-lazyframe ptr) (lazyframe-rec ptr))
 
+(define (frame? v) (or (dataframe? v) (lazyframe? v)))
+
 (define-syntax-parse-rule (define-wrapped name:id wrap:expr reader:expr)
   (define name (procedure-rename (compose1 wrap reader) 'name)))
 
@@ -160,12 +162,16 @@
                 #:read-nested (lambda (who s index)
                                 (series-nested-value who s index #:wrap wrap-series))))
 
+(define (column-name-at who d index)
+  (define width (dataframe-width d))
+  (unless (< index width)
+    (raise-arguments-error who "column index out of range" "index" index "width" width))
+  (dataframe-column-name d index))
+
 (define (column->name d c)
   (cond
     [(string? c) c]
-    [(and (exact-nonnegative-integer? c) (< c (dataframe-width d))) (dataframe-column-name d c)]
-    [(exact-nonnegative-integer? c)
-     (raise-arguments-error 'ref "column index out of range" "index" c "width" (dataframe-width d))]
+    [(exact-nonnegative-integer? c) (column-name-at 'ref d c)]
     [else (error 'ref "dataframe column selector must be a string or index, got ~v" c)]))
 
 (define (dataframe-ref* d key columns rows)

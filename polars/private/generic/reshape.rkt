@@ -24,7 +24,7 @@
          polars/private/generic/core
          (only-in polars/private/c-integer int64/c size/c)
          (only-in polars/private/dtype-spelling cast-target/c)
-         (only-in polars/private/generic/expr-util col-expr/c))
+         (only-in polars/private/generic/expr-util col-expr/c spliced))
 
 (provide (except-out (all-defined-out) cast clone-series define-frame-verb explain head tail slice
                      drop pivot
@@ -126,9 +126,10 @@
   (define (spec->expr s)
     (cond [(Expr-ptr? s) s]
           [(string? s) (col s)]
-          [(exact-nonnegative-integer? s) (col (dataframe-column-name d s))]
+          [(not (dataframe? d)) (error who "expected a column name or Expr, got ~v" s)]
+          [(exact-nonnegative-integer? s) (col (column-name-at who d s))]
           [else (error who "expected a column name, index, or Expr, got ~v" s)]))
-  (append-map (lambda (s) (if (list? s) (map spec->expr s) (list (spec->expr s)))) specs))
+  (map spec->expr (spliced specs)))
 
 ;; select: project / derive columns -> dataframe (Polars df.select).  Variadic
 ;; and expression-aware: each argument is a column name, index, an Expr, or a

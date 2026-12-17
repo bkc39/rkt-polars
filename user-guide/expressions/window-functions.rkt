@@ -79,7 +79,6 @@
          (~> (col "Speed") mean (over (col "Type 1")) (alias "Mean speed in group"))))
 
 ;; --- more examples -------------------------------------------------------
-;; agg and explode give the rows of Python's mapping_strategy="explode".
 (displayln
  (~> pokemon
      (group-by "Type 1")

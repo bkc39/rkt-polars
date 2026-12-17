@@ -13,7 +13,7 @@
          (only-in polars/private/foreign sort-flags-mismatch sort-flags/c)
          (only-in (submod polars/private/foreign internal) dataframe-sort/who series-sort/who)
          (only-in polars/private/generic/core
-                  dataframe? lazyframe? series? wrap-dataframe wrap-lazyframe wrap-series)
+                  dataframe? frame? lazyframe? series? wrap-dataframe wrap-lazyframe wrap-series)
          (only-in polars/private/generic/expr-util ->col-expr col-expr/c))
 
 (provide (contract-out [sort sort/c]
@@ -24,8 +24,6 @@
                                    #:seed (or/c #f uint64/c))
                                   Expr-ptr?)]
                        [gather (-> col-expr/c (or/c Expr-ptr? series? index-list/c) Expr-ptr?)]))
-
-(define (sort-frame? x) (or (dataframe? x) (lazyframe? x)))
 
 (define (->keys by) (if (list? by) by (list by)))
 
@@ -40,28 +38,28 @@
 (define polars-only/c (flat-named-contract 'polars-only/c none/c))
 
 (define (polars-flag/c x)
-  (cond [(sort-frame? x) sort-flags/c]
+  (cond [(frame? x) sort-flags/c]
         [(list? x) polars-only/c]
         [else boolean?]))
 
 (define sort/c
   (rename-contract
    (->i ([x sortable/c])
-        ([by (x) (cond [(sort-frame? x) sort-keys/c]
+        ([by (x) (cond [(frame? x) sort-keys/c]
                        [(list? x) (procedure-arity-includes/c 2)]
                        [else frame-or-list-only/c])]
          #:descending [descending (x) (if (list? x) boolean? (polars-flag/c x))]
          #:nulls-last [nulls-last (x) (polars-flag/c x)]
-         #:maintain-order [maintain-order (x) (if (sort-frame? x) boolean? frame-only/c)]
+         #:maintain-order [maintain-order (x) (if (frame? x) boolean? frame-only/c)]
          #:key [extract-key (x)
                             (if (list? x) (or/c #f (procedure-arity-includes/c 1)) list-only/c)]
          #:cache-keys? [cache-keys? (x) (if (list? x) boolean? list-only/c)])
         #:pre/desc (x by descending nulls-last)
-        (cond [(and (sort-frame? x) (unsupplied-arg? by))
+        (cond [(and (frame? x) (unsupplied-arg? by))
                "sorting a dataframe or lazyframe needs sort keys"]
               [(and (list? x) (unsupplied-arg? by))
                "racket/base sort needs a less-than? procedure"]
-              [(sort-frame? x) (sort-flags-mismatch by descending nulls-last)]
+              [(frame? x) (sort-flags-mismatch by descending nulls-last)]
               [else #t])
         [result (x) (cond [(dataframe? x) dataframe?]
                           [(lazyframe? x) lazyframe?]

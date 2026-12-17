@@ -2,6 +2,7 @@
 
 (require ffi/unsafe
          ffi/unsafe/alloc
+         syntax/parse/define
          (only-in racket/contract flat-contract-with-explanation raise-blame-error)
          (only-in racket/contract/base [-> ->/c] ->* and/c contract-name contract-out listof or/c)
          (only-in racket/list filter-not index-of)
@@ -14,7 +15,8 @@
                   series-new-i64 series-new-null series-new-str series-new-u64 sort-flags)
          (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/series series-new-temporal)
-         (only-in polars/private/temporal temporal-value-dtype temporal-values-dtype zone-conflict))
+         (only-in polars/private/temporal temporal-value-dtype temporal-values-dtype zone-conflict)
+         (for-syntax racket/base (only-in racket/syntax format-id)))
 
 (provide expr-lit-series expr-is-between
          expr-is-unique expr-is-duplicated
@@ -305,17 +307,16 @@
     #:c-id expr_implode
     #:wrap (allocator expr-drop)))
 
-(define-reasoned (expr-as-struct exprs) #:who-variant expr-as-struct/who
-  (define-compat expr-as-struct/raw
-    (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null)
-    #:c-id expr_as_struct
-    #:wrap (allocator expr-drop)))
+(define-syntax-parse-rule (define-exprs->expr name:id #:who-variant name/who:id #:c-id symbol:id)
+  #:with raw (format-id #'name "~a/raw" #'name)
+  (define-reasoned (name exprs) #:who-variant name/who
+    (define-compat raw
+      (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null)
+      #:c-id symbol
+      #:wrap (allocator expr-drop))))
 
-(define-reasoned (expr-concat-list exprs) #:who-variant expr-concat-list/who
-  (define-compat expr-concat-list/raw
-    (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null)
-    #:c-id expr_concat_list
-    #:wrap (allocator expr-drop)))
+(define-exprs->expr expr-as-struct #:who-variant expr-as-struct/who #:c-id expr_as_struct)
+(define-exprs->expr expr-concat-list #:who-variant expr-concat-list/who #:c-id expr_concat_list)
 
 (define-compat expr-when-then/c
   (_fun (conds : (_list i _Expr-ptr))
