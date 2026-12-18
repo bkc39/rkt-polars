@@ -5,13 +5,11 @@
                   listof or/c)
          (only-in racket/contract/combinator make-flat-contract raise-blame-error)
          (only-in racket/list check-duplicates)
-         (only-in racket/match match)
+         (only-in racket/match match match-lambda)
          (only-in polars/private/c-integer int64-max int64-min)
          polars/private/column-pattern
          (only-in polars/private/expr Expr-ptr?)
-         (only-in (submod polars/private/expr internal)
-                  expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
-                  expr-struct-rename-fields/who)
+         (submod polars/private/expr-struct internal)
          (only-in polars/private/foreign series-name)
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? dtype series?)
@@ -26,9 +24,10 @@
           [struct-rename-fields (-> col-expr/c field-names/c Expr-ptr?)]
           [struct-json-encode (-> col-expr/c Expr-ptr?)]))
 
+(define struct-dtype? (match-lambda [(cons 'struct _) #t] [_ #f]))
+
 (define struct-series/c
-  (flat-named-contract 'struct-series/c
-                       (lambda (v) (and (series? v) (match (dtype v) [(cons 'struct _) #t] [_ #f])))))
+  (flat-named-contract 'struct-series/c (lambda (v) (and (series? v) (struct-dtype? (dtype v))))))
 
 (define (field-specs? specs)
   (match specs
@@ -63,12 +62,14 @@
     [_ (expr-struct-field/who who e (map ->column-pattern (spliced specs)))]))
 
 (define (struct-unnest x)
+  (define who 'struct-unnest)
   (if (series? x)
       (unnest (dataframe x) (series-name x))
-      (expr-struct-field/who 'struct-unnest (->col-expr 'struct-unnest x) '("*"))))
+      (expr-struct-field/who who (->col-expr who x) '("*"))))
 
 (define (struct-fields s)
-  (map car (cdr (dtype s))))
+  (match (dtype s)
+    [(cons 'struct fields) (map car fields)]))
 
 (define-column-op (struct-rename-fields e names)
   (expr-struct-rename-fields/who who e names))
