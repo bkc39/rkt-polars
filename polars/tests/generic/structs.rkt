@@ -1,18 +1,19 @@
 #lang racket/base
 
 (module+ test
-  (require json
-           (only-in racket/contract exn:fail:contract:blame?)
+  (require (only-in json string->jsexpr)
            rackunit
            racket/match
+           (only-in racket/file delete-directory/files file->string make-temporary-directory)
            (only-in racket/list check-duplicates filter-map)
            (only-in racket/set list->seteq)
            (only-in racket/string string-contains?)
            (only-in polars
-                    alias col column-names dataframe dataframe? dtype expr->string height join
-                    lit meta-output-name polars-null polars-null? ref select series->list
-                    series-name slice struct-field struct-fields struct-unnest unnest vstack
-                    with-columns)
+                    alias col collect column-names dataframe dataframe? dtype expr->string height
+                    join lazy lit meta-output-name polars-null polars-null? ref select
+                    series->list series-name slice struct-field struct-fields struct-json-encode
+                    struct-unnest tail unnest vstack with-columns write-json write-ndjson ~>)
+           (only-in polars/private/resource with-release)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns)
            (only-in polars/tests/generic/struct-namespace-table cases fixtures recorded run)
            (only-in polars/tests/generic/nested-gen generated-cases json-leaves)
@@ -23,8 +24,7 @@
   (define N polars-null)
 
   (define frame-names
-    (for/list ([fixture (in-list fixtures)] #:when (dataframe? (run (car fixture))))
-      (car fixture)))
+    (filter-map (match-lambda [(cons name _) (and (dataframe? (run name)) name)]) fixtures))
 
   (define (check-refused form who carried)
     (check-exn (lambda (e)
@@ -60,20 +60,15 @@
          (check-refused form verb text)
          (check-refused (lazily form) 'collect text)])))
 
-  ;; Polars drops the extra names or fields with a deprecation warning; the fork raises, as
-  ;; Polars 2.0 will (#436).
-  (test-case "an Array field after a null Array row encodes its values, where Python's are nulls (S1)"
+  (test-case "an Array field after a null Array row encodes its values, where Python's are nulls"
     (check-equal? (columns-of (run '(select array-after-null (struct-json-encode "s"))))
                   '(("s" string ("{\"k\":null}" "{\"k\":[3,4]}")))))
 
+  ;; Polars drops extra names or fields with a warning; the fork raises, as Polars 2.0 will.
   (test-case "struct-rename-fields raises when the names and the fields differ in number"
     (for ([names (in-list '(("x") ("x" "y" "z")))])
-      (check-exn (lambda (e)
-                   (and (exn:fail? e)
-                        (not (exn:fail:contract:blame? e))
-                        (regexp-match? (who-prefix 'select) (exn-message e))))
-                 (lambda () (run `(select people (struct-rename-fields "person" ',names))))
-                 (format "~s" names))))
+      (check-refused `(select people (struct-rename-fields "person" ',names)) 'select
+                     (format "struct.rename_fields got ~a names for 2 fields" (length names)))))
 
   (define struct-columns
     (filter-map (match-lambda
@@ -86,10 +81,12 @@
                 (generated-cases 60 #:seed 414 #:kinds '(struct list) #:min-fields 1)))
 
   (define (fields-of df)
-    (map car (cdr (dtype (ref df "s")))))
+    (match (dtype (ref df "s"))
+      [(cons 'struct fields) (map car fields)]))
 
   (define (join-masked df)
-    (join (dataframe ["k" '(0 1) #:dtype 'i32]) (with-columns df (alias (lit 0) "k")) #:on '("k") #:how 'left))
+    (join (dataframe ["k" '(0 1) #:dtype 'i32]) (with-columns df (alias (lit 0) "k"))
+          #:on '("k") #:how 'left))
 
   (test-case "struct-unnest is struct-field of \"*\" and the frame's unnest"
     (for* ([df (in-list struct-columns)] [copy (in-list (list df (vstack df df) (join-masked df)))])
@@ -111,7 +108,9 @@
       (define names (fields-of df))
       (check-equal? (struct-fields (ref df "s")) names)
       (define renamed (for/list ([i (in-range (length names))]) (format "f~a" i)))
-      (check-equal? (struct-fields (ref (select df (run `(struct-rename-fields "s" ',renamed))) "s"))
+      (check-equal? (~> (select df (run `(struct-rename-fields "s" ',renamed)))
+                        (ref "s")
+                        struct-fields)
                     renamed)))
 
   (test-case "a regexp, names and indices pick fields in schema order"
@@ -123,17 +122,17 @@
                       (format "~s ~s" rx names)))
       (define wanted (reverse names))
       (check-equal? (column-names (select df (apply struct-field "s" wanted))) names)
-      (for ([i (in-range (- (length names)) (length names))])
-        (define name (list-ref names (if (negative? i) (+ (length names) i) i)))
-        (check-equal? (columns-of (select df (struct-field "s" i)))
+      (for* ([(name i) (in-indexed names)] [index (in-list (list i (- i (length names))))])
+        (check-equal? (columns-of (select df (struct-field "s" index)))
                       (columns-of (select df (struct-field "s" name)))
-                      (format "~a ~s" i names)))))
+                      (format "~a ~s" index names)))))
 
   (define (json-value v)
     (match v
       [(? polars-null?) 'null]
       [(? hash?) (for/hasheq ([(k x) (in-hash v)]) (values (string->symbol k) (json-value x)))]
       [(? list?) (map json-value v)]
+      [(? vector?) (map json-value (vector->list v))]
       [(? flonum?) (+ v 0.0)] ; string->jsexpr reads -0.0 as 0.0
       [_ v]))
 
@@ -152,6 +151,54 @@
                (check-equal? (string->jsexpr text) (json-value row) text)))]
         [_ (void)])))
 
+  (test-case "each json-encoded row of a sliced, tailed or lazily sliced copy reads back as the row"
+    (for ([generated (in-list (generated-cases 60 #:seed 416 #:leaves json-leaves
+                                               #:kinds '(struct list array) #:min-fields 1
+                                               #:finite? #t))])
+      (match generated
+        [(list _ (and dtype (list 'struct _ _ ...)) cells)
+         (define df (dataframe ["s" cells #:dtype dtype]))
+         (define n (height df))
+         (for ([copy (in-list (list (slice df 1 n) (tail df (sub1 n))
+                                    (collect (slice (lazy df) 1 n))))])
+           (define encoded (series->list (ref (select copy (struct-json-encode "s")) "s")))
+           (for ([text (in-list encoded)] [row (in-list (series->list (ref copy "s")))])
+             (if (polars-null? row)
+                 (check-equal? text "null")
+                 (check-equal? (string->jsexpr text) (json-value row)
+                               (format "~s ~a" dtype text)))))]
+        [_ (void)])))
+
+  (define (second-row-copies dtype first-row second-row)
+    (define df (dataframe ["l" (list first-row second-row) #:dtype dtype]))
+    (list (tail df 1) (slice df 1 1) (collect (slice (lazy df) 1 1))))
+
+  (define tailed-nested
+    `([(list (array i64 2)) ,(list (vector 9 9)) ,(list N (vector 3 4)) "[null,[3,4]]"]
+      [(list (struct [a i64])) ,(list (hash "a" 9)) ,(list N (hash "a" 2)) "[null,{\"a\":2}]"]
+      [(struct [xs (list (array i64 2))]) ,(hash "xs" (list (vector 9 9)))
+       ,(hash "xs" (list N (vector 3 4))) "{\"xs\":[null,[3,4]]}"]))
+
+  (test-case "a null under a sliced List of Arrays or of Structs encodes on its own row"
+    (for ([row (in-list tailed-nested)])
+      (match-define (list dtype first-row second-row text) row)
+      (for ([copy (in-list (second-row-copies dtype first-row second-row))])
+        (check-equal? (series->list (ref (select copy (struct-json-encode "l")) "l")) (list text)
+                      (format "~s" dtype)))))
+
+  (test-case "write-ndjson and write-json put a sliced List's nulls on their own rows"
+    (with-release ([dir (make-temporary-directory "rkt-polars-structs-~a") delete-directory/files])
+      (for ([row (in-list tailed-nested)])
+        (match-define (list dtype first-row second-row text) row)
+        (for ([copy (in-list (second-row-copies dtype first-row second-row))]
+              [i (in-naturals)])
+          (define ndjson (build-path dir (format "~a.ndjson" i)))
+          (define json (build-path dir (format "~a.json" i)))
+          (write-ndjson copy ndjson)
+          (write-json copy json)
+          (check-equal? (file->string ndjson) (format "{\"l\":~a}\n" text) (format "~s" dtype))
+          (check-equal? (file->string json) (format "[{\"l\":~a}]" text) (format "~s" dtype))))))
+
   (test-case "fields of a stacked, sliced, filtered or masked column are each row's"
     (for ([df (in-list struct-columns)])
       (define names (fields-of df))
@@ -164,9 +211,9 @@
         (for ([name (in-list names)])
           (check-equal? (series->list (ref (select copy (struct-field "s" name)) name))
                         (field-cells name copy-rows))))
-      (define masked (join-masked df))
-      (check-equal? (series->list (ref (select masked (struct-field "s" (car names))) (car names)))
-                    (append (field-cells (car names) rows) (list N)))))
+      (match-define (cons name _) names)
+      (check-equal? (series->list (ref (select (join-masked df) (struct-field "s" name)) name))
+                    (append (field-cells name rows) (list N)))))
 
   (define (check-contract-refusal form expected)
     (match-define (list verb _ ...) form)
@@ -186,7 +233,8 @@
                   [(struct-field "s" (col "a")) "expected: field-specs/c"]
                   [(struct-field "s" (expt 2 63)) "expected: field-specs/c"]
                   [(struct-field "s" #px"(?=a)") "Polars' regex engine has no lookahead"]
-                  [(struct-field "s" (list "a" #px"a(?!b)")) "Polars' regex engine has no lookahead"]
+                  [(struct-field "s" (list "a" #px"a(?!b)"))
+                   "Polars' regex engine has no lookahead"]
                   [(struct-field 5 "a") "expected: col-expr/c"]
                   [(struct-field (ref people "person") "a") "expected: col-expr/c"]
                   [(struct-rename-fields "s" '("x" "x")) "expected: field-names/c"]
@@ -234,7 +282,8 @@
   (test-case "a field prints as Polars prints it, and is named for its field"
     (check-equal? (expr->string (struct-field "s" "a")) "col(\"s\").struct.field_by_name(a)()")
     (check-equal? (meta-output-name (struct-field "s" "a")) "a")
-    (for ([e (in-list (list (struct-field "s" "*") (struct-field "s" "a" "b") (struct-unnest "s")))])
+    (for ([e (in-list (list (struct-field "s" "*") (struct-field "s" "a" "b")
+                            (struct-unnest "s")))])
       (check-equal? (expr->string e) "col(\"s\").struct.field()")))
 
   (test-case "the functions print nothing on native stderr, a Polars panic included"

@@ -89,6 +89,21 @@
       (check-equal? (columns-of (run form)) expected)
       (check-equal? (columns-of (run (lazily form))) expected)))
 
+  (define (width0 leaf)
+    `(dataframe [v (list (vector) (vector)) #:dtype '(array ,leaf 0)]))
+
+  (for ([row (in-list `([date (element) date]
+                        [categorical (element) categorical]
+                        [i32 (cast (element) 'date) date]))])
+    (match-define (list leaf evaluation result) row)
+    (test-case (format "an elementwise arr-eval of a width-0 ~a array gives a width-0 ~a one"
+                       leaf result)
+      (define df (width0 leaf))
+      (for ([form (in-list `((select ,df (arr-eval "v" ,evaluation))
+                             (collect (select (lazy ,df) (arr-eval "v" ,evaluation)))))])
+        (check-equal? (columns-of (run form)) (columns-of (run (width0 result)))
+                      (format "~s" form)))))
+
   (define integers '(int8 int32 int64))
   (define leaves (append integers '(boolean string date)))
 
@@ -335,7 +350,7 @@
   (define same-everywhere
     `([(arr-first (arr-reverse "v")) (arr-last "v") ,leaves]
       [(arr-reverse (arr-reverse "v")) "v" ,leaves]
-      [(arr-eval "v" (element)) "v" ,(remq 'date leaves)]
+      [(arr-eval "v" (element)) "v" ,leaves]
       [(arr-n-unique "v") (list-len (arr-unique "v")) ,leaves]
       [(arr-contains "v" polars-null)
        (> (arr-len "v") (list-len (list-drop-nulls (arr->list "v"))))

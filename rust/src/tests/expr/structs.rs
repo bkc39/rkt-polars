@@ -182,3 +182,27 @@ fn struct_json_encode_gives_a_string_per_row() {
         ]
     );
 }
+
+/// A List of Int64 pairs, sliced past its first row so that its offsets
+/// start above 0: `[null, [3, 4]]` alone.
+fn sliced_pairs() -> Series {
+    let first: [Option<&[i64]>; 1] = [Some(&[9, 9])];
+    let second: [Option<&[i64]>; 2] = [None, Some(&[3, 4])];
+    let pairs =
+        DataType::List(Box::new(DataType::Array(Box::new(DataType::Int64), 2)));
+    let rows = vec![Some(int_lists("", &first)), Some(int_lists("", &second))];
+    Series::new("l".into(), rows)
+        .cast(&pairs)
+        .unwrap()
+        .slice(1, 1)
+}
+
+#[test]
+fn struct_json_encode_puts_a_sliced_lists_nulls_on_their_own_rows() {
+    let out = selected(
+        vec![sliced_pairs()],
+        built(expr_struct_json_encode(&col("l"))),
+    );
+    let got: Vec<Option<&str>> = out.str().unwrap().iter().collect();
+    assert_eq!(got, [Some("[null,[3,4]]")]);
+}
