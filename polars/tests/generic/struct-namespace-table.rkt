@@ -82,8 +82,7 @@
     [json-no-rows (select no-rows (struct-json-encode "s"))]
     [json-unicode-keys (select unicode (struct-json-encode "s"))]))
 
-;; The faults of #436 (S2, S3) that this leg leaves standing, recorded from Python: fixing
-;; one turns its case red.
+;; Known Python faults: #436.
 (define inherited-cases
   (map (match-lambda [(list name form) (list name form "polars panicked")])
        '([json-binary-panics (select binary (struct-json-encode "s"))]

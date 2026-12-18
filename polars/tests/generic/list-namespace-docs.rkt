@@ -4,32 +4,14 @@
   (require rackunit
            racket/match
            racket/runtime-path
-           (only-in racket/list append-map splitf-at)
            (only-in polars polars-null)
-           (only-in polars/tests/generic/frame-table columns-of make-runner)
-           (only-in polars/tests/test-helpers contract-violation-of read-manual who-prefix))
-
-  (define-runtime-path reference-path "../../scribblings/reference.scrbl")
+           (only-in polars/tests/generic/frame-table
+                    columns-of make-runner manual-definitions manual-runner)
+           (only-in polars/tests/test-helpers contract-violation-of who-prefix))
 
   (define N polars-null)
 
-  (define (definitions form)
-    (match form
-      [(list 'define (? symbol? name) value) (list (list name value))]
-      [(list 'define-enum name _ ...) (list (list name #f))]
-      [(list parts ...) (append-map definitions parts)]
-      [_ '()]))
-
-  ;; The section's definitions as the manual's evaluator reads them: a name bound earlier
-  ;; in the reference cannot head a bare dataframe clause.
-  (define-values (earlier section)
-    (splitf-at (definitions (read-manual reference-path))
-               (match-lambda [(list name _) (not (eq? name 'weather))])))
-
-  (define run
-    (make-runner
-     (append (map (match-lambda [(list name _) (list name #f)]) earlier)
-             (filter (match-lambda [(list name _) (memq name '(weather warm posts))]) section))))
+  (define run (manual-runner 'weather 'city '(weather warm posts)))
 
   (test-case "the reference and example 78 give what they show"
     (for ([row (in-list
@@ -104,7 +86,7 @@
      (filter (match-lambda [(list name _) (memq name '(weather result result2 families ages
                                                                 weather-by-day rank-pct
                                                                 favourites))])
-             (definitions (read-manual guide-path)))
+             (manual-definitions guide-path))
      #:require '(gregor)))
 
   (test-case "the guide's lists section gives what Python's lists_and_arrays.py does"

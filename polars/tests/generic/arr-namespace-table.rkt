@@ -13,13 +13,15 @@
 
 (define fixtures
   '([N polars-null]
-    [main (dataframe [v (list (vector 3 1 N) (vector 2 2 5) N (vector N N N)) #:dtype '(array i64 3)]
+    [main (dataframe [v (list (vector 3 1 N) (vector 2 2 5) N (vector N N N))
+                        #:dtype '(array i64 3)]
                      [i '(0 -1 0 5)]
                      [n (list 2 1 1 N)]
                      [k (list 3 2 1 N)])]
     [bools (dataframe [b (list (vector #t #f) (vector #f #f) N (vector N #t) (vector N N))
                          #:dtype '(array bool 2)])]
-    [tags (dataframe [t (list (vector "b" "a") (vector "c" N) N (vector N N)) #:dtype '(array str 2)]
+    [tags (dataframe [t (list (vector "b" "a") (vector "c" N) N (vector N N))
+                        #:dtype '(array str 2)]
                      [sep (list "-" N "+" "/")])]
     [floats (dataframe [v (list (vector +nan.0 1.0) (vector +inf.0 -inf.0) (vector -0.0 0.5)
                                 (vector +nan.0 +nan.0) N)
@@ -27,7 +29,9 @@
     [small (dataframe [a (list (vector 127 127) (vector -128 -1) N) #:dtype '(array i8 2)]
                       [u (list (vector 4294967295 2) (vector 1 1) N) #:dtype '(array u32 2)]
                       [f (list (vector 0.1 1.5) (vector 2.5 0.5) N) #:dtype '(array f32 2)])]
-    [dates (dataframe [v (list (vector (date 2024 3 1) (date 2023 1 2)) (vector N (date 2020 1 1)) N)
+    [dates (dataframe [v (list (vector (date 2024 3 1) (date 2023 1 2))
+                               (vector N (date 2020 1 1))
+                               N)
                          #:dtype '(array date 2)])]
     [cats (dataframe [v (list (vector "tern" "heron") (vector "auk" "tern"))
                         #:dtype '(array categorical 2)])]
@@ -127,13 +131,16 @@
     [contains-nan (select floats (arr-contains "v" +nan.0))]
     [contains-categorical (select cats (arr-contains "v" "tern"))]
     [contains-enum (select enums (arr-contains "v" "a"))]
-    [contains-enum-outside-raises (select enums (arr-contains "v" "z")) "1 of 1 value is not in the enum: z"]
+    [contains-enum-outside-raises (select enums (arr-contains "v" "z"))
+                                  "1 of 1 value is not in the enum: z"]
     [any (select bools (arr-any "b"))]
     [any-keep-nulls (select bools (arr-any "b" #:ignore-nulls #f))]
     [all (select bools (arr-all "b"))]
     [all-keep-nulls (select bools (arr-all "b" #:ignore-nulls #f))]
-    [any-strings-raises (select tags (arr-any "t")) "casting from Utf8View to Boolean not supported"]
-    [all-strings-raises (select tags (arr-all "t")) "casting from Utf8View to Boolean not supported"]
+    [any-strings-raises (select tags (arr-any "t"))
+                        "casting from Utf8View to Boolean not supported"]
+    [all-strings-raises (select tags (arr-all "t"))
+                        "casting from Utf8View to Boolean not supported"]
     [sort-main (select main (arr-sort "v"))]
     [sort-descending (select main (arr-sort "v" #:descending #t))]
     [sort-nulls-last (select main (arr-sort "v" #:nulls-last #t))]
@@ -214,8 +221,7 @@
     (match-define (list name form) row)
     (list (case-name name frame "-raises") `(select ,frame ,form) (wrong-dtype-text frame))))
 
-;; The faults of #436 that this leg leaves standing, recorded from Python: fixing one turns its
-;; case red.
+;; Known Python faults: #436.
 (define inherited-cases
   (append
    (map (match-lambda [(list name form) (list name form "polars panicked")])
@@ -230,7 +236,8 @@
            (select deep (arr-contains "l" (cast (concat-list 1) '(list i64))))]
           [get-int64-min-panics (select main (arr-get "v" (- (expt 2 63)) #:null-on-oob #t))]
           [reverse-width0-nested-stacked-panics (select width0-nested (arr-reverse "v"))]))
-   '([get-index-series-one-row (select one-row (arr-get "v" (explode (concat-list (lit 0) (lit 1)))))])))
+   '([get-index-series-one-row
+      (select one-row (arr-get "v" (explode (concat-list (lit 0) (lit 1)))))])))
 
 (define context-cases
   '([agg-len (sort (agg (group-by keyed "g") (arr-len "v")) "g")]

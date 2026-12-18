@@ -3,34 +3,13 @@
 (module+ test
   (require rackunit
            racket/match
-           racket/runtime-path
-           (only-in racket/list append-map remove-duplicates splitf-at)
            (only-in polars polars-null)
-           (only-in polars/tests/generic/frame-table columns-of make-runner)
-           (only-in polars/tests/test-helpers contract-violation-of read-manual who-prefix))
-
-  (define-runtime-path reference-path "../../scribblings/reference.scrbl")
+           (only-in polars/tests/generic/frame-table columns-of manual-runner)
+           (only-in polars/tests/test-helpers contract-violation-of who-prefix))
 
   (define N polars-null)
 
-  (define (definitions form)
-    (match form
-      [(list 'define (? symbol? name) value) (list (list name value))]
-      [(list 'define-enum name _ ...) (list (list name #f))]
-      [(list parts ...) (append-map definitions parts)]
-      [_ '()]))
-
-  (define-values (earlier section)
-    (splitf-at (definitions (read-manual reference-path))
-               (match-lambda
-                 [(list 'readings (list 'dataframe (list 'station _ ...) _ ...)) #f]
-                 [_ #t])))
-
-  (define run
-    (make-runner
-     (append (map (match-lambda [(list name _) (list name #f)]) earlier)
-             (filter (match-lambda [(list name _) (memq name '(readings hot codes))])
-                     (remove-duplicates section #:key car)))))
+  (define run (manual-runner 'readings 'station '(readings hot codes)))
 
   (test-case "the reference and example 79 give what they show for arrays"
     (for ([row (in-list
@@ -79,14 +58,18 @@
                    (("has 21" boolean (#f #t ,N))
                     ("any" boolean (#f #t ,N))
                     ("all" boolean (#f #t ,N)))]
-                  [(select codes (arr-join "c" "-") (alias (arr-join "c" "-" #:ignore-nulls #f) "strict"))
+                  [(select codes
+                           (arr-join "c" "-")
+                           (alias (arr-join "c" "-" #:ignore-nulls #f) "strict"))
                    (("c" string ("a-b" "c" ,N))
                     ("strict" string ("a-b" ,N ,N)))]
                   [(select readings (arr-eval "temps" (+ (/ (* (element) 9) 5.0) 32)))
-                   (("temps" (array float64 3) (#(37.4 44.6 ,N) #(69.80000000000001 77.0 73.4) ,N)))]
-                  [(select readings (arr-eval "temps" (filter (element) (> (element) 5)) #:as-list #t))
+                   (("temps" (array float64 3)
+                             (#(37.4 44.6 ,N) #(69.80000000000001 77.0 73.4) ,N)))]
+                  [(select readings
+                           (arr-eval "temps" (filter (element) (> (element) 5)) #:as-list #t))
                    (("temps" (list int64) ((7) (21 25 23) ,N)))]
-                  [(select readings (~> (col "temps") arr->list (list->array 3)))
+                  [(select readings (list->array (arr->list "temps") 3))
                    (("temps" (array int64 3) (#(3 7 ,N) #(21 25 23) ,N)))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
@@ -94,8 +77,8 @@
 
   (test-case "the reference's array errors name the verb that ran the plan, or the caller"
     (for ([e (in-list '((arr-len "station") (arr-get "temps" 3) (arr-contains "temps" "21")
-                        (arr-sort "station") (arr-join "temps" "-") (arr-eval "temps" (sum (element)))
-                        (list->array "temps" 3)))])
+                        (arr-sort "station") (arr-join "temps" "-")
+                        (arr-eval "temps" (sum (element))) (list->array "temps" 3)))])
       (check-exn (regexp (who-prefix 'select)) (lambda () (run `(select readings ,e)))
                  (format "~s" e)))
     (check-exn (contract-violation-of 'arr-head)

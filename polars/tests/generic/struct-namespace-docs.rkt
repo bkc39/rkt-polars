@@ -3,49 +3,31 @@
 (module+ test
   (require rackunit
            racket/match
-           racket/runtime-path
-           (only-in racket/list append-map remove-duplicates splitf-at)
            (only-in polars polars-null)
-           (only-in polars/tests/generic/frame-table columns-of make-runner)
-           (only-in polars/tests/test-helpers contract-violation-of read-manual who-prefix))
-
-  (define-runtime-path reference-path "../../scribblings/reference.scrbl")
+           (only-in polars/tests/generic/frame-table columns-of manual-runner)
+           (only-in polars/tests/test-helpers contract-violation-of who-prefix))
 
   (define N polars-null)
 
-  (define (definitions form)
-    (match form
-      [(list 'define (? symbol? name) value) (list (list name value))]
-      [(list 'define-enum name _ ...) (list (list name #f))]
-      [(list parts ...) (append-map definitions parts)]
-      [_ '()]))
-
-  (define-values (earlier section)
-    (splitf-at (definitions (read-manual reference-path))
-               (match-lambda
-                 [(list 'people (list 'dataframe (list 'person _ ...) _ ...)) #f]
-                 [_ #t])))
-
-  (define run
-    (make-runner
-     (append (map (match-lambda [(list name _) (list name #f)]) earlier)
-             (filter (match-lambda [(list name _) (memq name '(people))])
-                     (remove-duplicates section #:key car)))))
+  (define run (manual-runner 'people 'person '(people)))
 
   (define person-columns
     `(("age" int64 (31 ,N ,N)) ("name" string ("Ann" "Bob" ,N))))
 
   (test-case "the reference and example 79 give what they show for structs"
     (for ([row (in-list
-                `([(select people (struct-field "person" "name")) (("name" string ("Ann" "Bob" ,N)))]
+                `([(select people (struct-field "person" "name"))
+                   (("name" string ("Ann" "Bob" ,N)))]
                   [(select people (struct-unnest "person")) ,person-columns]
-                  [(select people (struct-field "person" #rx"^n")) (("name" string ("Ann" "Bob" ,N)))]
+                  [(select people (struct-field "person" #rx"^n"))
+                   (("name" string ("Ann" "Bob" ,N)))]
                   [(struct-unnest (ref people "person")) ,person-columns]
                   [(select people (struct-rename-fields "person" '("years" "who")))
                    (("person" (struct ("years" int64) ("who" string))
                               (,(hash "years" 31 "who" "Ann") ,(hash "years" N "who" "Bob") ,N)))]
                   [(select people (struct-json-encode "person"))
-                   (("person" string ("{\"age\":31,\"name\":\"Ann\"}" "{\"age\":null,\"name\":\"Bob\"}"
+                   (("person" string ("{\"age\":31,\"name\":\"Ann\"}"
+                                      "{\"age\":null,\"name\":\"Bob\"}"
                                       "null")))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)

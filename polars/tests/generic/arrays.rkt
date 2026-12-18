@@ -5,7 +5,8 @@
            rackunit
            racket/match
            (only-in racket/list
-                    append-map check-duplicates drop filter-not range remove-duplicates take)
+                    append-map check-duplicates drop filter-map filter-not range remove-duplicates
+                    take)
            (only-in racket/set list->seteq)
            (only-in racket/string string-contains? string-join)
            (only-in racket/vector vector-sort)
@@ -27,8 +28,7 @@
   (define flags '(#t #f))
 
   (define frame-names
-    (for/list ([fixture (in-list fixtures)] #:when (dataframe? (run (car fixture))))
-      (car fixture)))
+    (filter-map (match-lambda [(cons name _) (and (dataframe? (run name)) name)]) fixtures))
 
   (define (check-refused form who carried)
     (check-exn (lambda (e)
@@ -62,8 +62,6 @@
          (check-refused form verb text)
          (check-refused (lazily form) 'collect text)])))
 
-  ;; Python's values are wrong here (#436 A1, A5, L1 and #430's one-row null count), and it
-  ;; panics on an elementwise arr-eval of dates (A6); ours are right, so the rows are written out.
   (define fixed-cases
     `([(select dates (arr-eval "v" (element))) ,(columns-of (run 'dates))]
       [(select full (arr-eval "v" (cast (element) 'date)))
@@ -120,7 +118,8 @@
           (list (vstack df df) twice)
           (list (slice (vstack df df) 1 height) (take (drop twice (min 1 height)) height))
           (list (filter df odd-rows) odd-cells)
-          (list (join (dataframe ["i" (range (+ height 2)) #:dtype 'i64]) df #:on '("i") #:how 'left)
+          (list (join (dataframe ["i" (range (+ height 2)) #:dtype 'i64]) df
+                      #:on '("i") #:how 'left)
                 (append cells (list N N)))
           (list (with-columns df (alias (otherwise (then (p-when even-rows) (col "v")) N) "v"))
                 (for/list ([cell (in-list cells)] [i (in-naturals)]) (if (even? i) cell N)))))
@@ -165,7 +164,9 @@
 
   (define ((at index) cell)
     (define i (if (negative? index) (+ (length cell) index) index))
-    (if (< -1 i (length cell)) (list-ref cell i) N))
+    (match (and (< -1 i (length cell)) (drop cell i))
+      [(cons x _) x]
+      [#f N]))
 
   (define ((window offset count) cell)
     (define height (length cell))
@@ -236,8 +237,7 @@
 
   (for ([row (in-list counterparts)])
     (match-define (list form counterpart defined width-ok?) row)
-    (test-case (format "~s is its Racket counterpart on each array, stacked, sliced, filtered and masked too"
-                       form)
+    (test-case (format "~s is its Racket counterpart on each array and each copy" form)
       (define e (run form))
       (for ([copy (in-list copies)])
         (match-define (list leaf width df cells) copy)
@@ -302,7 +302,7 @@
                    (list->array (list-eval (arr->list "v") (* (element) 2)) w)]
                  integers any-width))))
 
-  (test-case "each arr- function is its list- twin over arr->list, and the width-keeping ones come back"
+  (test-case "each arr- function is its list- twin over arr->list, and width-keeping ones come back"
     (for* ([copy (in-list copies)] [row (in-list twins)])
       (match-define (list leaf width df _) copy)
       (match-define (list (list form other) defined width-ok?) row)
@@ -315,16 +315,19 @@
     (for ([copy (in-list copies)])
       (match-define (list leaf width df cells) copy)
       (for ([n (in-range 5)])
-        (check-equal? (columns-under df `(arr-head "v" ,n)) (columns-under df `(arr-slice "v" 0 ,n)))
+        (check-equal? (columns-under df `(arr-head "v" ,n))
+                      (columns-under df `(arr-slice "v" 0 ,n)))
         (when (positive? n)
           (check-equal? (columns-under df `(arr-tail "v" ,n))
                         (columns-under df `(arr-slice "v" (- ,n) ,n))))
         (unless (memq N cells)
-          (for ([form (in-list `((arr-head "v" ,n) (arr-tail "v" ,n) (arr-slice "v" 1 ,n)))])
+          (for ([row (in-list `([(arr-head "v" ,n) 0] [(arr-tail "v" ,n) 0]
+                                [(arr-slice "v" 1 ,n) 1]))])
+            (match-define (list form skipped) row)
             (define as-array (append form '(#:as-array #t)))
             (match (columns-under df as-array)
               [(list (list _ dtype _))
-               (check-equal? dtype (list 'array leaf (min n (max 0 (- width (if (eq? (car form) 'arr-slice) 1 0)))))
+               (check-equal? dtype (list 'array leaf (min n (max 0 (- width skipped))))
                              (format "~s ~a ~a" form leaf width))]
               [other (fail (format "~s ~a: ~s" form leaf other))])
             (check-equal? (columns-under df `(arr->list ,as-array)) (columns-under df form)))))))
@@ -395,12 +398,14 @@
                   [(arr-slice "v" 0 -1) "arr-length/c"]
                   [(arr-slice "v" 1.5) "expected: arr-index/c"]
                   [(arr-head "v" 2 #:as-array 1) "expected: boolean?"]
-                  [(arr-head "v" "n" #:as-array #t) "#:as-array needs a literal offset and length"]
+                  [(arr-head "v" "n" #:as-array #t)
+                   "#:as-array needs a literal offset and length"]
                   [(arr-tail "v" (col "n") #:as-array #t)
                    "#:as-array needs a literal offset and length"]
                   [(arr-slice "v" (col "i") #:as-array #t)
                    "#:as-array needs a literal offset and length"]
-                  [(arr-slice "v" 0 "n" #:as-array #t) "#:as-array needs a literal offset and length"]
+                  [(arr-slice "v" 0 "n" #:as-array #t)
+                   "#:as-array needs a literal offset and length"]
                   [(arr-contains "v" '(1)) "expected: arr-item/c"]
                   [(arr-contains "v" 3 #:nulls-equal 1) "expected: boolean?"]
                   [(arr-any "v" #:ignore-nulls 1) "expected: boolean?"]
