@@ -262,13 +262,19 @@ fn array_entries_pass_their_flags() {
 
 #[test]
 fn a_column_offset_or_length_with_as_array_is_refused_when_built() {
-    let (v, a) = (col("v"), col("a"));
-    for (got, part) in [
-        (expr_arr_slice(&v, &a, &lit(1i64), 1), "Offset"),
-        (expr_arr_slice(&v, &lit(0i64), &a, 1), "Length"),
-        (expr_arr_tail(&v, &a, 1), "Offset"),
-    ] {
-        assert!(got.is_null(), "{part}");
+    let calls: [(fn() -> *mut Expr, &str); 3] = [
+        (
+            || expr_arr_slice(&col("v"), &col("a"), &lit(1i64), 1),
+            "Offset",
+        ),
+        (
+            || expr_arr_slice(&col("v"), &lit(0i64), &col("a"), 1),
+            "Length",
+        ),
+        (|| expr_arr_tail(&col("v"), &col("a"), 1), "Offset"),
+    ];
+    for (call, part) in calls {
+        assert!(call().is_null(), "{part}");
         let reason = recorded_error().unwrap_or_default();
         let want = format!("{part} must be a constant `i64` value");
         assert!(reason.contains(&want), "{reason}");
