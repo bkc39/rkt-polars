@@ -2472,8 +2472,7 @@ stations
   Runs @racket[evaluation] over the elements of each array
   (@tt{.arr.eval}), where @racket[(element)] stands for them. The result is
   an Array of the same width, so @racket[evaluation] must keep the length;
-  with @racket[#:as-list #t] it is a List and any expression works. While
-  #436 stands, it raises on a width-0 categorical array.
+  with @racket[#:as-list #t] it is a List and any expression works.
 
   @examples[#:eval ev
 (select readings (arr-eval "temps" (+ (/ (* (element) 9) 5.0) 32)))
@@ -2490,14 +2489,14 @@ stations
   a @racket[list->array]; see @secref["fluent-shadowing"].
 
   @examples[#:eval ev
-(select readings (~> (col "temps") arr->list (list->array 3)))
+(select readings (list->array (arr->list "temps") 3))
 (eval:error (select readings (list->array "temps" 3)))]}
 
 @deftogether[(@defproc[(struct-field [x col-expr/c]
                                      [spec (or/c string? regexp? (listof (or/c string? regexp?)) int64/c)]
                                      ...+)
                        Expr-ptr?]
-              @defproc[(struct-unnest [x (or/c series? col-expr/c)])
+              @defproc[(struct-unnest [x (or/c struct-series/c col-expr/c)])
                        (or/c dataframe? Expr-ptr?)])]{
   The fields of a Struct column as columns (@tt{.struct.field},
   @tt{.struct.unnest}). A @racket[spec] is a field name, @racket["*"], a
@@ -2505,7 +2504,8 @@ stations
   them is spliced; an integer alone picks a field by position, negative from
   the end (@tt{s.struct[i]}). Several fields come in the struct's order, not
   the arguments'. A field named as a column beside it clashes in
-  @racket[select]. On a struct series @racket[struct-unnest] gives a frame.
+  @racket[select]. On a struct series, a series whose dtype is a Struct
+  (@racket[struct-series/c]), @racket[struct-unnest] gives a frame.
   While #436 stands, @racket["*"] and @racket[struct-unnest] raise on a
   field named @racket["*"].
 
@@ -2519,7 +2519,7 @@ stations
 (struct-unnest (ref people "person"))
 (eval:error (select people (struct-field "person" "height")))]}
 
-@defproc[(struct-fields [s series?]) (listof string?)]{
+@defproc[(struct-fields [s struct-series/c]) (listof string?)]{
   The field names of a struct series (@tt{Series.struct.fields}). An
   expression's are known only once a frame is given: take the
   @racket[dtype] of the selected column.
@@ -3059,9 +3059,8 @@ series element keeps its dtype, and a vector is a List row, so an Array needs
 @racket[#:dtype]. A value that does not fit its position is refused by a
 one-line contract error without blame, naming the position as a skeleton
 such as @racket['(list _)]. A Parquet file keeps every nested
-dtype but a struct with no fields; NDJSON keeps lists and structs, reads an
-Array back as a List, and writes every Array row after a null row as nulls
-(#425). Values read back as in @secref["ref-series-convert"].
+dtype but a struct with no fields; NDJSON keeps lists and structs and reads
+an Array back as a List. Values read back as in @secref["ref-series-convert"].
 @racket[as-struct], @racket[concat-list] and @racket[implode] build one from
 flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
 from @racket[list-len] to @racket[list-eval] work on the lists of a List

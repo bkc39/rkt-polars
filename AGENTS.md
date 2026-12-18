@@ -106,8 +106,8 @@ rows from the same offset as their values, so `struct-json-encode`,
 put nulls on the right rows, where upstream and Python 1.42.1's
 `json_encode` read them from row 0; and `from_aligned_values` builds a
 width-0 Array from the physical dtype, so `arr-eval` over a width-0 date or
-categorical array no longer panics. Its polars-expr and polars-parquet also carry upstream fixes (the
-`SortExpr` and `write-parquet` facts). The `polars-fork`
+categorical array no longer panics. Its polars-expr and polars-parquet also
+carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
 
@@ -248,12 +248,18 @@ is a `lambda`) is a `define-syntax-parser` clause returning
 `(syntax/loc this-syntax ...)`. The `no-syntax-rule` gate rejects both old
 forms; the `resyntax` gate's suite rewrites the ones it can.
 
-Two macros cover the nested namespaces. `define-unary-exprs` (`expr-core.rkt`,
-internal) binds several one-argument reasoned entries at once, as
-`expr_list_len` or `expr_arr_sum`. `define-column-op`
-(`generic/expr-util.rkt`) defines a `list-`, `arr-` or `struct-` function
-whose first argument is an expression or a column name: the body sees `e`, the
-argument as an expression, and `who`, the function's name.
+Three macros cover the nested namespaces. `define-reasoned-expr`
+(`expr-core.rkt`, internal) binds a reasoned entry and provides its `/who`
+variant from the module's `internal` submodule, so a namespace's module
+requires that submodule whole; `define-unary-exprs` binds several
+one-argument ones at once, as `expr_list_len` or `expr_arr_sum`.
+`define-column-op` (`generic/expr-util.rkt`) defines a `list-`, `arr-` or
+`struct-` function whose first argument is an expression or a column name: the
+body sees `e`, the argument as an expression, and `who`, the function's name.
+`define-nested-namespace` (`generic/nested-namespace.rkt`) defines and
+provides, under its prefix, the functions `list-` and `arr-` share, from the
+prefix's `expr-<prefix>-.../who` entries; `#:eval` and `#:eval-to-list` give
+the evaluation `-reverse` and `-unique` run over `(element)`.
 
 ### Adding an FFI entry point
 
@@ -950,9 +956,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`SupportedCompression::check`): no valid JSON starts with a signature,
   so a plain file that does fails with a decompression error.
 - `read-ndjson` reads an Array column back as a List (Int8 as Int64, a Date
-  as a String, an all-null position as Null), and polars' NDJSON writer, 0.55
-  and Python 1.42.1 alike, writes every Array row after a null row as nulls
-  (#425); `write-ndjson` and `write-json` do not refuse such a column.
+  as a String, an all-null position as Null). Polars 0.55.2's NDJSON writer
+  already writes an Array row after a null row as its values (#425's case);
+  the fork's serializers also put the nulls of a sliced List of Arrays or of
+  Structs on their own rows (the fork paragraph above).
 - Parquet reads add hive (`key=value`) columns only for a directory path,
   never for a single file or a glob, matching Python (`HiveOptions {
   enabled: None }`, which 0.55 resolves at collect).
@@ -1423,19 +1430,21 @@ it. Racket side: `define-compat` with `#:c-id`.
   argument's. `arr-n-unique`, `arr-any` and `arr-all` are `arr.agg`, and
   `arr-reverse` and `arr-unique` `arr.eval`, over `(element)`; `arr-first`,
   `arr-last` and `arr-head` are `get` and `slice`; `arr->list` is
-  `arr.to_list`, not a cast. Our fork fixes four of Polars' faults (#436), and
+  `arr.to_list`, not a cast. Our fork fixes six of Polars' faults (#436), and
   the parity tables assert the right result where Python's differs: `arr-min`,
   `arr-max`, `arr-get`, `arr-first` and `arr-last` read the values under a
   null row from a join or `when` (A1); `#:as-array` gives a temporal or
   categorical leaf back physical (A5); `list-contains` and `arr-contains` of
-  null on Null lists drop or mis-answer rows (L1); and
-  `struct-rename-fields` with the wrong number of names is an error. The
-  rest stand and the parity tables, `arr-namespace-expected.rktd` and
-  `struct-namespace-expected.rktd`, record them (#436): `arr-min` and
-  `arr-max` panic on non-numeric elements (A2) and with `arr-sum` on width
-  0 (A3); `#:as-array` panics on a null row (A4); `arr-eval` of a width-0
-  categorical array panics (A6; the fork's A5 fix also gives an elementwise
-  `arr-eval` with a temporal or categorical result, which Python panics on);
+  null on Null lists drop or mis-answer rows (L1); `struct-rename-fields`
+  with the wrong number of names is an error; `arr-eval` of a width-0 date
+  or categorical array panics (A6); and `struct-json-encode`, `write-json`
+  and `write-ndjson` read a sliced List of Arrays' or of Structs' nulls from
+  row 0. An elementwise `arr-eval` with a temporal or categorical result,
+  which Python panics on, is upstream 0.55.2's `from_aligned_values`; the
+  fork fixes only its width-0 branch. The rest stand and the parity tables,
+  `arr-namespace-expected.rktd` and `struct-namespace-expected.rktd`, record
+  them (#436): `arr-min` and `arr-max` panic on non-numeric elements (A2) and
+  with `arr-sum` on width 0 (A3); `#:as-array` panics on a null row (A4);
   `arr-mean` of a temporal leaf is Float64, where `list-mean` keeps the
   dtype (Python's too); `arr-contains` of a nested value beside a null
   row panics (A7); `arr-get` at -2^63 panics (A8) and from an index column

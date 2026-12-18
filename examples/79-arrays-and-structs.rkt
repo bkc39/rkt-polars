@@ -42,7 +42,7 @@
 
 (displayln (select readings (arr-eval "temps" (+ (/ (* (element) 9) 5.0) 32))))
 (displayln (select readings (arr-eval "temps" (filter (element) (> (element) 5)) #:as-list #t)))
-(displayln (select readings (~> (col "temps") arr->list (list->array 3))))
+(displayln (select readings (list->array (arr->list "temps") 3)))
 (define codes
   (dataframe [c (list (vector "a" "b") (vector "c" polars-null) polars-null)
                 #:dtype '(array str 2)]))
