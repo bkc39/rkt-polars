@@ -101,8 +101,9 @@
 
   (define run-guide
     (make-runner
-     (filter (match-lambda [(list name _) (memq name '(weather result result2 weather-by-day
-                                                                rank-pct))])
+     (filter (match-lambda [(list name _) (memq name '(weather result result2 families ages
+                                                                weather-by-day rank-pct
+                                                                favourites))])
              (definitions (read-manual guide-path)))
      #:require '(gregor)))
 
@@ -120,6 +121,15 @@
                     ("children_ages" (list int64) ((5 7) () () (8 11 18)))
                     ("medical_appointments" (list (datetime microseconds #f))
                                             (() () () (,(run-guide '(datetime 2022 5 22 16 30))))))]
+                  [(dataframe
+                    [bit_flags '(#(#t #t #t #t #f) #(#f #t #t #t #t)) #:dtype '(array bool 5)]
+                    [tic_tac_toe '(#(#(" " "x" "o") #(" " "x" " ") #("o" "x" " "))
+                                   #(#("o" "x" "x") #(" " "o" "x") #(" " " " "o")))
+                                 #:dtype '(array (array str 3) 3)])
+                   (("bit_flags" (array boolean 5) (#(#t #t #t #t #f) #(#f #t #t #t #t)))
+                    ("tic_tac_toe" (array (array string 3) 3)
+                                   (#(#(" " "x" "o") #(" " "x" " ") #("o" "x" " "))
+                                    #(#("o" "x" "x") #(" " "o" "x") #(" " " " "o")))))]
                   [(select (explode weather "temperatures" #:empty-as-null #f) "temperatures")
                    (("temperatures" string
                                     ("20" "5" "5" "E1" "7" "13" "19" "9" "6" "20"
@@ -143,6 +153,20 @@
                                          ("22" "24"))))]
                   [(select result "errors") (("errors" uint32 (1 4 1 3 2)))]
                   [(select result2 "errors") (("errors" uint32 (1 4 1 3 2)))]
+                  [(select families
+                           (~> "children"
+                               (list-eval (~> (element)
+                                              (sort-by #:by (struct-field (element) "age")
+                                                       #:descending #t)
+                                              (struct-field "name")))
+                               (alias "names_by_age"))
+                           (alias (list-min ages) "min_age")
+                           (alias (list-max ages) "max_age"))
+                   (("names_by_age" (list string)
+                                    (("Averill" "Anne") ("Brandon" "Branson" "Brooke") ("Camila")
+                                     ("Dina" "Doyle" "Dennis")))
+                    ("min_age" int64 (5 9 19 8))
+                    ("max_age" int64 (7 12 19 18)))]
                   [(~> weather-by-day
                        (with-columns (alias (concat-list (exclude (all) "station")) "all_temps"))
                        (select (~> "all_temps" (list-eval rank-pct) (alias "temps_rank"))))
@@ -150,7 +174,19 @@
                                   ((0.33 1.0 0.67) (0.83 0.83 0.33) (1.0 0.67 0.33)
                                    (0.67 1.0 0.33) (0.33 1.0 0.67) (0.67 1.0 0.33)
                                    (0.33 1.0 0.67) (1.0 0.67 0.33) (1.0 0.67 0.33)
-                                   (0.33 0.67 1.0))))]))])
+                                   (0.33 0.67 1.0))))]
+                  [(select favourites
+                           (alias (arr-join "first_last" " ") "name")
+                           (arr-sort "fav_numbers")
+                           (alias (arr-max "fav_numbers") "largest_fav")
+                           (alias (arr-sum "fav_numbers") "summed")
+                           (alias (arr-contains "fav_numbers" 3) "likes_3"))
+                   (("name" string ("Anne Adams" "Brandon Branson" "Camila Campbell"
+                                    "Dennis Doyle"))
+                    ("fav_numbers" (array int32 3) (#(0 1 42) #(2 3 5) #(13 21 34) #(3 7 73)))
+                    ("largest_fav" int32 (42 5 34 73))
+                    ("summed" int32 (43 10 68 83))
+                    ("likes_3" boolean (#f #t #f #t)))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run-guide form)) expected))))

@@ -1,6 +1,6 @@
 """rkt-polars user guide — Expressions: Lists and arrays (Python reference).
 
-Mirrors the list parts of
+Mirrors
 https://docs.pola.rs/user-guide/expressions/lists-and-arrays/
 and lists-and-arrays.rkt.
 
@@ -34,6 +34,33 @@ df = pl.DataFrame(
             [datetime(2022, 5, 22, 16, 30)],
         ],
     }
+)
+print(df)
+
+# --- the data type Array -------------------------------------------------
+df = pl.DataFrame(
+    {
+        "bit_flags": [
+            [True, True, True, True, False],
+            [False, True, True, True, True],
+        ],
+        "tic_tac_toe": [
+            [
+                [" ", "x", "o"],
+                [" ", "x", " "],
+                ["o", "x", " "],
+            ],
+            [
+                ["o", "x", "x"],
+                [" ", "o", "x"],
+                [" ", " ", "o"],
+            ],
+        ],
+    },
+    schema={
+        "bit_flags": pl.Array(pl.Boolean, 5),
+        "tic_tac_toe": pl.Array(pl.String, (3, 3)),
+    },
 )
 print(df)
 
@@ -85,6 +112,54 @@ result2 = weather.with_columns(
 )
 print(result.equals(result2))
 
+# --- aggregation & sorting -----------------------------------------------
+df = pl.DataFrame(
+    {
+        "children": [
+            [
+                {"name": "Anne", "age": 5},
+                {"name": "Averill", "age": 7},
+            ],
+            [
+                {"name": "Brandon", "age": 12},
+                {"name": "Brooke", "age": 9},
+                {"name": "Branson", "age": 11},
+            ],
+            [{"name": "Camila", "age": 19}],
+            [
+                {"name": "Dennis", "age": 8},
+                {"name": "Doyle", "age": 11},
+                {"name": "Dina", "age": 18},
+            ],
+        ],
+    }
+)
+print(df)
+
+result = df.select(
+    pl.col("children")
+    .list.eval(
+        pl.element()
+        .sort_by(pl.element().struct.field("age"), descending=True)
+        .struct.field("name")
+    )
+    .alias("names_by_age"),
+    pl.col("children")
+    .list.agg(pl.element().struct.field("age").min())
+    .alias("min_age"),
+    pl.col("children")
+    .list.agg(pl.element().struct.field("age").max())
+    .alias("max_age"),
+)
+print(result)
+
+result = df.with_columns(
+    pl.col("children")
+    .list.agg(pl.element().struct.field("age").entropy())
+    .alias("age_entropy"),
+)
+print(result)
+
 # --- row-wise computations -----------------------------------------------
 weather_by_day = pl.DataFrame(
     {
@@ -103,5 +178,41 @@ result = weather_by_day.with_columns(
 ).select(
     pl.all().exclude("all_temps"),
     pl.col("all_temps").list.eval(rank_pct, parallel=True).alias("temps_rank"),
+)
+print(result)
+
+# --- creating an array column --------------------------------------------
+# Skipped in the Racket guide: there is no NumPy.  Upstream:
+#   array = np.arange(0, 120).reshape((5, 2, 3, 4))
+#   print(pl.Series(array).dtype)
+
+# --- the namespace arr ---------------------------------------------------
+df = pl.DataFrame(
+    {
+        "first_last": [
+            ["Anne", "Adams"],
+            ["Brandon", "Branson"],
+            ["Camila", "Campbell"],
+            ["Dennis", "Doyle"],
+        ],
+        "fav_numbers": [
+            [42, 0, 1],
+            [2, 3, 5],
+            [13, 21, 34],
+            [73, 3, 7],
+        ],
+    },
+    schema={
+        "first_last": pl.Array(pl.String, 2),
+        "fav_numbers": pl.Array(pl.Int32, 3),
+    },
+)
+
+result = df.select(
+    pl.col("first_last").arr.join(" ").alias("name"),
+    pl.col("fav_numbers").arr.sort(),
+    pl.col("fav_numbers").arr.max().alias("largest_fav"),
+    pl.col("fav_numbers").arr.sum().alias("summed"),
+    pl.col("fav_numbers").arr.contains(3).alias("likes_3"),
 )
 print(result)

@@ -226,8 +226,7 @@ selector, by regexp or by dtype, nothing.
 @section[#:tag "expressions-lists"]{Lists and arrays}
 
 A List column holds a list per row, every element of one data type, of any
-length. API gap: no @tt{arr} namespace yet (#413), so this section covers
-lists only.
+length. An Array column holds containers of one fixed shape.
 
 @subsection[#:tag "lists-dtype"]{The data type List}
 
@@ -240,6 +239,25 @@ lists only.
  [children_ages '((5 7) () () (8 11 18))]
  [medical_appointments (list '() '() '() (list (datetime 2022 5 22 16 30)))])
 ]
+
+@subsection[#:tag "arrays-dtype"]{The data type Array}
+
+An Array has a fixed shape, which its data type gives; a cell is a vector,
+nested for more dimensions.
+
+@examples[#:eval ev #:label #f
+(dataframe
+ [bit_flags '(#(#t #t #t #t #f) #(#f #t #t #t #t)) #:dtype '(array bool 5)]
+ [tic_tac_toe '(#(#(" " "x" "o") #(" " "x" " ") #("o" "x" " "))
+                #(#("o" "x" "x") #(" " "o" "x") #(" " " " "o")))
+              #:dtype '(array (array str 3) 3)])
+]
+
+@subsection[#:tag "lists-or-arrays"]{When to use each}
+
+Prefer an Array: it takes less memory and computes faster. Use a List when
+the values have no fixed shape, or for a function only the @tt{list}
+namespace has.
 
 @subsection[#:tag "lists-creating"]{Programmatically creating lists}
 
@@ -303,8 +321,32 @@ A regular expression finds the same errors. API gap: no
 
 @subsection[#:tag "lists-aggregation"]{Aggregation & sorting}
 
-API gap: upstream's example sorts and aggregates lists of structs, whose
-fields need @tt{struct.field} (#413), and there is no @tt{list.agg}.
+Each row lists a family's children as structs. @racket[list-eval] sorts
+them by @racket[struct-field] and keeps their names. API gap: no
+@tt{list.agg} (#431), so the youngest and oldest ages come from
+@racket[list-min] and @racket[list-max] over the ages; no @tt{entropy}, so
+upstream's last example is left out.
+
+@examples[#:eval ev #:label #f
+(define families
+  (dataframe
+   [children (list (list (hash "name" "Anne" "age" 5) (hash "name" "Averill" "age" 7))
+                   (list (hash "name" "Brandon" "age" 12) (hash "name" "Brooke" "age" 9)
+                         (hash "name" "Branson" "age" 11))
+                   (list (hash "name" "Camila" "age" 19))
+                   (list (hash "name" "Dennis" "age" 8) (hash "name" "Doyle" "age" 11)
+                         (hash "name" "Dina" "age" 18)))
+             #:dtype '(list (struct [name str] [age i64]))]))
+(define ages (list-eval "children" (struct-field (element) "age")))
+(select families
+        (~> "children"
+            (list-eval (~> (element)
+                           (sort-by #:by (struct-field (element) "age") #:descending #t)
+                           (struct-field "name")))
+            (alias "names_by_age"))
+        (alias (list-min ages) "min_age")
+        (alias (list-max ages) "max_age"))
+]
 
 @subsection[#:tag "lists-row-wise"]{Row-wise computations}
 
@@ -326,6 +368,32 @@ weather-by-day
     (with-columns (alias (concat-list (exclude (all) "station")) "all_temps"))
     (select (exclude (all) "all_temps")
             (~> "all_temps" (list-eval rank-pct) (alias "temps_rank"))))
+]
+
+@subsection[#:tag "arrays-creating"]{Creating an array column}
+
+A vector is a List row unless the data type names an Array, so an Array
+column needs @racket[#:dtype], or @racket[list->array] on a List column. API
+gap: no NumPy, so no Array inferred from an n-dimensional array.
+
+@subsection[#:tag "arrays-operating"]{The namespace arr}
+
+The functions from @racket[arr-len] to @racket[arr->list] work on each
+array, as their @tt{list} counterparts do on each list.
+
+@examples[#:eval ev #:label #f
+(define favourites
+  (dataframe
+   [first_last '(#("Anne" "Adams") #("Brandon" "Branson") #("Camila" "Campbell")
+                 #("Dennis" "Doyle"))
+               #:dtype '(array str 2)]
+   [fav_numbers '(#(42 0 1) #(2 3 5) #(13 21 34) #(73 3 7)) #:dtype '(array i32 3)]))
+(select favourites
+        (alias (arr-join "first_last" " ") "name")
+        (arr-sort "fav_numbers")
+        (alias (arr-max "fav_numbers") "largest_fav")
+        (alias (arr-sum "fav_numbers") "summed")
+        (alias (arr-contains "fav_numbers" 3) "likes_3"))
 ]
 
 @section[#:tag "expressions-categoricals"]{Categorical data and enums}
