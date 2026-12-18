@@ -1,6 +1,7 @@
 #[macro_use]
 mod macros;
 mod aggregation;
+mod array;
 mod binary;
 mod cast;
 mod conditional;
@@ -16,8 +17,10 @@ mod selection;
 mod selectors;
 mod shift;
 mod string;
+mod struct_;
 
 pub use self::aggregation::*;
+pub use self::array::*;
 pub use self::binary::*;
 pub use self::cast::*;
 pub use self::conditional::*;
@@ -33,3 +36,4 @@ pub use self::selection::*;
 pub use self::selectors::*;
 pub use self::shift::*;
 pub use self::string::*;
+pub use self::struct_::*;
