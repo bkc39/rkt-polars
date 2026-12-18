@@ -8,9 +8,9 @@
            racket/runtime-path
            (only-in racket/set list->seteq set-subtract set->list subset?)
            (only-in racket/string string-prefix?)
-           (only-in scribble/reader read-inside)
            (only-in setup/getinfo get-info/full)
-           (only-in version/utils valid-version?))
+           (only-in version/utils valid-version?)
+           (only-in polars/tests/test-helpers read-manual))
 
   (define-runtime-path collection-dir "..")
   (define-runtime-path package-dir "../..")
@@ -55,12 +55,6 @@
          (string-prefix? (path->string (simplify-path source))
                          (path->string (path->directory-path
                                         (simplify-path (path->complete-path collection-dir)))))))
-
-  (define (read-manual path)
-    (call-with-input-file path
-      (lambda (in)
-        (read-line in 'any)
-        (read-inside in))))
 
   (define section-levels '((section . 1) (subsection . 2) (subsubsection . 3)))
   (define def-heads '(defproc defproc* defproc/arguments defform defform* defidform defthing))

@@ -13,8 +13,8 @@
                     dataframe->rows explain explode group-by height implode lazy len polars-null
                     polars-null? ref rename select series sort unnest)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases leaf-pool)
-           (only-in polars/tests/generic/nested-verbs-table
-                    cases columns-of fixtures recorded recorded-columns run)
+           (only-in polars/tests/generic/frame-table columns-of recorded-columns)
+           (only-in polars/tests/generic/nested-verbs-table cases fixtures recorded run)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
            (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of
                     who-prefix))
@@ -34,13 +34,13 @@
 
   (for ([row (in-list cases)])
     (match-define (list name (and form (list verb _ ...)) difference ...) row)
-    (define python (recorded-columns name))
+    (define python (recorded-columns recorded name))
     (test-case (format "~a gives Python's columns, or the difference the table names" name)
       (match difference
         ['() (check-equal? (columns-of (run form)) python)]
         [(list (? symbol? other))
-         (check-equal? (columns-of (run form)) (recorded-columns other))
-         (check-not-equal? python (recorded-columns other))]
+         (check-equal? (columns-of (run form)) (recorded-columns recorded other))
+         (check-not-equal? python (recorded-columns recorded other))]
         [(list (? string? carried))
          (check-false python)
          (check-refused form verb carried)])))

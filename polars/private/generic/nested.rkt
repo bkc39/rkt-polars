@@ -3,16 +3,15 @@
 (require (only-in racket/contract/base
                   -> ->* ->i and/c contract-out flat-named-contract listof not/c or/c
                   unsupplied-arg?)
-         (only-in polars/private/expr Expr-ptr? col)
+         (only-in polars/private/expr Expr-ptr?)
          (only-in (submod polars/private/expr internal)
                   expr-as-struct/who expr-concat-list/who expr-explode/who expr-implode/who
                   lazyframe-explode/who lazyframe-unnest/who)
-         (only-in polars/private/expr-core ->expr/who)
          (only-in (submod polars/private/expr-core internal) lit-value/c)
          (only-in (submod polars/private/foreign internal) series-explode/who series-implode/who)
          (only-in polars/private/generic/core
                   dataframe? frame? lazyframe? series? wrap-lazyframe wrap-series)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c spliced)
+         (only-in polars/private/generic/expr-util ->col-expr ->operand-expr col-expr/c spliced)
          (only-in polars/private/generic/reshape collect-frame specs->exprs))
 
 (provide (contract-out
@@ -63,8 +62,7 @@
          (flat-named-contract 'at-least-one-expr-input (lambda (inputs) (pair? (spliced inputs))))))
 
 (define (inputs->exprs who inputs)
-  (map (lambda (input) (if (string? input) (col input) (->expr/who who input)))
-       (spliced inputs)))
+  (map (lambda (input) (->operand-expr who input)) (spliced inputs)))
 
 (define (extend-frame who x extend)
   (if (dataframe? x) (collect-frame who x extend) (wrap-lazyframe (extend x))))

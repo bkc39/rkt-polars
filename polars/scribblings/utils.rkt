@@ -50,7 +50,7 @@
                              non-empty-listof or/c)
                     (only-in threading ~> ~>>)
                     (except-in racket/base
-                               min max sort filter reverse and or not when
+                               min max sort filter reverse list-tail and or not when
                                + - * / > < >= <= = abs round floor sqrt exp log)))
 
 (provide (all-from-out scribble/manual)

@@ -8,6 +8,7 @@
                   [-> ->/c] ->* ->i and/c any/c contract-name contract-out flat-named-contract
                   integer-in non-empty-listof not/c or/c rename-contract)
          racket/match
+         syntax/parse/define
          (only-in polars/private/c-integer int32/c int64-max int64-min int64/c uint64-max uint64/c)
          polars/private/column-pattern
          (only-in polars/private/compat-ffi define-compat)
@@ -22,7 +23,10 @@
                   dtype-spec? nested-dtype->text nested-dtype-spec? normalize-dtype)
          (only-in polars/private/resource _str _str-list)
          (only-in polars/private/series zoned-temporal-encoder)
-         (only-in polars/private/temporal temporal-value-dtype))
+         (only-in polars/private/temporal temporal-value-dtype)
+         (for-syntax racket/base
+                     (only-in racket/string string-replace)
+                     (only-in racket/syntax format-id)))
 
 (provide (contract-out [expr->string (->/c Expr-ptr? string?)]
                        [drop-owned (->/c any/c void?)]
@@ -61,6 +65,13 @@
   #:property prop:custom-write
   (write-owned 'expr expr-dropped
                (lambda (e) (printed-or-placeholder 'expr (lambda () (expr->string/raw e))))))
+
+(define-syntax-parse-rule (define-reasoned-expr (name:id formal:id ...) type:expr)
+  #:with name/who (format-id #'name "~a/who" #'name)
+  #:with raw (format-id #'name "~a/raw" #'name)
+  #:with c-id (format-id #'name "~a" (string-replace (symbol->string (syntax-e #'name)) "-" "_"))
+  (define-reasoned (name formal ...) #:who-variant name/who
+    (define-compat raw type #:c-id c-id #:wrap (allocator expr-drop))))
 
 (define-owned-cpointer-type _LazyFrame-ptr lazyframe
   (define-compat lazyframe-drop/raw
@@ -302,8 +313,8 @@
    name))
 
 (module+ internal
-  (provide col expr->string expr-all expr-drop expr-dtype-col expr-exclude expr-exclude/who lit
-           lit-value/c
+  (provide col define-reasoned-expr expr->string expr-all expr-drop expr-dtype-col expr-exclude
+           expr-exclude/who lit lit-value/c
            multi-column-expr?
            expr-dtype-col-datetime-tz/raw expr-dtype-col-text/raw expr-lit-datetime-tz/raw
            expr-lit-temporal expr-lit-temporal/who))

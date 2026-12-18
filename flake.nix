@@ -14,7 +14,7 @@
         "aarch64-darwin"
       ];
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-      version = "0.4.1";
+      version = "0.4.2";
       rustVersion =
         (builtins.fromTOML (builtins.readFile ./rust/Cargo.toml)).package.version;
       # The Racket release this flake targets; nixpkgs supplies the actual
@@ -121,7 +121,7 @@
               lockFile = ./rust/Cargo.lock;
               # The tree of the bkc39/polars commit rust/Cargo.toml takes
               # every polars crate from; one hash covers them all.
-              outputHashes."polars-0.55.2" = "sha256-33vV5+Odve7N2HpnrQRvLPL6RxnIrgbNVWb7IQQDQz0=";
+              outputHashes."polars-0.55.2" = "sha256-C/SbYMTt+r+OqAJ3CY2o2Qvx9vQtGeCoxujoKrx6RE8=";
             };
 
             # polars' `nightly` feature (std::simd) on the pinned stable rustc,

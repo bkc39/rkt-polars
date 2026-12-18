@@ -80,10 +80,19 @@ reaches the node; Python 1.42.1's `engine="streaming"` sends it there and
 returns too many rows. In polars-io, the CSV reader makes an unclosed quote
 in a field a parse error (#347), and its line counter skips the comment
 lines after its last counted newline before it judges a last line without
-a newline (#335; see the `read-csv` facts for all three). Its polars-expr
-and polars-parquet carry upstream fixes (the `SortExpr` and `write-parquet`
-facts). The `polars-fork` flake check holds `Cargo.toml` and `Cargo.lock`
-to the one rev, and `polars/native-libs/BUILDING.md` has the mechanics.
+a newline (#335; see the `read-csv` facts for all three). Its polars-ops
+rechunks a list column once for both its offsets and its values in `is_in`
+(#433): upstream took the values unrechunked, so `is-in` against, or
+`list-contains` on, a sliced list column of several chunks compared the
+wrong rows, as Python 1.42.1 does. Its `list.slice`, `head` and `tail`
+(polars-expr's `dispatch/list.rs`, polars-ops' `slice_broadcast_list`) make
+a null offset or length a null row in a chunk of any length, and keep the
+element dtype when no row has a list (#430): upstream, and Python 1.42.1,
+take a one-row chunk's null length for the whole list and refuse its null
+offset. Its polars-expr and polars-parquet also carry upstream fixes (the
+`SortExpr` and `write-parquet` facts). The `polars-fork`
+flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
+`polars/native-libs/BUILDING.md` has the mechanics.
 
 The published package is the **`polars/` subdirectory** (the catalog source is
 this repo with `?path=polars`). Package metadata lives in `polars/info.rkt`,
@@ -109,8 +118,9 @@ roughly daily, not on each merge.
      and `dataframe-ops.rkt` (sorts, group-bys, joins, pivots);
    - `expr.rkt`, a facade over `expr-core.rkt` (columns, literals),
      `expr-ops.rkt` (operators, null and math functions), `expr-select.rkt`
-     (membership, gathers, sorts, slices), `expr-str.rkt`, `expr-dt.rkt`
-     and `lazyframe.rkt` (plans);
+     (membership, gathers, sorts, slices), `expr-list.rkt` (the `list-`
+     namespace and `element`), `expr-str.rkt`, `expr-dt.rkt` and
+     `lazyframe.rkt` (plans);
    - `dtype-spelling.rkt`, the dtype spellings `series #:dtype` and `cast`
      take (`dtype-spec?`, `flat-dtype-spec?`, `nested-dtype-spec?`,
      `normalize-dtype`); `expr.rkt` re-exports `dtype-spec?` through
@@ -149,13 +159,15 @@ roughly daily, not on each merge.
    `dataframe` wrapper structs with `prop:custom-write`, and verbs that
    dispatch at runtime on series / dataframe / expression / plain value. The
    operators `+ - * / > < >= <= = and or not xor when abs round floor sqrt exp
-   log filter sort min max first last reverse` **shadow `racket/base`** and fall
-   back to it on plain values. `~>` from `threading` is re-provided so
-   `(require polars)` is enough. `read-json` / `write-json` keep Python's
-   names (owner's decision, 2026-10-07), which the `json` library also
-   provides: `(require polars json)` fails with "identifier already
-   required", and `(prefix-in js: json)` or `(except-in json read-json
-   write-json)` is the fix the docs give.
+   log filter sort min max first last reverse list-tail` **shadow
+   `racket/base`** and fall back to it on plain values. `~>` from `threading`
+   is re-provided so `(require polars)` is enough. `read-json` / `write-json`
+   keep Python's names (owner's decision, 2026-10-07), which the `json`
+   library also provides: `(require polars json)` fails with "identifier
+   already required", and `(prefix-in js: json)` or `(except-in json
+   read-json write-json)` is the fix the docs give. `element` (#412) clashes
+   with the `element` of `xml` and of `scribble/core` the same way, and
+   `(except-in xml element)` is its fix.
 
 - **Layer 1 never requires layer 3.** No module directly under
   `polars/private/` but `generic.rkt` requires `generic.rkt`, a module under
@@ -288,7 +300,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   `#:who-variant` (as for the series operators) or else hidden. Its binding is
   a `define-compat` subform, or a `_fun` type ending in `_Series-ptr/null` or
   `_DataFrame-ptr/null`, from which it makes a hidden `name/raw` with that
-  type's `allocator`, at `#:c-id` or else the name with `_` for `-`. The slot
+  type's `allocator`, at `#:c-id` or else the name with `_` for `-`;
+  `define-reasoned-expr` (`expr-core.rkt`) does the same for a type ending in
+  `_Expr-ptr/null`. The slot
   is per OS thread and every Racket thread in a place shares one. Only wrap an
   entry point whose Rust side participates — today the `dataframe_read_*` /
   `dataframe_write_*` IO entry points, the `scan_*` family,
@@ -305,7 +319,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`series_copy_list`, `series_copy_struct`, `series_cell_text`), the nested
   verbs (`lazyframe_explode`, `lazyframe_unnest`, `expr_explode`,
   `expr_implode`, `expr_as_struct`, `expr_concat_list`, `series_explode`,
-  `series_implode`),
+  `series_implode`), the list namespace (`expr_element`,
+  `expr_list_{eval,agg,len,sum,mean,min,max,get,slice,tail,contains,sort,join}`)
+  and the element reductions it is composed with (`expr_unique`,
+  `expr_bool_any`, `expr_bool_all`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -1340,6 +1357,29 @@ it. Racket side: `define-compat` with `#:c-id`.
   records both under each keyword. `explode` and `unnest` unite their
   columns as a balanced tree (`selector_arg`), since Polars resolves a
   selector union by recursion and a chain of 14,000 overflowed the stack.
+- The `list-` functions, `list-eval` and `element` (#412) give Python 1.42.1's
+  columns, on an expression or a column name; a series is refused (#431), as
+  the `str-` functions refuse one. A string names a column as a position or a
+  count (`list-get`, `list-head`, `list-tail`, `list-slice`) and is a literal
+  as a value (`list-contains`, `list-join`), as in Python. A negative or null
+  literal length, and a float index, are contract violations, where Python
+  takes them; a column holding a negative one gives Polars' result, and one
+  holding a null a null row, in a chunk of any length (#430), where Python's
+  one-row chunk gives the whole list or raises. With no length, `list-slice`
+  from a column's offset of exactly -2^63 loses the last element, which Python
+  keeps. `list-tail` on a list or pair is `racket/base`'s, which drops
+  elements where the namespace's keeps them. `list-reverse`, `list-drop-nulls`
+  and `list-unique` are `list.eval`, and `list-n-unique`, `list-any` and
+  `list-all` `list.agg`, over `(element)`; `list-first`, `list-last` and
+  `list-head` are `get` and `slice`. `list-sum` of Int8, Int16, UInt8 or
+  UInt16 elements is Int64, and `list-n-unique` counts null as a value. Polars
+  evaluates a nested `list-eval` by recursion: about 250 levels overflow the
+  stack and end the process, as in Python. `list-agg` and the rest of Python's
+  namespace are #431. The parity table, `list-namespace-expected.rktd`,
+  records Polars' own faults (#430): `list-min` and `list-max` compare
+  categories by code; `list-contains` of a list or struct panics beside a null
+  row, `list-get` at -2^63 panics, and `list-join` on one row keeps only the
+  first of several separators.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads
