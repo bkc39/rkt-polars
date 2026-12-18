@@ -1450,8 +1450,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   row panics (A7); `arr-get` at -2^63 panics (A8) and from an index column
   holding null raises (A9); `arr-reverse` and `arr-unique` of a width-0
   nested array over several chunks panic (A10); an index series longer than
-  the frame gives extra rows (A11); `cast` from an Array of List to a List
-  of List after `when` panics where `arr->list` does not (A12). For structs,
+  the frame gives extra rows (A11). `cast` from an Array of List to a List
+  of List after `when`, which panics in Python 1.42.1 (A12), is right on
+  0.55.2 and has a test. For structs,
   `struct-json-encode` of a binary field panics (S2), and a field named `*` panics in
   `struct-field` and `struct-unnest` (S3).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a

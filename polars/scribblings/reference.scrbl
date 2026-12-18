@@ -2484,8 +2484,7 @@ stations
   An Array column as a List one, and a List column as an Array of
   @racket[width] (@tt{.arr.to_list}, @tt{.list.to_array}), which raises
   unless every list has that length. @racket[cast] to a full nested dtype does
-  the same, but while #436 stands it raises on some masked arrays of lists
-  where @racket[arr->list] does not. @tt{math/array} also provides
+  the same. @tt{math/array} also provides
   a @racket[list->array]; see @secref["fluent-shadowing"].
 
   @examples[#:eval ev

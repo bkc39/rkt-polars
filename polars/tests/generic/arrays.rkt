@@ -387,6 +387,17 @@
     (check-refused '(select short (list->array "l" 3)) 'select
                    "not all elements have the specified width 3"))
 
+  (test-case "a cast from a masked Array of List to a List of List keeps its rows"
+    (define masked-lists
+      '(select (dataframe [v (list (vector '(1) '(2)) (vector '(3) '(4)) (vector '(5) polars-null))
+                             #:dtype '(array (list i64) 2)]
+                          [m '(#t #f #t)])
+               (alias (otherwise (then (when (col "m")) (col "v")) polars-null) "v")))
+    (define expected `(("v" (list (list int64)) (((1) (2)) ,N ((5) ,N)))))
+    (check-equal? (columns-of (run `(select ,masked-lists (cast "v" '(list (list i64))))))
+                  expected)
+    (check-equal? (columns-of (run `(select ,masked-lists (arr->list "v")))) expected))
+
   (define (check-contract-refusal form expected)
     (match-define (list verb _ ...) form)
     (check-exn (lambda (e)
