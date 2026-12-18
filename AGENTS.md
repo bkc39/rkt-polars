@@ -100,7 +100,13 @@ false or dropped the row; and struct `rename_fields` with the wrong number
 of names is a `SchemaMismatch` error (polars-plan and polars-expr), where
 upstream dropped or kept fields silently. The fork's `arr.to_struct` with
 fields raises on a count mismatch too, where upstream warned; nothing binds
-it yet. Its polars-expr and polars-parquet also carry upstream fixes (the
+it yet. polars-json's struct and fixed-size-list serializers read null
+rows from the same offset as their values, so `struct-json-encode`,
+`write-json` and `write-ndjson` of a sliced List of Arrays or of Structs
+put nulls on the right rows, where upstream and Python 1.42.1's
+`json_encode` read them from row 0; and `from_aligned_values` builds a
+width-0 Array from the physical dtype, so `arr-eval` over a width-0 date or
+categorical array no longer panics. Its polars-expr and polars-parquet also carry upstream fixes (the
 `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
