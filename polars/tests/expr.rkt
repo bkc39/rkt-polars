@@ -23,15 +23,20 @@
                     lazyframe-collect lazyframe-filter lazyframe-group-by-agg lazyframe-select
                     lazyframe-unique lazyframe-with-columns null-behavior/c rank-method/c)
            (only-in (submod polars/private/expr internal)
-                    call-with-plan collect-plan/who expr-as-struct/who expr-bool-all/who
-                    expr-bool-any/who expr-cast-text/raw expr-concat-list/who expr-diff
+                    call-with-plan collect-plan/who expr-arr-agg/who expr-arr-contains/who
+                    expr-arr-eval/who expr-arr-get/who expr-arr-join/who expr-arr-len/who
+                    expr-arr-max/who expr-arr-mean/who expr-arr-min/who expr-arr-slice/who
+                    expr-arr-sort/who expr-arr-sum/who expr-arr-tail/who expr-arr-to-list/who
+                    expr-as-struct/who expr-bool-all/who expr-bool-any/who expr-cast-text/raw expr-concat-list/who expr-diff
                     expr-element/who expr-explode/who expr-forward-fill expr-head
                     expr-implode/who expr-list-agg/who expr-list-contains/who
                     expr-list-eval/who expr-list-get/who expr-list-join/who expr-list-len/who
                     expr-list-max/who expr-list-mean/who expr-list-min/who
                     expr-list-slice/who expr-list-sort/who expr-list-sum/who
-                    expr-list-tail/who expr-rank expr-round expr-shift expr-slice expr-sort
-                    expr-sort-by expr-std expr-tail expr-unique/who expr-var lazyframe-explain
+                    expr-list-tail/who expr-list-to-array/who expr-rank expr-round expr-shift expr-slice expr-sort
+                    expr-sort-by expr-std expr-struct-field-by-index/who expr-struct-field/who
+                    expr-struct-json-encode/who expr-struct-rename-fields/who expr-tail
+                    expr-unique/who expr-var lazyframe-explain
                     lazyframe-explode/who lazyframe-head lazyframe-join lazyframe-slice
                     lazyframe-sort lazyframe-tail lazyframe-unnest/who rank-methods)
            (only-in polars/private/expr-core
@@ -1224,6 +1229,43 @@
                      (lambda () (apply entry 'test (list-set args position #f)))
                      (format "~a ~a" entry position)))
         (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
+
+  (test-case "the array and struct entry points release their results once, and nothing when refused"
+    (define x (col "x"))
+    (define entries
+      (list (list expr-arr-len/who x)
+            (list expr-arr-sum/who x)
+            (list expr-arr-mean/who x)
+            (list expr-arr-min/who x)
+            (list expr-arr-max/who x)
+            (list expr-arr-to-list/who x)
+            (list expr-arr-get/who x x #t)
+            (list expr-arr-slice/who x x x #f)
+            (list expr-arr-tail/who x x #f)
+            (list expr-arr-contains/who x x #t)
+            (list expr-arr-sort/who x #t #f)
+            (list expr-arr-join/who x x #t)
+            (list expr-arr-eval/who x x #f)
+            (list expr-arr-agg/who x x)
+            (list expr-list-to-array/who x 2)
+            (list expr-struct-field/who x '("a" "b"))
+            (list expr-struct-field-by-index/who x -1)
+            (list expr-struct-rename-fields/who x '("a"))
+            (list expr-struct-json-encode/who x)))
+    (for ([row (in-list entries)])
+      (match-define (list entry args ...) row)
+      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
+                    (format "~a" entry)))
+    (for ([row (in-list entries)])
+      (match-define (list entry args ...) row)
+      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
+        (define (refuse)
+          (check-exn exn:fail?
+                     (lambda () (apply entry 'test (list-set args position #f)))
+                     (format "~a ~a" entry position)))
+        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
+    (check-exn #rx"^test: .*struct.field needs a name"
+               (lambda () (expr-struct-field/who 'test x '()))))
 
   (test-case "a malformed nested dtype is the caller's contract violation at expr-dtype-col"
     (define (refuse-all)
