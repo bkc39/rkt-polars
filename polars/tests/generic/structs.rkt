@@ -159,7 +159,7 @@
         [(list _ (and dtype (list 'struct _ _ ...)) cells)
          (define df (dataframe ["s" cells #:dtype dtype]))
          (define n (height df))
-         (for ([copy (in-list (list (slice df 1 n) (tail df (sub1 n))
+         (for ([copy (in-list (list (slice df 1 n) (tail df (max 0 (sub1 n)))
                                     (collect (slice (lazy df) 1 n))))])
            (define encoded (series->list (ref (select copy (struct-json-encode "s")) "s")))
            (for ([text (in-list encoded)] [row (in-list (series->list (ref copy "s")))])
