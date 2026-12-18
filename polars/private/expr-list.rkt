@@ -36,9 +36,3 @@
 
 (define-reasoned-expr (expr-list-to-array e width)
   (_fun _Expr-ptr _size -> _Expr-ptr/null))
-
-(module+ internal
-  (provide expr-element/who expr-list-agg/who expr-list-contains/who expr-list-eval/who
-           expr-list-get/who expr-list-join/who expr-list-len/who expr-list-max/who
-           expr-list-mean/who expr-list-min/who expr-list-slice/who expr-list-sort/who
-           expr-list-sum/who expr-list-tail/who expr-list-to-array/who))

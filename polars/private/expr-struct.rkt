@@ -16,7 +16,3 @@
   (_fun _Expr-ptr _str-list -> _Expr-ptr/null))
 
 (define-unary-exprs expr-struct-json-encode)
-
-(module+ internal
-  (provide expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
-           expr-struct-rename-fields/who))

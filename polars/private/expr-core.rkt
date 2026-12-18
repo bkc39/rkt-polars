@@ -70,8 +70,10 @@
   #:with name/who (format-id #'name "~a/who" #'name)
   #:with raw (format-id #'name "~a/raw" #'name)
   #:with c-id (format-id #'name "~a" (string-replace (symbol->string (syntax-e #'name)) "-" "_"))
-  (define-reasoned (name formal ...) #:who-variant name/who
-    (define-compat raw type #:c-id c-id #:wrap (allocator expr-drop))))
+  (begin
+    (define-reasoned (name formal ...) #:who-variant name/who
+      (define-compat raw type #:c-id c-id #:wrap (allocator expr-drop)))
+    (module+ internal (provide name/who))))
 
 (define-syntax-parse-rule (define-unary-exprs name:id ...)
   (begin (define-reasoned-expr (name e) (_fun _Expr-ptr -> _Expr-ptr/null)) ...))

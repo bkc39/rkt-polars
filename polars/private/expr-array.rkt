@@ -31,9 +31,3 @@
 
 (define-reasoned-expr (expr-arr-agg e evaluation)
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
-
-(module+ internal
-  (provide expr-arr-agg/who expr-arr-contains/who expr-arr-eval/who expr-arr-get/who
-           expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
-           expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
-           expr-arr-tail/who expr-arr-to-list/who))
