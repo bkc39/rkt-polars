@@ -4,7 +4,6 @@
   (require gregor
            rackunit
            (only-in racket/contract/base contract-name or/c)
-           (only-in racket/list list-set)
            (only-in racket/match match-define)
            (only-in racket/string string-contains? string-prefix?)
            (only-in polars/private/c-integer int32/c int64/c size/c uint32/c uint64/c uint8/c)
@@ -22,7 +21,13 @@
                     expr-pow expr-reverse expr-sign expr-sub expr-sum expr-when expr-xor
                     lazyframe-collect lazyframe-filter lazyframe-group-by-agg lazyframe-select
                     lazyframe-unique lazyframe-with-columns null-behavior/c rank-method/c)
-           (submod polars/private/expr internal)
+           (only-in (submod polars/private/expr internal)
+                    call-with-plan collect-plan/who expr-as-struct/who expr-cast-text/raw
+                    expr-concat-list/who expr-diff expr-explode/who expr-forward-fill expr-head
+                    expr-implode/who expr-rank expr-round expr-shift expr-slice expr-sort
+                    expr-sort-by expr-std expr-tail expr-var lazyframe-explain lazyframe-explode/who
+                    lazyframe-head lazyframe-join lazyframe-slice lazyframe-sort lazyframe-tail
+                    lazyframe-unnest/who rank-methods)
            (only-in polars/private/expr-core
                     Expr-ptr? LazyFrame-ptr? col expr-alias expr-drop expr-drop-count
                     expr-dtype-col expr-lit-i32
@@ -1180,74 +1185,6 @@
                    (lambda () (apply verb 'test args))
                    (format "~a" verb)))
       (check-equal? (drops-during count refuse) 0 (format "~a" verb))))
-
-  (test-case "the list entry points release their results once, and nothing when refused"
-    (define x (col "x"))
-    (define list-entries
-      (list (list expr-element/who)
-            (list expr-list-eval/who x x)
-            (list expr-list-agg/who x x)
-            (list expr-list-len/who x)
-            (list expr-list-sum/who x)
-            (list expr-list-mean/who x)
-            (list expr-list-min/who x)
-            (list expr-list-max/who x)
-            (list expr-list-get/who x x #t)
-            (list expr-list-slice/who x x x)
-            (list expr-list-tail/who x x)
-            (list expr-list-contains/who x x #t)
-            (list expr-list-sort/who x #t #f)
-            (list expr-list-join/who x x #t)
-            (list expr-unique/who x #t)
-            (list expr-bool-any/who x #t)
-            (list expr-bool-all/who x #t)))
-    (for ([row (in-list list-entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry)))
-    (for ([row (in-list (cdr list-entries))])
-      (match-define (list entry args ...) row)
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
-          (check-exn exn:fail?
-                     (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
-
-  (test-case "array and struct entries release a result once, and nothing when refused"
-    (define x (col "x"))
-    (define entries
-      (list (list expr-arr-len/who x)
-            (list expr-arr-sum/who x)
-            (list expr-arr-mean/who x)
-            (list expr-arr-min/who x)
-            (list expr-arr-max/who x)
-            (list expr-arr-to-list/who x)
-            (list expr-arr-get/who x x #t)
-            (list expr-arr-slice/who x x x #f)
-            (list expr-arr-tail/who x x #f)
-            (list expr-arr-contains/who x x #t)
-            (list expr-arr-sort/who x #t #f)
-            (list expr-arr-join/who x x #t)
-            (list expr-arr-eval/who x x #f)
-            (list expr-arr-agg/who x x)
-            (list expr-list-to-array/who x 2)
-            (list expr-struct-field/who x '("a" "b"))
-            (list expr-struct-field-by-index/who x -1)
-            (list expr-struct-rename-fields/who x '("a"))
-            (list expr-struct-json-encode/who x)))
-    (for ([row (in-list entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry))
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
-          (check-exn exn:fail?
-                     (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
-    (check-exn #rx"^test: .*struct.field needs a name"
-               (lambda () (expr-struct-field/who 'test x '()))))
 
   (test-case "a malformed nested dtype is the caller's contract violation at expr-dtype-col"
     (define (refuse-all)

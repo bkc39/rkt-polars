@@ -206,10 +206,13 @@
   (define ((joined ignore-nulls) cell)
     (if (and (not ignore-nulls) (member N cell)) N (string-join (present cell) "-")))
 
-  (define (as-vector f) (lambda (cell) (list->vector (f cell))))
+  (define ((as-vector f) cell)
+    (list->vector (f cell)))
 
-  (define nonempty (lambda (width) (positive? width)))
-  (define any-width (lambda (width) #t))
+  (define (nonempty width)
+    (positive? width))
+  (define (any-width width)
+    #t)
 
   (define counterparts
     (append
@@ -288,7 +291,7 @@
     (with-handlers ([exn:fail? exn-message]) (columns-of (select df (run form)))))
 
   (define (twin f)
-    (list `(,(string->symbol (format "arr-~a" f)) "v")
+    (list (list (string->symbol (format "arr-~a" f)) "v")
           `(,(string->symbol (format "list-~a" f)) (arr->list "v"))))
 
   (define twins

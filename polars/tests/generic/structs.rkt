@@ -81,8 +81,8 @@
                 (generated-cases 60 #:seed 414 #:kinds '(struct list) #:min-fields 1)))
 
   (define (fields-of df)
-    (match (dtype (ref df "s"))
-      [(cons 'struct fields) (map car fields)]))
+    (match-define (cons 'struct fields) (dtype (ref df "s")))
+    (map car fields))
 
   (define (join-masked df)
     (join (dataframe ["k" '(0 1) #:dtype 'i32]) (with-columns df (alias (lit 0) "k"))

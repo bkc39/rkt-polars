@@ -30,7 +30,8 @@
 (define compile-omit-files '("private/install-compat.rkt"))
 
 (define test-timeouts
-  '(("tests/generic/core.rkt" 600)
+  '(("tests/expr-nested-entries.rkt" 300)
+    ("tests/generic/core.rkt" 600)
     ("tests/generic/csv-options.rkt" 900)))
 
 ;; scribblings/polars.scrbl includes every other chapter, so its run alone
