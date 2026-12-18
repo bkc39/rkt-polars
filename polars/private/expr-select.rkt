@@ -340,6 +340,5 @@
     [else (error '->key-expr "expected string or Expr-ptr, got ~v" v)]))
 
 (module+ internal
-  (provide expr-as-struct/who expr-bool-all/who expr-bool-any/who expr-concat-list/who
-           expr-explode/who expr-head expr-implode/who expr-rank expr-slice expr-sort expr-sort-by
-           expr-std expr-tail expr-unique/who expr-var rank-methods))
+  (provide expr-head expr-rank expr-slice expr-sort expr-sort-by expr-std expr-tail expr-var
+           rank-methods))

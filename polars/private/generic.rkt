@@ -39,6 +39,8 @@
          polars/private/generic/meta
          polars/private/generic/nested
          polars/private/generic/lists
+         polars/private/generic/arrays
+         polars/private/generic/structs
          (only-in polars/private/generic/dtype define-enum))
 
 (provide series series? series->string
@@ -90,7 +92,12 @@
          list-get list-first list-last list-head list-tail list-slice
          list-contains list-any list-all
          list-sort list-reverse list-unique list-drop-nulls list-join
-         list-eval element
+         list-eval list->array element
+         arr-len arr-sum arr-mean arr-min arr-max arr-n-unique
+         arr-get arr-first arr-last arr-head arr-tail arr-slice
+         arr-contains arr-any arr-all
+         arr-sort arr-reverse arr-unique arr-join arr-eval arr->list
+         struct-field struct-unnest struct-fields struct-rename-fields struct-json-encode
          rename rename! clone series-clone
          then otherwise else-when
          all exclude

@@ -138,3 +138,14 @@ pub extern "C" fn expr_list_join(
         Ok(e.clone().list().join(separator.clone(), ignore_nulls != 0))
     })
 }
+
+#[no_mangle]
+pub extern "C" fn expr_list_to_array(
+    e: *const Expr,
+    width: usize,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().list().to_array(width))
+    })
+}

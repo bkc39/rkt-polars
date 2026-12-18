@@ -70,8 +70,13 @@
   #:with name/who (format-id #'name "~a/who" #'name)
   #:with raw (format-id #'name "~a/raw" #'name)
   #:with c-id (format-id #'name "~a" (string-replace (symbol->string (syntax-e #'name)) "-" "_"))
-  (define-reasoned (name formal ...) #:who-variant name/who
-    (define-compat raw type #:c-id c-id #:wrap (allocator expr-drop))))
+  (begin
+    (define-reasoned (name formal ...) #:who-variant name/who
+      (define-compat raw type #:c-id c-id #:wrap (allocator expr-drop)))
+    (module+ internal (provide name/who))))
+
+(define-syntax-parse-rule (define-unary-exprs name:id ...)
+  (begin (define-reasoned-expr (name e) (_fun _Expr-ptr -> _Expr-ptr/null)) ...))
 
 (define-owned-cpointer-type _LazyFrame-ptr lazyframe
   (define-compat lazyframe-drop/raw
@@ -313,8 +318,8 @@
    name))
 
 (module+ internal
-  (provide col define-reasoned-expr expr->string expr-all expr-drop expr-dtype-col expr-exclude
-           expr-exclude/who lit lit-value/c
+  (provide col define-reasoned-expr define-unary-exprs expr->string expr-all expr-drop
+           expr-dtype-col expr-exclude expr-exclude/who lit lit-value/c
            multi-column-expr?
            expr-dtype-col-datetime-tz/raw expr-dtype-col-text/raw expr-lit-datetime-tz/raw
            expr-lit-temporal expr-lit-temporal/who))

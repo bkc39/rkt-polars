@@ -1,6 +1,7 @@
 use super::test_util;
 use super::*;
 
+mod array;
 mod core;
 mod division;
 mod list;
@@ -8,6 +9,7 @@ mod meta;
 mod nested;
 mod selectors;
 mod sort;
+mod structs;
 mod temporal;
 
 fn column(name: &str) -> *mut Expr {

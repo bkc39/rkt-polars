@@ -2335,6 +2335,216 @@ stations
 (eval:error (select weather (element)))
 (eval:error (select weather (list-eval "temps" (col "city"))))]}
 
+@deftogether[(@defproc[(arr-len [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-sum [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-mean [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-min [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-max [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-n-unique [x col-expr/c]) Expr-ptr?])]{
+  One value per array of an Array column (@tt{.arr.len} to
+  @tt{.arr.n_unique}), as the @racket[list-len] family gives per list. A
+  null array gives null. Only @racket[arr-len] and @racket[arr-n-unique]
+  count nulls. While #436 stands, @racket[arr-min] and @racket[arr-max] read
+  numbers only, and they and @racket[arr-sum] raise on a width-0 array;
+  @racket[(list-max (arr->list e))] reads any element.
+
+  @examples[#:eval ev
+(define readings
+  (dataframe [station '("Oslo" "Rome" "Bern")]
+             [temps (list (vector 3 7 polars-null) (vector 21 25 23) polars-null)
+                    #:dtype '(array i64 3)]))
+(select readings "station"
+        (alias (arr-len "temps") "n")
+        (alias (arr-max "temps") "max")
+        (alias (arr-mean "temps") "mean"))
+(select readings
+        (alias (arr-sum "temps") "sum")
+        (alias (arr-min "temps") "min")
+        (alias (arr-n-unique "temps") "distinct"))
+(eval:error (select readings (arr-len "station")))]}
+
+@deftogether[(@defproc[(arr-get [x col-expr/c]
+                                [index (or/c int64/c col-expr/c)]
+                                [#:null-on-oob null-on-oob boolean? #f])
+                       Expr-ptr?]
+              @defproc[(arr-first [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-last [x col-expr/c]) Expr-ptr?])]{
+  The element of each array at @racket[index] (@tt{.arr.get},
+  @tt{.arr.first}, @tt{.arr.last}), counting as @racket[list-get] does; a
+  string names a column of indices. A literal index past the width raises,
+  null rows included, unless @racket[#:null-on-oob #t]. While #436 stands, a
+  null in an index column raises as if out of bounds.
+
+  @examples[#:eval ev
+(select readings
+        (alias (arr-get "temps" 1) "second")
+        (alias (arr-first "temps") "first")
+        (alias (arr-last "temps") "last"))
+(eval:error (select readings (arr-get "temps" 3)))]}
+
+@deftogether[(@defproc[(arr-head [x col-expr/c]
+                                 [n (or/c nonnegative-int64/c col-expr/c) 5]
+                                 [#:as-array as-array boolean? #f])
+                       Expr-ptr?]
+              @defproc[(arr-tail [x col-expr/c]
+                                 [n (or/c nonnegative-int64/c col-expr/c) 5]
+                                 [#:as-array as-array boolean? #f])
+                       Expr-ptr?]
+              @defproc[(arr-slice [x col-expr/c]
+                                  [offset (or/c int64/c col-expr/c)]
+                                  [length (or/c #f nonnegative-int64/c col-expr/c) #f]
+                                  [#:as-array as-array boolean? #f])
+                       Expr-ptr?])]{
+  Parts of each array, as @racket[list-head], @racket[list-tail] and
+  @racket[list-slice] take them (@tt{.arr.head}, @tt{.arr.tail},
+  @tt{.arr.slice}), as a List column. With @racket[#:as-array #t] they give
+  an Array of the width the counts fix, so the counts must be literals; while
+  #436 stands that also needs a column without null rows.
+
+  @examples[#:eval ev
+(select readings
+        (alias (arr-head "temps" 2) "head")
+        (alias (arr-tail "temps" 1) "tail")
+        (alias (arr-slice "temps" 1) "rest"))
+(select (drop-nulls readings) (arr-head "temps" 2 #:as-array #t))
+(eval:error (arr-head "temps" "n" #:as-array #t))]}
+
+@deftogether[(@defproc[(arr-contains [x col-expr/c]
+                                     [item (or/c Expr-ptr? lit-value/c)]
+                                     [#:nulls-equal nulls-equal boolean? #t])
+                       Expr-ptr?]
+              @defproc[(arr-any [x col-expr/c]
+                                [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?]
+              @defproc[(arr-all [x col-expr/c]
+                                [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?])]{
+  As @racket[list-contains], @racket[list-any] and @racket[list-all], on each
+  array (@tt{.arr.contains}, @tt{.arr.any}, @tt{.arr.all}). While #436
+  stands, @racket[arr-contains] on arrays of lists, arrays or structs raises
+  when a row is null.
+
+  @examples[#:eval ev
+(define hot (arr-eval "temps" (> (element) 20)))
+(select readings
+        (alias (arr-contains "temps" 21) "has 21")
+        (alias (arr-any hot) "any")
+        (alias (arr-all hot) "all"))
+(eval:error (select readings (arr-contains "temps" "21")))]}
+
+@deftogether[(@defproc[(arr-sort [x col-expr/c]
+                                 [#:descending descending boolean? #f]
+                                 [#:nulls-last nulls-last boolean? #f])
+                       Expr-ptr?]
+              @defproc[(arr-reverse [x col-expr/c]) Expr-ptr?]
+              @defproc[(arr-unique [x col-expr/c]
+                                   [#:maintain-order maintain-order boolean? #f])
+                       Expr-ptr?])]{
+  Each array sorted, reversed, or without its repeated elements
+  (@tt{.arr.sort}, @tt{.arr.reverse}, @tt{.arr.unique}), as the
+  @racket[list-sort] family. The first two keep the width;
+  @racket[arr-unique] gives a List.
+
+  @examples[#:eval ev
+(select readings
+        (alias (arr-sort "temps" #:descending #t #:nulls-last #t) "sorted")
+        (alias (arr-reverse "temps") "reversed")
+        (alias (arr-unique "temps" #:maintain-order #t) "distinct"))
+(eval:error (select readings (arr-sort "station")))]}
+
+@defproc[(arr-join [x col-expr/c]
+                   [separator (or/c string? Expr-ptr?)]
+                   [#:ignore-nulls ignore-nulls boolean? #t])
+         Expr-ptr?]{
+  One string per array of strings (@tt{.arr.join}), as @racket[list-join].
+
+  @examples[#:eval ev
+(define codes
+  (dataframe [c (list (vector "a" "b") (vector "c" polars-null) polars-null)
+                #:dtype '(array str 2)]))
+(select codes (arr-join "c" "-") (alias (arr-join "c" "-" #:ignore-nulls #f) "strict"))
+(eval:error (select readings (arr-join "temps" "-")))]}
+
+@defproc[(arr-eval [x col-expr/c]
+                   [evaluation Expr-ptr?]
+                   [#:as-list as-list boolean? #f])
+         Expr-ptr?]{
+  Runs @racket[evaluation] over the elements of each array
+  (@tt{.arr.eval}), where @racket[(element)] stands for them. The result is
+  an Array of the same width, so @racket[evaluation] must keep the length;
+  with @racket[#:as-list #t] it is a List and any expression works.
+
+  @examples[#:eval ev
+(select readings (arr-eval "temps" (+ (/ (* (element) 9) 5.0) 32)))
+(select readings (arr-eval "temps" (filter (element) (> (element) 5)) #:as-list #t))
+(eval:error (select readings (arr-eval "temps" (sum (element)))))]}
+
+@deftogether[(@defproc[(arr->list [x col-expr/c]) Expr-ptr?]
+              @defproc[(list->array [x col-expr/c] [width size/c]) Expr-ptr?])]{
+  An Array column as a List one, and a List column as an Array of
+  @racket[width] (@tt{.arr.to_list}, @tt{.list.to_array}), which raises
+  unless every list has that length. @racket[cast] to a full nested dtype does
+  the same. @tt{math/array} also provides
+  a @racket[list->array]; see @secref["fluent-shadowing"].
+
+  @examples[#:eval ev
+(select readings (list->array (arr->list "temps") 3))
+(eval:error (select readings (list->array "temps" 3)))]}
+
+@deftogether[(@defproc[(struct-field [x col-expr/c]
+                                     [spec (or/c string? regexp? (listof (or/c string? regexp?)) int64/c)]
+                                     ...+)
+                       Expr-ptr?]
+              @defproc[(struct-unnest [x (or/c struct-series/c col-expr/c)])
+                       (or/c dataframe? Expr-ptr?)])]{
+  The fields of a Struct column as columns (@tt{.struct.field},
+  @tt{.struct.unnest}). A @racket[spec] is a field name, @racket["*"], a
+  @tt{^...$} pattern or a regexp, as @racket[col] takes them, and a list of
+  them is spliced; an integer alone picks a field by position, negative from
+  the end (@tt{s.struct[i]}). Several fields come in the struct's order, not
+  the arguments'. A field named as a column beside it clashes in
+  @racket[select]. On a struct series, a series whose dtype is a Struct
+  (@racket[struct-series/c]), @racket[struct-unnest] gives a frame.
+  While #436 stands, @racket["*"] and @racket[struct-unnest] raise on a
+  field named @racket["*"].
+
+  @examples[#:eval ev
+(define people
+  (dataframe [person (list (hash "name" "Ann" "age" 31) (hash "name" "Bob" "age" polars-null)
+                           polars-null)]))
+(select people (struct-field "person" "name"))
+(select people (struct-unnest "person"))
+(select people (struct-field "person" #rx"^n"))
+(struct-unnest (ref people "person"))
+(eval:error (select people (struct-field "person" "height")))]}
+
+@defproc[(struct-fields [s struct-series/c]) (listof string?)]{
+  The field names of a struct series (@tt{Series.struct.fields}). An
+  expression's are known only once a frame is given: take the
+  @racket[dtype] of the selected column.
+
+  @examples[#:eval ev
+(struct-fields (ref people "person"))
+(eval:error (struct-fields (series '(1))))]}
+
+@defproc[(struct-rename-fields [x col-expr/c] [names (listof string?)]) Expr-ptr?]{
+  The struct with its fields renamed in order (@tt{.struct.rename_fields}).
+  @racket[names] are distinct, one per field: a different count raises when
+  the plan runs.
+
+  @examples[#:eval ev
+(select people (struct-rename-fields "person" '("years" "who")))
+(eval:error (struct-rename-fields "person" '("x" "x")))]}
+
+@defproc[(struct-json-encode [x col-expr/c]) Expr-ptr?]{
+  Each row as a JSON string (@tt{.struct.json_encode}): an object per
+  struct, @racket["null"] for a null row, and @tt{null} for NaN. While #436
+  stands, a binary field raises.
+
+  @examples[#:eval ev
+(select people (struct-json-encode "person"))
+(eval:error (struct-json-encode 'person))]}
+
 @subsection[#:tag "fluent-shadowing"]{Shadowed bindings}
 
 @racket[(require polars)] re-exports a handful of generic operations whose names
@@ -2342,7 +2552,8 @@ also live in @racketmodname[racket/base] (@racket[min], @racket[max],
 @racket[sort], @racket[filter], @racket[list-tail], @racket[>], @racket[<],
 @racket[>=], @racket[<=], @racket[=]) and in @racketmodname[racket/list]
 (@racket[first], @racket[last], @racket[count], @racket[group-by]);
-@racketmodname[xml] and @tt{scribble/core} also provide @racket[element]. Under
+@racketmodname[xml] and @tt{scribble/core} also provide @racket[element], and
+@tt{math/array} provides @racket[list->array]. Under
 @hash-lang[] @racketmodname[racket/base] this is seamless — these names are
 either not bound (so polars simply provides them) or bound only by the module
 @emph{language} (which an explicit @racket[require] silently shadows), and the
@@ -2366,6 +2577,9 @@ Resolve it with the usual @racket[require] sub-forms:
 
 (code:comment "keep polars' element, drop xml's:")
 (require (except-in xml element) polars)
+
+(code:comment "keep polars' list->array, drop math/array's:")
+(require (except-in math/array list->array) polars)
 ]
 
 @section[#:tag "ref-series"]{Series}
@@ -2844,13 +3058,14 @@ series element keeps its dtype, and a vector is a List row, so an Array needs
 @racket[#:dtype]. A value that does not fit its position is refused by a
 one-line contract error without blame, naming the position as a skeleton
 such as @racket['(list _)]. A Parquet file keeps every nested
-dtype but a struct with no fields; NDJSON keeps lists and structs, reads an
-Array back as a List, and writes every Array row after a null row as nulls
-(#425). Values read back as in @secref["ref-series-convert"].
+dtype but a struct with no fields; NDJSON keeps lists and structs and reads
+an Array back as a List. Values read back as in @secref["ref-series-convert"].
 @racket[as-struct], @racket[concat-list] and @racket[implode] build one from
 flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
 from @racket[list-len] to @racket[list-eval] work on the lists of a List
-column; an Array column needs a @racket[cast] to a List first.
+column, those from @racket[arr-len] to @racket[arr->list] on the arrays of an
+Array column, and those from @racket[struct-field] to
+@racket[struct-json-encode] on the fields of a Struct column.
 
 @examples[#:eval ev #:label #f
 (define grouped

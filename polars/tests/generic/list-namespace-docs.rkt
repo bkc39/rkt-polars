@@ -4,32 +4,14 @@
   (require rackunit
            racket/match
            racket/runtime-path
-           (only-in racket/list append-map splitf-at)
            (only-in polars polars-null)
-           (only-in polars/tests/generic/frame-table columns-of make-runner)
-           (only-in polars/tests/test-helpers contract-violation-of read-manual who-prefix))
-
-  (define-runtime-path reference-path "../../scribblings/reference.scrbl")
+           (only-in polars/tests/generic/frame-table
+                    columns-of make-runner manual-definitions manual-runner)
+           (only-in polars/tests/test-helpers contract-violation-of who-prefix))
 
   (define N polars-null)
 
-  (define (definitions form)
-    (match form
-      [(list 'define (? symbol? name) value) (list (list name value))]
-      [(list 'define-enum name _ ...) (list (list name #f))]
-      [(list parts ...) (append-map definitions parts)]
-      [_ '()]))
-
-  ;; The section's definitions as the manual's evaluator reads them: a name bound earlier
-  ;; in the reference cannot head a bare dataframe clause.
-  (define-values (earlier section)
-    (splitf-at (definitions (read-manual reference-path))
-               (match-lambda [(list name _) (not (eq? name 'weather))])))
-
-  (define run
-    (make-runner
-     (append (map (match-lambda [(list name _) (list name #f)]) earlier)
-             (filter (match-lambda [(list name _) (memq name '(weather warm posts))]) section))))
+  (define run (manual-runner 'weather 'city '(weather warm posts)))
 
   (test-case "the reference and example 78 give what they show"
     (for ([row (in-list
@@ -101,9 +83,10 @@
 
   (define run-guide
     (make-runner
-     (filter (match-lambda [(list name _) (memq name '(weather result result2 weather-by-day
-                                                                rank-pct))])
-             (definitions (read-manual guide-path)))
+     (filter (match-lambda [(list name _) (memq name '(weather result result2 families ages
+                                                                weather-by-day rank-pct
+                                                                favourites))])
+             (manual-definitions guide-path))
      #:require '(gregor)))
 
   (test-case "the guide's lists section gives what Python's lists_and_arrays.py does"
@@ -120,6 +103,15 @@
                     ("children_ages" (list int64) ((5 7) () () (8 11 18)))
                     ("medical_appointments" (list (datetime microseconds #f))
                                             (() () () (,(run-guide '(datetime 2022 5 22 16 30))))))]
+                  [(dataframe
+                    [bit_flags '(#(#t #t #t #t #f) #(#f #t #t #t #t)) #:dtype '(array bool 5)]
+                    [tic_tac_toe '(#(#(" " "x" "o") #(" " "x" " ") #("o" "x" " "))
+                                   #(#("o" "x" "x") #(" " "o" "x") #(" " " " "o")))
+                                 #:dtype '(array (array str 3) 3)])
+                   (("bit_flags" (array boolean 5) (#(#t #t #t #t #f) #(#f #t #t #t #t)))
+                    ("tic_tac_toe" (array (array string 3) 3)
+                                   (#(#(" " "x" "o") #(" " "x" " ") #("o" "x" " "))
+                                    #(#("o" "x" "x") #(" " "o" "x") #(" " " " "o")))))]
                   [(select (explode weather "temperatures" #:empty-as-null #f) "temperatures")
                    (("temperatures" string
                                     ("20" "5" "5" "E1" "7" "13" "19" "9" "6" "20"
@@ -143,6 +135,20 @@
                                          ("22" "24"))))]
                   [(select result "errors") (("errors" uint32 (1 4 1 3 2)))]
                   [(select result2 "errors") (("errors" uint32 (1 4 1 3 2)))]
+                  [(select families
+                           (~> "children"
+                               (list-eval (~> (element)
+                                              (sort-by #:by (struct-field (element) "age")
+                                                       #:descending #t)
+                                              (struct-field "name")))
+                               (alias "names_by_age"))
+                           (alias (list-min ages) "min_age")
+                           (alias (list-max ages) "max_age"))
+                   (("names_by_age" (list string)
+                                    (("Averill" "Anne") ("Brandon" "Branson" "Brooke") ("Camila")
+                                     ("Dina" "Doyle" "Dennis")))
+                    ("min_age" int64 (5 9 19 8))
+                    ("max_age" int64 (7 12 19 18)))]
                   [(~> weather-by-day
                        (with-columns (alias (concat-list (exclude (all) "station")) "all_temps"))
                        (select (~> "all_temps" (list-eval rank-pct) (alias "temps_rank"))))
@@ -150,7 +156,19 @@
                                   ((0.33 1.0 0.67) (0.83 0.83 0.33) (1.0 0.67 0.33)
                                    (0.67 1.0 0.33) (0.33 1.0 0.67) (0.67 1.0 0.33)
                                    (0.33 1.0 0.67) (1.0 0.67 0.33) (1.0 0.67 0.33)
-                                   (0.33 0.67 1.0))))]))])
+                                   (0.33 0.67 1.0))))]
+                  [(select favourites
+                           (alias (arr-join "first_last" " ") "name")
+                           (arr-sort "fav_numbers")
+                           (alias (arr-max "fav_numbers") "largest_fav")
+                           (alias (arr-sum "fav_numbers") "summed")
+                           (alias (arr-contains "fav_numbers" 3) "likes_3"))
+                   (("name" string ("Anne Adams" "Brandon Branson" "Camila Campbell"
+                                    "Dennis Doyle"))
+                    ("fav_numbers" (array int32 3) (#(0 1 42) #(2 3 5) #(13 21 34) #(3 7 73)))
+                    ("largest_fav" int32 (42 5 34 73))
+                    ("summed" int32 (43 10 68 83))
+                    ("likes_3" boolean (#f #t #f #t)))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run-guide form)) expected))))

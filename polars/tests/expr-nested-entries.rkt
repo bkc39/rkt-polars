@@ -1,0 +1,87 @@
+#lang racket/base
+
+(module+ test
+  (require rackunit
+           (only-in racket/list list-set)
+           (only-in racket/match match-define)
+           (only-in polars/private/expr-core Expr-ptr? col expr-drop expr-drop-count)
+           (only-in (submod polars/private/expr internal)
+                    expr-arr-agg/who expr-arr-contains/who expr-arr-eval/who expr-arr-get/who
+                    expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
+                    expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
+                    expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
+                    expr-element/who expr-list-agg/who expr-list-contains/who expr-list-eval/who
+                    expr-list-get/who expr-list-join/who expr-list-len/who expr-list-max/who
+                    expr-list-mean/who expr-list-min/who expr-list-slice/who expr-list-sort/who
+                    expr-list-sum/who expr-list-tail/who expr-list-to-array/who
+                    expr-struct-field-by-index/who expr-struct-field/who
+                    expr-struct-json-encode/who expr-struct-rename-fields/who expr-unique/who)
+           (only-in polars/tests/test-helpers drops-during drops-once))
+
+  (test-case "the list entry points release their results once, and nothing when refused"
+    (define x (col "x"))
+    (define list-entries
+      (list (list expr-element/who)
+            (list expr-list-eval/who x x)
+            (list expr-list-agg/who x x)
+            (list expr-list-len/who x)
+            (list expr-list-sum/who x)
+            (list expr-list-mean/who x)
+            (list expr-list-min/who x)
+            (list expr-list-max/who x)
+            (list expr-list-get/who x x #t)
+            (list expr-list-slice/who x x x)
+            (list expr-list-tail/who x x)
+            (list expr-list-contains/who x x #t)
+            (list expr-list-sort/who x #t #f)
+            (list expr-list-join/who x x #t)
+            (list expr-unique/who x #t)
+            (list expr-bool-any/who x #t)
+            (list expr-bool-all/who x #t)))
+    (for ([row (in-list list-entries)])
+      (match-define (list entry args ...) row)
+      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
+                    (format "~a" entry)))
+    (for ([row (in-list (cdr list-entries))])
+      (match-define (list entry args ...) row)
+      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
+        (define (refuse)
+          (check-exn exn:fail?
+                     (lambda () (apply entry 'test (list-set args position #f)))
+                     (format "~a ~a" entry position)))
+        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
+
+  (test-case "array and struct entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (define entries
+      (list (list expr-arr-len/who x)
+            (list expr-arr-sum/who x)
+            (list expr-arr-mean/who x)
+            (list expr-arr-min/who x)
+            (list expr-arr-max/who x)
+            (list expr-arr-to-list/who x)
+            (list expr-arr-get/who x x #t)
+            (list expr-arr-slice/who x x x #f)
+            (list expr-arr-tail/who x x #f)
+            (list expr-arr-contains/who x x #t)
+            (list expr-arr-sort/who x #t #f)
+            (list expr-arr-join/who x x #t)
+            (list expr-arr-eval/who x x #f)
+            (list expr-arr-agg/who x x)
+            (list expr-list-to-array/who x 2)
+            (list expr-struct-field/who x '("a" "b"))
+            (list expr-struct-field-by-index/who x -1)
+            (list expr-struct-rename-fields/who x '("a"))
+            (list expr-struct-json-encode/who x)))
+    (for ([row (in-list entries)])
+      (match-define (list entry args ...) row)
+      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
+                    (format "~a" entry))
+      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
+        (define (refuse)
+          (check-exn exn:fail?
+                     (lambda () (apply entry 'test (list-set args position #f)))
+                     (format "~a ~a" entry position)))
+        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
+    (check-exn #rx"^test: .*struct.field needs a name"
+               (lambda () (expr-struct-field/who 'test x '())))))

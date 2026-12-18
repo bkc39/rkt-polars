@@ -1,7 +1,7 @@
 #lang racket/base
 
 ;; rkt-polars user guide — Expressions: Lists and arrays
-;; Mirrors the list parts of
+;; Mirrors
 ;; https://docs.pola.rs/user-guide/expressions/lists-and-arrays/
 ;; and lists_and_arrays.py.
 ;;
@@ -19,6 +19,14 @@
                      ("Dennis" "Doyle"))]
             [children_ages '((5 7) () () (8 11 18))]
             [medical_appointments (list '() '() '() (list (datetime 2022 5 22 16 30)))]))
+
+;; --- the data type Array -------------------------------------------------
+;; A cell is a vector, nested for more dimensions.
+(displayln
+ (dataframe [bit_flags '(#(#t #t #t #t #f) #(#f #t #t #t #t)) #:dtype '(array bool 5)]
+            [tic_tac_toe '(#(#(" " "x" "o") #(" " "x" " ") #("o" "x" " "))
+                           #(#("o" "x" "x") #(" " "o" "x") #(" " " " "o")))
+                         #:dtype '(array (array str 3) 3)]))
 
 ;; --- programmatically creating lists -------------------------------------
 ;; API gap: no str-split (#414); the station readings are built as lists.
@@ -64,8 +72,29 @@
 (displayln (equal? (series->list (ref result "errors")) (series->list (ref result2 "errors"))))
 
 ;; --- aggregation & sorting -----------------------------------------------
-;; API gap: the children are lists of structs, whose fields need
-;; struct.field (#413), and there is no list.agg.
+(define families
+  (dataframe [children (list (list (hash "name" "Anne" "age" 5) (hash "name" "Averill" "age" 7))
+                             (list (hash "name" "Brandon" "age" 12) (hash "name" "Brooke" "age" 9)
+                                   (hash "name" "Branson" "age" 11))
+                             (list (hash "name" "Camila" "age" 19))
+                             (list (hash "name" "Dennis" "age" 8) (hash "name" "Doyle" "age" 11)
+                                   (hash "name" "Dina" "age" 18)))
+                       #:dtype '(list (struct [name str] [age i64]))]))
+
+;; API gap: no list.agg (#431); list-min and list-max take the ages instead.
+(define ages (list-eval "children" (struct-field (element) "age")))
+
+(displayln
+ (select families
+         (~> "children"
+             (list-eval (~> (element)
+                            (sort-by #:by (struct-field (element) "age") #:descending #t)
+                            (struct-field "name")))
+             (alias "names_by_age"))
+         (alias (list-min ages) "min_age")
+         (alias (list-max ages) "max_age")))
+
+;; API gap: no entropy, so the list-entropy example is left out.
 
 ;; --- row-wise computations -----------------------------------------------
 (define weather-by-day
@@ -86,5 +115,21 @@
      (select (exclude (all) "all_temps")
              (~> "all_temps" (list-eval rank-pct) (alias "temps_rank")))))
 
-;; --- arrays --------------------------------------------------------------
-;; API gap: no arr namespace yet (#413), so the array parts wait for it.
+;; --- creating an array column --------------------------------------------
+;; A vector is a List row unless #:dtype names an Array; list->array converts a
+;; List column.  API gap: no NumPy, so no Array inferred from an n-d array.
+
+;; --- the namespace arr ---------------------------------------------------
+(define favourites
+  (dataframe [first_last '(#("Anne" "Adams") #("Brandon" "Branson") #("Camila" "Campbell")
+                           #("Dennis" "Doyle"))
+                         #:dtype '(array str 2)]
+             [fav_numbers '(#(42 0 1) #(2 3 5) #(13 21 34) #(73 3 7)) #:dtype '(array i32 3)]))
+
+(displayln
+ (select favourites
+         (alias (arr-join "first_last" " ") "name")
+         (arr-sort "fav_numbers")
+         (alias (arr-max "fav_numbers") "largest_fav")
+         (alias (arr-sum "fav_numbers") "summed")
+         (alias (arr-contains "fav_numbers" 3) "likes_3")))
