@@ -19,7 +19,7 @@
                      (only-in syntax/parse/lib/function-header formals)))
 
 (provide ->col-expr ->operand-expr col-expr/c
-         define-expr-unop define-math-unop define-named spliced)
+         define-column-op define-expr-unop define-math-unop define-named spliced)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -35,6 +35,12 @@
 
 (define (spliced inputs)
   (append-map (lambda (input) (if (list? input) input (list input))) inputs))
+
+(define-syntax-parse-rule (define-column-op (name:id e:id . options) body:expr ...+)
+  #:with who (datum->syntax #'name 'who)
+  (define (name x . options)
+    (let ([who 'name] [e (->col-expr 'name x)])
+      body ...)))
 
 ;; unary, non-shadowing (Polars-only): Expr/colname -> Expr.
 (define-syntax-parse-rule (define-expr-unop name:id who:expr expr-op:expr)
