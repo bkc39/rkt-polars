@@ -89,7 +89,18 @@ wrong rows, as Python 1.42.1 does. Its `list.slice`, `head` and `tail`
 a null offset or length a null row in a chunk of any length, and keep the
 element dtype when no row has a list (#430): upstream, and Python 1.42.1,
 take a one-row chunk's null length for the whole list and refuse its null
-offset. Its polars-expr and polars-parquet also carry upstream fixes (the
+offset. For the `arr-` and `struct-` functions (#436), polars-compute's
+`fixed_size_list` get kernels and polars-ops' array `min_max` mask null rows,
+so `arr-get`, `arr-first`, `arr-last`, `arr-min` and `arr-max` give null
+under a null row from a join or `when` (A1), where upstream read the values
+beneath it; `array_slice` keeps the logical dtype under `#:as-array` (A5),
+where upstream gave a date or category back physical; `is_in_null` gives
+null for a null row at the frame's length (L1), where upstream answered
+false or dropped the row; and struct `rename_fields` with the wrong number
+of names is a `SchemaMismatch` error (polars-plan and polars-expr), where
+upstream dropped or kept fields silently. The fork's `arr.to_struct` with
+fields raises on a count mismatch too, where upstream warned; nothing binds
+it yet. Its polars-expr and polars-parquet also carry upstream fixes (the
 `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
@@ -119,7 +130,9 @@ roughly daily, not on each merge.
    - `expr.rkt`, a facade over `expr-core.rkt` (columns, literals),
      `expr-ops.rkt` (operators, null and math functions), `expr-select.rkt`
      (membership, gathers, sorts, slices), `expr-list.rkt` (the `list-`
-     namespace and `element`), `expr-str.rkt`, `expr-dt.rkt` and
+     namespace and `element`), `expr-array.rkt` (the `arr-` namespace),
+     `expr-struct.rkt` (the `struct-` namespace), `expr-str.rkt`,
+     `expr-dt.rkt` and
      `lazyframe.rkt` (plans);
    - `dtype-spelling.rkt`, the dtype spellings `series #:dtype` and `cast`
      take (`dtype-spec?`, `flat-dtype-spec?`, `nested-dtype-spec?`,
@@ -167,7 +180,8 @@ roughly daily, not on each merge.
    already required", and `(prefix-in js: json)` or `(except-in json
    read-json write-json)` is the fix the docs give. `element` (#412) clashes
    with the `element` of `xml` and of `scribble/core` the same way, and
-   `(except-in xml element)` is its fix.
+   `(except-in xml element)` is its fix; `list->array` (#413) clashes with
+   `math/array`'s, and `(except-in math/array list->array)` is its fix.
 
 - **Layer 1 never requires layer 3.** No module directly under
   `polars/private/` but `generic.rkt` requires `generic.rkt`, a module under
@@ -227,6 +241,13 @@ use site; a macro whose location shows (a rackunit helper, a template that
 is a `lambda`) is a `define-syntax-parser` clause returning
 `(syntax/loc this-syntax ...)`. The `no-syntax-rule` gate rejects both old
 forms; the `resyntax` gate's suite rewrites the ones it can.
+
+Two macros cover the nested namespaces. `define-unary-exprs` (`expr-core.rkt`,
+internal) binds several one-argument reasoned entries at once, as
+`expr_list_len` or `expr_arr_sum`. `define-column-op`
+(`generic/expr-util.rkt`) defines a `list-`, `arr-` or `struct-` function
+whose first argument is an expression or a column name: the body sees `e`, the
+argument as an expression, and `who`, the function's name.
 
 ### Adding an FFI entry point
 
@@ -322,7 +343,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   `series_implode`), the list namespace (`expr_element`,
   `expr_list_{eval,agg,len,sum,mean,min,max,get,slice,tail,contains,sort,join}`)
   and the element reductions it is composed with (`expr_unique`,
-  `expr_bool_any`, `expr_bool_all`),
+  `expr_bool_any`, `expr_bool_all`), the array namespace
+  (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
+  and `expr_list_to_array`), the struct namespace (`expr_struct_field`,
+  `expr_struct_field_by_index`, `expr_struct_rename_fields`,
+  `expr_struct_json_encode`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -1380,6 +1405,38 @@ it. Racket side: `define-compat` with `#:c-id`.
   categories by code; `list-contains` of a list or struct panics beside a null
   row, `list-get` at -2^63 panics, and `list-join` on one row keeps only the
   first of several separators.
+- The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns, on
+  an expression or a column name; `struct-fields` and `struct-unnest` also take
+  a series, and `struct-unnest` of one is `(unnest (dataframe s) name)`. A
+  string names an index or count column (`arr-get`, `arr-head`, `arr-tail`,
+  `arr-slice`) and is a literal as a value (`arr-contains`, `arr-join`), as
+  for lists. `#:as-array` on `arr-head`, `arr-tail` and `arr-slice` needs
+  literal counts, since the width must be known; without it they give a List,
+  as Python's do. `struct-field` takes one exact integer (a position) or names
+  and regexps, and gives the fields in the struct's order, not the
+  argument's. `arr-n-unique`, `arr-any` and `arr-all` are `arr.agg`, and
+  `arr-reverse` and `arr-unique` `arr.eval`, over `(element)`; `arr-first`,
+  `arr-last` and `arr-head` are `get` and `slice`; `arr->list` is
+  `arr.to_list`, not a cast. Our fork fixes four of Polars' faults (#436), and
+  the parity tables assert the right result where Python's differs: `arr-min`,
+  `arr-max`, `arr-get`, `arr-first` and `arr-last` read the values under a
+  null row from a join or `when` (A1); `#:as-array` gives a temporal or
+  categorical leaf back physical (A5); `list-contains` and `arr-contains` of
+  null on Null lists drop or mis-answer rows (L1); and
+  `struct-rename-fields` with the wrong number of names is an error. The
+  rest stand and the parity tables, `arr-namespace-expected.rktd` and
+  `struct-namespace-expected.rktd`, record them (#436): `arr-min` and
+  `arr-max` panic on non-numeric elements (A2) and with `arr-sum` on width
+  0 (A3); `#:as-array` panics on a null row (A4); an `arr-eval` with a
+  logical result panics (A6); `arr-contains` of a nested value beside a null
+  row panics (A7); `arr-get` at -2^63 panics (A8) and from an index column
+  holding null raises (A9); `arr-reverse` and `arr-unique` of a width-0
+  nested array over several chunks panic (A10); an index series longer than
+  the frame gives extra rows (A11); `cast` from an Array of List to a List
+  of List after `when` panics where `arr->list` does not (A12). For structs,
+  `struct-json-encode` of an Array field after a null row writes nulls (S1,
+  #425) and of a binary field panics (S2), and a field named `*` panics in
+  `struct-field` and `struct-unnest` (S3).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads
