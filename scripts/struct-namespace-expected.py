@@ -100,7 +100,6 @@ SELECTIONS = [
     ("json-on-list", "lists", pl.col("v").struct.json_encode()),
     ("json-no-rows", "no-rows", s.json_encode()),
     ("json-unicode-keys", "unicode", s.json_encode()),
-    ("json-array-after-null", "array-after-null", s.json_encode()),
     ("json-binary-panics", "binary", s.json_encode()),
     ("star-field-named-star-panics", "star", s.field("*")),
     ("unnest-field-named-star-panics", "star", s.unnest()),

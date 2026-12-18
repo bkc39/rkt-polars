@@ -62,10 +62,13 @@
          (check-refused form verb text)
          (check-refused (lazily form) 'collect text)])))
 
-  ;; Python's values are wrong here (#436 A1, A5, L1 and #430's one-row null count); the fork
-  ;; fixes them, so the rows are written out.
+  ;; Python's values are wrong here (#436 A1, A5, L1 and #430's one-row null count), and it
+  ;; panics on an elementwise arr-eval of dates (A6); ours are right, so the rows are written out.
   (define fixed-cases
-    `([(select masked (arr-max "v")) (("v" int64 (2 ,N)))]
+    `([(select dates (arr-eval "v" (element))) ,(columns-of (run 'dates))]
+      [(select full (arr-eval "v" (cast (element) 'date)))
+       ,(columns-of (run '(select full (cast "v" '(array date 3)))))]
+      [(select masked (arr-max "v")) (("v" int64 (2 ,N)))]
       [(select masked (arr-min "v")) (("v" int64 (1 ,N)))]
       [(select masked (arr-get "v" 1)) (("v" int64 (2 ,N)))]
       [(select masked (arr-first "v")) (("v" int64 (1 ,N)))]
@@ -275,8 +278,9 @@
 
   (define twins
     (append
-     (for/list ([f (in-list '(len mean n-unique first last head tail))])
+     (for/list ([f (in-list '(len n-unique first last head tail))])
        (list (twin f) leaves any-width))
+     (list (list (twin 'mean) (remq 'date leaves) any-width))
      (for/list ([f (in-list '(any all))])
        (list (twin f) '(boolean) any-width))
      (for/list ([f (in-list '(sum min max))])

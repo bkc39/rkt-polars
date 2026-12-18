@@ -62,6 +62,10 @@
 
   ;; Polars drops the extra names or fields with a deprecation warning; the fork raises, as
   ;; Polars 2.0 will (#436).
+  (test-case "an Array field after a null Array row encodes its values, where Python's are nulls (S1)"
+    (check-equal? (columns-of (run '(select array-after-null (struct-json-encode "s"))))
+                  '(("s" string ("{\"k\":null}" "{\"k\":[3,4]}")))))
+
   (test-case "struct-rename-fields raises when the names and the fields differ in number"
     (for ([names (in-list '(("x") ("x" "y" "z")))])
       (check-exn (lambda (e)
@@ -130,6 +134,7 @@
       [(? polars-null?) 'null]
       [(? hash?) (for/hasheq ([(k x) (in-hash v)]) (values (string->symbol k) (json-value x)))]
       [(? list?) (map json-value v)]
+      [(? flonum?) (+ v 0.0)] ; string->jsexpr reads -0.0 as 0.0
       [_ v]))
 
   (test-case "each json-encoded row reads back as the row"

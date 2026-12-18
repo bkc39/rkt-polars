@@ -2473,7 +2473,7 @@ stations
   (@tt{.arr.eval}), where @racket[(element)] stands for them. The result is
   an Array of the same width, so @racket[evaluation] must keep the length;
   with @racket[#:as-list #t] it is a List and any expression works. While
-  #436 stands, a result of a temporal, decimal or categorical dtype raises.
+  #436 stands, it raises on a width-0 categorical array.
 
   @examples[#:eval ev
 (select readings (arr-eval "temps" (+ (/ (* (element) 9) 5.0) 32)))
@@ -2539,9 +2539,8 @@ stations
 
 @defproc[(struct-json-encode [x col-expr/c]) Expr-ptr?]{
   Each row as a JSON string (@tt{.struct.json_encode}): an object per
-  struct, @racket["null"] for a null row, and @tt{null} for NaN. While #425
-  stands, an Array field after a null Array row encodes as nulls; while #436
-  does, a binary field raises.
+  struct, @racket["null"] for a null row, and @tt{null} for NaN. While #436
+  stands, a binary field raises.
 
   @examples[#:eval ev
 (select people (struct-json-encode "person"))

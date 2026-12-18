@@ -82,6 +82,7 @@
     [sum-uint32-wraps (select small (arr-sum "u"))]
     [mean-float32 (select small (arr-mean "f"))]
     [mean-strings (select tags (arr-mean "t"))]
+    [mean-dates-float (select dates (arr-mean "v"))]
     [n-unique-tags (select tags (arr-n-unique "t"))]
     [get-1 (select main (arr-get "v" 1))]
     [get-3-raises (select main (arr-get "v" 3))
@@ -126,7 +127,7 @@
     [contains-nan (select floats (arr-contains "v" +nan.0))]
     [contains-categorical (select cats (arr-contains "v" "tern"))]
     [contains-enum (select enums (arr-contains "v" "a"))]
-    [contains-enum-outside-raises (select enums (arr-contains "v" "z")) "to `enum` failed"]
+    [contains-enum-outside-raises (select enums (arr-contains "v" "z")) "1 of 1 value is not in the enum: z"]
     [any (select bools (arr-any "b"))]
     [any-keep-nulls (select bools (arr-any "b" #:ignore-nulls #f))]
     [all (select bools (arr-all "b"))]
@@ -225,8 +226,6 @@
           [max-width0-panics (select width0 (arr-max "v"))]
           [head-as-array-null-row-panics (select main (arr-head "v" 1 #:as-array #t))]
           [head-as-array-all-null-panics (select all-null (arr-head "v" 1 #:as-array #t))]
-          [eval-identity-dates-panics (select dates (arr-eval "v" (element)))]
-          [eval-cast-dates-panics (select full (arr-eval "v" (cast (element) 'date)))]
           [contains-list-null-row-panics
            (select deep (arr-contains "l" (cast (concat-list 1) '(list i64))))]
           [get-int64-min-panics (select main (arr-get "v" (- (expt 2 63)) #:null-on-oob #t))]

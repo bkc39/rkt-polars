@@ -1427,15 +1427,17 @@ it. Racket side: `define-compat` with `#:c-id`.
   rest stand and the parity tables, `arr-namespace-expected.rktd` and
   `struct-namespace-expected.rktd`, record them (#436): `arr-min` and
   `arr-max` panic on non-numeric elements (A2) and with `arr-sum` on width
-  0 (A3); `#:as-array` panics on a null row (A4); an `arr-eval` with a
-  logical result panics (A6); `arr-contains` of a nested value beside a null
+  0 (A3); `#:as-array` panics on a null row (A4); `arr-eval` of a width-0
+  categorical array panics (A6; the fork's A5 fix also gives an elementwise
+  `arr-eval` with a temporal or categorical result, which Python panics on);
+  `arr-mean` of a temporal leaf is Float64, where `list-mean` keeps the
+  dtype (Python's too); `arr-contains` of a nested value beside a null
   row panics (A7); `arr-get` at -2^63 panics (A8) and from an index column
   holding null raises (A9); `arr-reverse` and `arr-unique` of a width-0
   nested array over several chunks panic (A10); an index series longer than
   the frame gives extra rows (A11); `cast` from an Array of List to a List
   of List after `when` panics where `arr->list` does not (A12). For structs,
-  `struct-json-encode` of an Array field after a null row writes nulls (S1,
-  #425) and of a binary field panics (S2), and a field named `*` panics in
+  `struct-json-encode` of a binary field panics (S2), and a field named `*` panics in
   `struct-field` and `struct-unnest` (S3).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`

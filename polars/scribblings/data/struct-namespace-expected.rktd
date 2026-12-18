@@ -33,7 +33,6 @@
  (json-on-list ("v" string ("[{\"a\":1}]" "[{\"a\":2},{\"a\":3}]")))
  (json-no-rows ("s" string ()))
  (json-unicode-keys ("s" string ("{\"é\":1,\"λ\":\"x\"}")))
- (json-array-after-null ("s" string ("{\"k\":null}" "{\"k\":[null,null]}")))
  (json-binary-panics PanicException)
  (star-field-named-star-panics PanicException)
  (unnest-field-named-star-panics PanicException)

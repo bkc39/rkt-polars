@@ -82,15 +82,13 @@
     [json-no-rows (select no-rows (struct-json-encode "s"))]
     [json-unicode-keys (select unicode (struct-json-encode "s"))]))
 
-;; The faults of #436 (S2, S3) and #425 (S1) that this leg leaves standing, recorded from
-;; Python: fixing one turns its case red.
+;; The faults of #436 (S2, S3) that this leg leaves standing, recorded from Python: fixing
+;; one turns its case red.
 (define inherited-cases
-  (append
-   '([json-array-after-null (select array-after-null (struct-json-encode "s"))])
-   (map (match-lambda [(list name form) (list name form "polars panicked")])
-        '([json-binary-panics (select binary (struct-json-encode "s"))]
-          [star-field-named-star-panics (select star (struct-field "s" "*"))]
-          [unnest-field-named-star-panics (select star (struct-unnest "s"))]))))
+  (map (match-lambda [(list name form) (list name form "polars panicked")])
+       '([json-binary-panics (select binary (struct-json-encode "s"))]
+         [star-field-named-star-panics (select star (struct-field "s" "*"))]
+         [unnest-field-named-star-panics (select star (struct-unnest "s"))])))
 
 (define context-cases
   '([clash-in-select-raises (select clash "a" (struct-field "s" "a"))

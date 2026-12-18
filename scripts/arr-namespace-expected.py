@@ -90,6 +90,7 @@ SELECTIONS = [
     ("sum-uint32-wraps", "small", pl.col("u").arr.sum()),
     ("mean-float32", "small", pl.col("f").arr.mean()),
     ("mean-strings", "tags", t.mean()),
+    ("mean-dates-float", "dates", v.mean()),
     ("n-unique-tags", "tags", t.n_unique()),
     ("get-1", "main", v.get(1)),
     ("get-3-raises", "main", v.get(3)),
@@ -181,8 +182,6 @@ SELECTIONS = [
     ("max-width0-panics", "width0", v.max()),
     ("head-as-array-null-row-panics", "main", v.head(1, as_array=True)),
     ("head-as-array-all-null-panics", "all-null", v.head(1, as_array=True)),
-    ("eval-identity-dates-panics", "dates", v.eval(element)),
-    ("eval-cast-dates-panics", "full", v.eval(element.cast(pl.Date))),
     ("contains-list-null-row-panics", "deep", pl.col("l").arr.contains(
         pl.concat_list(pl.lit(1)).cast(pl.List(I64)))),
     ("get-int64-min-panics", "main", v.get(-2**63, null_on_oob=True)),
