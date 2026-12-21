@@ -22,7 +22,11 @@
                               [result (x) (if (series? x) dataframe? Expr-ptr?)])]
           [struct-fields (-> struct-series/c (listof string?))]
           [struct-rename-fields (-> col-expr/c field-names/c Expr-ptr?)]
-          [struct-json-encode (-> col-expr/c Expr-ptr?)]))
+          [struct-json-encode (-> col-expr/c Expr-ptr?)]
+          [field (->* () #:rest field-name-specs/c Expr-ptr?)]
+          [struct-with-fields (->* (col-expr/c) #:rest with-fields-specs/c Expr-ptr?)]
+          [name-prefix-fields (-> col-expr/c string? Expr-ptr?)]
+          [name-suffix-fields (-> col-expr/c string? Expr-ptr?)]))
 
 (define struct-dtype? (match-lambda [(cons 'struct _) #t] [_ #f]))
 
@@ -56,6 +60,16 @@
   (flat-named-contract 'field-names/c
                        (and/c (listof string?) (lambda (names) (not (check-duplicates names))))))
 
+(define field-name-specs/c
+  (flat-named-contract 'field-name-specs/c
+                       (lambda (specs) (match (spliced specs) [(list (? string?) ..1) #t] [_ #f]))))
+
+(define with-fields-spec/c
+  (flat-named-contract 'with-fields-spec/c (or/c string? Expr-ptr?)))
+
+(define with-fields-specs/c
+  (listof (or/c with-fields-spec/c (listof with-fields-spec/c))))
+
 (define-column-op (struct-field e . specs)
   (match specs
     [(list (? exact-integer? index)) (expr-struct-field-by-index/who who e index)]
@@ -76,3 +90,15 @@
 
 (define-column-op (struct-json-encode e)
   (expr-struct-json-encode/who who e))
+
+(define (field . names)
+  (error 'unimplemented))
+
+(define-column-op (struct-with-fields e . specs)
+  (error 'unimplemented))
+
+(define-column-op (name-prefix-fields e prefix)
+  (error 'unimplemented))
+
+(define-column-op (name-suffix-fields e suffix)
+  (error 'unimplemented))

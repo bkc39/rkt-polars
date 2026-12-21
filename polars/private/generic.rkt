@@ -98,6 +98,7 @@
          arr-contains arr-any arr-all
          arr-sort arr-reverse arr-unique arr-join arr-eval arr->list
          struct-field struct-unnest struct-fields struct-rename-fields struct-json-encode
+         field struct-with-fields name-prefix-fields name-suffix-fields
          rename rename! clone series-clone
          then otherwise else-when
          all exclude

@@ -47,6 +47,7 @@
  arr-contains arr-any arr-all
  arr-sort arr-reverse arr-unique arr-join arr-eval arr->list
  struct-field struct-unnest struct-fields struct-rename-fields struct-json-encode
+ field struct-with-fields name-prefix-fields name-suffix-fields
  series series? series->string dtype len null-count rename rename! clone series-clone
  series->list series->vector series->f64vector in-series define-enum
  dataframe dataframe? shape shape/values height width column-names column-name
