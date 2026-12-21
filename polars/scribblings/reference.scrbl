@@ -1915,18 +1915,13 @@ stations
                        [#:name name (or/c #f string?) #f]
                        [#:normalize normalize boolean? #f])
          (or/c dataframe? Expr-ptr?)]{
-  Each distinct value with the number of rows holding it (@tt{Expr.value_counts}): a
-  Struct of two fields, the value, named as @racket[x], and its count, a
-  @racket['uint32] named @racket[name]. With @racket[#:normalize #t] the count is the
-  value's share of the rows, a @racket['float64]. @racket[name] defaults to
-  @racket["count"], or @racket["proportion"] with @racket[#:normalize]; @racket[""] is
-  the default too, as in Python, and the column's own name raises when the plan runs.
-  Null is a value; NaN equals NaN, and @racket[0.0] equals @racket[-0.0], the row keeping
-  the first seen. Rows come in no fixed order unless @racket[#:sort #t], which puts the
-  largest counts first, equal counts in no fixed order; @racket[#:parallel] changes only
-  how the counting runs. There is a row per value, not per row, so it belongs in
-  @racket[select] or @racket[agg], and @racket[unnest] makes the fields columns. On a
-  series it gives the frame of the two columns (@tt{Series.value_counts}).
+  Each distinct value with its number of rows (@tt{Expr.value_counts}): a Struct of the
+  value, named as @racket[x], and the count, a @racket['uint32] (with
+  @racket[#:normalize], the share of the rows, a @racket['float64]) named @racket[name],
+  by default @racket["count"] or @racket["proportion"]. Null is a value, NaN equals NaN
+  and @racket[0.0] equals @racket[-0.0]. Rows come in no fixed order; @racket[#:sort]
+  puts the largest counts first. A row per value: it belongs in @racket[select] or
+  @racket[agg]. On a series it gives the two columns as a frame (@tt{Series.value_counts}).
 
   @examples[#:eval ev
 (define colors (dataframe [color '("red" "blue" "red" "green" "blue" "blue")]))
@@ -1940,10 +1935,10 @@ stations
   Run-length encoding (@tt{Expr.rle}, @tt{Expr.rle_id}). @racket[rle] gives a row per run
   of equal consecutive values, a Struct of the run's length @racket["len"], a
   @racket['uint32], and its @racket["value"]; @racket[rle-id] keeps every row and numbers
-  its run, from 0, as a @racket['uint32]. Nulls run as values do, and values are equal as
-  for @racket[value-counts]. @racket[rle] changes the number of rows, so it belongs in
-  @racket[select] or @racket[agg]; @racket[rle-id] fits @racket[with-columns], and under
-  @racket[over] numbers the runs within each group. On a series each gives a series.
+  its run, from 0, as a @racket['uint32]. Values are equal as for @racket[value-counts].
+  @racket[rle] changes the number of rows, so it belongs in @racket[select] or
+  @racket[agg]; @racket[rle-id] fits @racket[with-columns], and under @racket[over]
+  numbers the runs within each group. On a series each gives a series.
 
   @examples[#:eval ev
 (define runs (dataframe [v (list 1 1 2 1 polars-null 1 3 3)]))
@@ -2172,7 +2167,7 @@ stations
   gives null fields, and a null row a null struct; without groups the Struct has no
   fields, on every row. Field @racket[i] is @racket[(str-extract x pattern #:group-index
   i)]. @racket[pattern] is in the Rust regex crate's syntax and is compiled at the call,
-  where an invalid one raises.
+  where an invalid one raises. A series receiver comes with #431.
 
   @examples[#:eval ev
 (define votes
@@ -2566,7 +2561,7 @@ stations
   @racket[(fields i)] for each index from 0, called once each, in order, at the call, or
   @racket["field_0"], @racket["field_1"], … without @racket[fields]. A null list gives a
   struct of nulls, not a null struct, as in Python. Python's @tt{n_field_strategy} is
-  deprecated and has no keyword.
+  deprecated and has no keyword. A series receiver comes with #431.
 
   @examples[#:eval ev
 (select weather (list->struct "temps" #:fields '("first" "second")))

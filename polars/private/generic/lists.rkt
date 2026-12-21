@@ -26,14 +26,13 @@
                 (#:fields [fields (or/c #f field-names/c (-> exact-nonnegative-integer? string?))]
                  #:upper-bound [upper-bound (or/c #f size/c)])
                 #:pre/desc (fields upper-bound)
-                (let ([upper-bound (and (not (unsupplied-arg? upper-bound)) upper-bound)])
+                (let ([bounded? (and (not (unsupplied-arg? upper-bound)) upper-bound #t)])
                   (cond
-                    [(list? fields)
-                     (or (not upper-bound)
-                         "a list of #:fields fixes the width; it takes no #:upper-bound")]
-                    [else
-                     (or (and upper-bound #t)
-                         "needs #:fields as a list of names, or #:upper-bound")]))
+                    [(and (list? fields) bounded?)
+                     "a list of #:fields fixes the width; it takes no #:upper-bound"]
+                    [(list? fields) #t]
+                    [bounded? #t]
+                    [else "needs #:fields as a list of names, or #:upper-bound"]))
                 [result Expr-ptr?])]
           [element (-> Expr-ptr?)]))
 
@@ -77,14 +76,14 @@
   (expr-list-to-array/who who e width))
 
 (define (struct-field-names fields upper-bound)
-  (cond
-    [(list? fields) fields]
-    [(procedure? fields)
-     (define names (for/list ([i (in-range upper-bound)]) (fields i)))
+  (match fields
+    [(? list?) fields]
+    [(? procedure?)
+     (define names (build-list upper-bound fields))
      (match (check-duplicates names)
        [#f names]
        [twice (raise-arguments-error 'list->struct "#:fields gave a name twice" "name" twice)])]
-    [else (for/list ([i (in-range upper-bound)]) (format "field_~a" i))]))
+    [#f (build-list upper-bound (lambda (i) (format "field_~a" i)))]))
 
 (define-column-op (list->struct e #:fields [fields #f] #:upper-bound [upper-bound #f])
   (expr-list-to-struct/who who e (struct-field-names fields upper-bound)))

@@ -14,9 +14,8 @@ it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
-(#407). `rle`, `extract_groups` and `list_to_struct` carry `rle`/`rle-id`,
-`str-extract-groups` and `list->struct` (#420), +59,904 B on the x86_64
-`dist-linux` build (80,210,936 B against 80,151,032 B, CI's release builds).
+(#407). `rle` carries `rle` and `rle-id`, `extract_groups`
+`str-extract-groups`, and `list_to_struct` `list->struct` (#420).
 Every IO feature of the crate is on (#176): `csv`, `parquet`,
 `json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
 zlib and zstd input) and the cloud sources
@@ -261,6 +260,9 @@ one-argument ones at once, as `expr_list_len` or `expr_arr_sum`.
 `define-column-op` (`generic/expr-util.rkt`) defines a `list-`, `arr-` or
 `struct-` function whose first argument is an expression or a column name: the
 body sees `e`, the argument as an expression, and `who`, the function's name.
+With `#:series on-series` it also takes a series, calling
+`(on-series who s build)` with the body as `build`, a procedure of `e`
+(`series-through-expr` runs it over the series as a one-column frame).
 `define-nested-namespace` (`generic/nested-namespace.rkt`) defines and
 provides, under its prefix, the functions `list-` and `arr-` share, from the
 prefix's `expr-<prefix>-.../who` entries; `#:eval` and `#:eval-to-list` give
@@ -1477,25 +1479,12 @@ it. Racket side: `define-compat` with `#:c-id`.
   `name-prefix-fields` leaves the inner `field` unresolved, "field not found",
   as in Python (`with-fields-nested-prefix-raises`).
 - `value-counts`, `rle`, `rle-id`, `str-extract-groups` and `list->struct`
-  (#420) give structs; the parity table is `struct-results-expected.rktd`.
-  `value-counts`' fields are the value, named as its input, and the count, a
-  `uint32` (`float64` under `#:normalize`) named `#:name`; `#f` and `""` are
-  both the default, `"count"` or `"proportion"`, as Python's `name or ...`.
-  Rows come in hash order without `#:sort`, and equal counts in no fixed order
-  with it. It and `rle` are groupwise: under `with-columns` or `over` they
-  raise Polars' ShapeError. Values are equal for both, and for `rle-id`, as
-  Polars hashes them: NaN equals NaN, `0.0` equals `-0.0` with the first kept,
-  and a null struct differs from a struct of nulls; a run spans chunks.
-  `str-extract-groups` compiles its pattern at the call, so an invalid one
-  raises there, and with no groups every row, a null one too, is an empty
-  struct. `list->struct` gives a struct of nulls, not a null struct, for a
-  null list (as `arr.to_struct` and Python do); its names are resolved in
-  Racket, the `#:fields` procedure called once per index at the call, so a
-  repeated name raises then (`list->struct`, not blame; a list that repeats
-  one is a `field-names/c` violation), where Python raises when the plan
-  runs. On a series `value-counts`, `rle` and `rle-id` run the expression over
-  a one-column frame, `value-counts` giving Python's two-column frame;
-  `str-extract-groups` and `list->struct` take no series (#431).
+  (#420): reference entries and `struct-results-expected.rktd`. Deviations:
+  `list->struct` resolves its names in Racket, so a repeated name from the
+  `#:fields` procedure raises at the call, not when the plan runs; on a series
+  the three counts run over `all()`, so a name that reads as a pattern is its
+  name, and `rle`/`rle-id` work where Python raises; `str-extract-groups` and
+  `list->struct` take no series yet (#431).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

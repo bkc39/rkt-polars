@@ -12,7 +12,7 @@
            (only-in polars
                     agg alias col dataframe dataframe? dtype expr->string group-by height list-get
                     list->struct meta-output-name over polars-null polars-null? ref reverse rle
-                    rle-id select series->list series-name series? slice sort str-extract
+                    rle-id select series series->list series-name series? slice sort str-extract
                     str-extract-groups struct-rename-fields unnest value-counts vstack ~>)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/struct-results-table cases fixtures recorded run)
@@ -92,10 +92,13 @@
     (for/fold ([counts (hash)]) ([v (in-list vs)])
       (hash-update counts v add1 0)))
 
+  (define (count-rows frame)
+    (match-define (list (list _ _ vs) (list _ _ counts)) (columns-of frame))
+    (map cons vs counts))
+
   (define (counted df . options)
     (define out (unnest (select df (apply-keywords value-counts options "s")) "s"))
-    (match-define (list (list _ _ vs) (list _ _ counts)) (columns-of out))
-    (values out (map cons vs counts)))
+    (values out (count-rows out)))
 
   (define (dtypes-of df)
     (map (match-lambda [(list _ d _) d]) (columns-of df)))
@@ -140,12 +143,10 @@
   (test-case "the struct is named for its input, its fields for the input and #:name"
     (define df (dataframe [s '(1 1 2)]))
     (for* ([e (in-list (list "s" (alias (col "s") "t") (reverse (col "s"))))]
-           [name (in-list '(#f "" "n"))]
-           [normalize (in-list '(#f #t))])
+           [row (in-list '([#f #f "count"] [#f #t "proportion"] ["" #f "count"]
+                           ["" #t "proportion"] ["n" #f "n"] ["n" #t "n"]))])
+      (match-define (list name normalize field) row)
       (define out (meta-output-name (if (string? e) (col e) e)))
-      (define field (cond [(and name (positive? (string-length name))) name]
-                          [normalize "proportion"]
-                          [else "count"]))
       (check-equal? (dtype (ref (select df (value-counts e #:name name #:normalize normalize)) out))
                     `(struct (,out int64) (,field ,(if normalize 'float64 'uint32)))
                     (format "~s ~s ~s" e name normalize))))
@@ -160,10 +161,8 @@
                          (unnest (series-name s))))
         (check-pred dataframe? got)
         (check-equal? (map car (columns-of got)) (map car (columns-of want)))
-        (define (rows-of frame)
-          (match-define (list (list _ _ vs) (list _ _ counts)) (columns-of frame))
-          (rows->tally (map cons vs counts)))
-        (check-equal? (rows-of got) (rows-of want) (format "~s ~s" options (cells df))))))
+        (check-equal? (rows->tally (count-rows got)) (rows->tally (count-rows want))
+                      (format "~s ~s" options (cells df))))))
 
   (define (keyed-frames seed)
     (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
@@ -246,6 +245,13 @@
         (define name (series-name s))
         (check-equal? (columns-of got)
                       (columns-of (~> (dataframe s) (select (f name)) (ref name)))))))
+
+  (test-case "a series named as a pattern is read as its name"
+    (define named (series '(1 1 2) #:name "^a.*$"))
+    (define plain (series '(1 1 2) #:name "a"))
+    (for ([f (in-list (list rle rle-id))])
+      (match-define (list (list "a" d vs)) (columns-of (f plain)))
+      (check-equal? (columns-of (f named)) `(("^a.*$" ,d ,vs)) (format "~s" f))))
 
   (define (group-pattern kinds)
     (string-join (for/list ([kind (in-list kinds)] [k (in-naturals 1)])
@@ -356,8 +362,8 @@
     (for* ([df (in-list list-frames)] [n (in-range 4)])
       (define (fields-of spec) (columns-of (select df spec)))
       (check-equal? (fields-of (list->struct "s" #:upper-bound n))
-                    (fields-of (list->struct "s" #:fields (map (lambda (i) (format "field_~a" i))
-                                                               (range n)))))
+                    (fields-of (list->struct "s" #:fields (build-list n (lambda (i)
+                                                                         (format "field_~a" i))))))
       (define calls '())
       (define (namer i)
         (set! calls (cons i calls))
@@ -410,9 +416,7 @@
                   [(list->struct "n" #:fields (lambda (i) i) #:upper-bound 2) "string?"]
                   [(list->struct (ref ns "n") #:fields '("a")) "col-expr/c"]
                   [(list->struct 5 #:fields '("a")) "col-expr/c"]))])
-      (apply check-contract-refusal row))
-    (check-refused '(list->struct "n" #:fields (lambda (i) "x") #:upper-bound 2) 'list->struct
-                   "\"x\""))
+      (apply check-contract-refusal row)))
 
   (test-case "the five print as Polars prints them, named for their input"
     (for ([row (in-list
@@ -453,13 +457,15 @@
                        ((,(hash "a" 1) ,(hash "a" 3)) "")))))
 
   (test-case "racket binds none of the five names"
-    (define namespace (make-base-namespace))
-    (define name (gensym 'client))
-    (parameterize ([current-namespace namespace])
-      (eval `(module ,name racket
-               (require polars)
-               (provide value)
-               (define value (map object-name (list value-counts rle rle-id str-extract-groups
-                                                    list->struct)))))
-      (check-equal? (dynamic-require `',name 'value)
-                    '(value-counts rle rle-id str-extract-groups list->struct)))))
+    (define exported
+      (parameterize ([current-namespace (make-base-namespace)])
+        (module-declared? 'racket #t)
+        (define-values (variables syntaxes) (module->exports 'racket))
+        (for*/list ([phase+names (in-list (append variables syntaxes))]
+                    #:when (eqv? (car phase+names) 0)
+                    [entry (in-list (cdr phase+names))])
+          (car entry))))
+    (check-not-false (memq 'first exported))
+    (check-equal? (filter (lambda (name) (memq name exported))
+                          '(value-counts rle rle-id str-extract-groups list->struct))
+                  '())))

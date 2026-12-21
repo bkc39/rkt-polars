@@ -188,6 +188,7 @@
     [vc-series-name (value-counts (ref colors "color") #:sort #t #:name "n")]
     [vc-series-normalize (value-counts (ref colors "color") #:sort #t #:normalize #t)]
     [vc-series-unnamed (value-counts (series '(1 1 2)) #:sort #t)]
+    [vc-series-pattern-name (value-counts (series '(1 1 2) #:name "^a.*$") #:sort #t)]
     [vc-series-empty (value-counts (ref nothing "x"))]
     [vc-series-name-clash-raises (value-counts (ref colors "color") #:name "color")
                                  "change #:name to fix"]

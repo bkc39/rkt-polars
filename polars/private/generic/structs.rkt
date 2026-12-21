@@ -9,17 +9,16 @@
          polars/private/column-pattern
          (only-in polars/private/expr Expr-ptr?)
          (submod polars/private/expr-struct internal)
-         (only-in polars/private/foreign series-name)
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? dtype series?)
          (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op
-                  field-names/c spliced spliced-of? spliced/c)
+                  field-names/c series-or-expr/c spliced spliced-of? spliced/c)
          (only-in polars/private/generic/nested unnest))
 
 (provide (contract-out
           [struct-field (->* (col-expr/c) #:rest field-specs/c Expr-ptr?)]
           [struct-unnest (->i ([x (or/c struct-series/c col-expr/c)])
-                              [result (x) (if (series? x) dataframe? Expr-ptr?)])]
+                              [result (x) (series-or-expr/c x dataframe?)])]
           [struct-fields (-> struct-series/c (listof string?))]
           [struct-rename-fields (-> col-expr/c field-names/c Expr-ptr?)]
           [struct-json-encode (-> col-expr/c Expr-ptr?)]
@@ -68,7 +67,7 @@
 (define (struct-unnest x)
   (define who 'struct-unnest)
   (if (series? x)
-      (unnest (dataframe x) (series-name x))
+      (unnest (dataframe x))
       (expr-struct-field/who who (->col-expr who x) '("*"))))
 
 (define (struct-fields s)

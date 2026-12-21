@@ -106,6 +106,7 @@
  (vc-series-name ("color" string ("blue" "red" "green")) ("n" uint32 (3 2 1)))
  (vc-series-normalize ("color" string ("blue" "red" "green")) ("proportion" float64 (0.5 0.3333333333333333 0.16666666666666666)))
  (vc-series-unnamed ("" int64 (1 2)) ("count" uint32 (2 1)))
+ (vc-series-pattern-name ("^a.*$" int64 (1 2)) ("count" uint32 (2 1)))
  (vc-series-empty ("x" int64 ()) ("count" uint32 ()))
  (vc-series-name-clash-raises DuplicateError)
  (rle-unnest ("len" uint32 (2 1 1 1 1 2)) ("value" int64 (1 2 1 null 1 3)))

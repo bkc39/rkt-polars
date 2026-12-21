@@ -220,6 +220,7 @@ TABLE = [
     ("vc-series-name", lambda: colors["color"].value_counts(sort=True, name="n")),
     ("vc-series-normalize", lambda: colors["color"].value_counts(sort=True, normalize=True)),
     ("vc-series-unnamed", lambda: pl.Series([1, 1, 2]).value_counts(sort=True)),
+    ("vc-series-pattern-name", lambda: pl.Series("^a.*$", [1, 1, 2]).value_counts(sort=True)),
     ("vc-series-empty", lambda: FRAMES["nothing"]["x"].value_counts()),
     ("vc-series-name-clash-raises", lambda: colors["color"].value_counts(name="color")),
     ("rle-unnest", lambda: ints.select(X.rle()).unnest("x")),

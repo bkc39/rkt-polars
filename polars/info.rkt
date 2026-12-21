@@ -32,7 +32,8 @@
 (define test-timeouts
   '(("tests/expr-nested-entries.rkt" 300)
     ("tests/generic/core.rkt" 600)
-    ("tests/generic/csv-options.rkt" 900)))
+    ("tests/generic/csv-options.rkt" 900)
+    ("tests/generic/struct-results.rkt" 180)))
 
 ;; scribblings/polars.scrbl includes every other chapter, so its run alone
 ;; runs each example of the manual once.
