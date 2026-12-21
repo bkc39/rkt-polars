@@ -40,6 +40,7 @@
          polars/private/generic/meta
          polars/private/generic/nested
          polars/private/generic/lists
+         (only-in polars/private/generic/literals lit)
          polars/private/generic/arrays
          polars/private/generic/structs
          (only-in polars/private/generic/dtype define-enum))
@@ -59,6 +60,7 @@
          gen:has-shape has-shape?
          gen:has-dtype has-dtype?
          gen:has-null-count has-null-count?
+         lit
          sum mean min max
          count n-unique first last median std var alias
          value-counts rle rle-id

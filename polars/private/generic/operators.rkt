@@ -9,6 +9,7 @@
          polars/private/generic/core
          polars/private/generic/dtype
          (only-in polars/private/generic/expr-util define-named)
+         (only-in polars/private/generic/literals literal->expr/who)
          polars/private/generic/logical
          polars/private/generic/operands
          (only-in polars/private/resource with-release)
@@ -53,8 +54,8 @@
 (define-cmp != expr-ne series-ne/who series-ne/who base:!=)
 
 (define (call-with-exprs who a b proc)
-  (with-release ([ea (->expr/who who a) (if (eq? ea a) void expr-drop)]
-                 [eb (->expr/who who b) (if (eq? eb b) void expr-drop)])
+  (with-release ([ea (literal->expr/who who a) (if (eq? ea a) void expr-drop)]
+                 [eb (literal->expr/who who b) (if (eq? eb b) void expr-drop)])
     (proc ea eb)))
 
 (define (binary-arith who expr-op series-op base-op a b)
@@ -109,10 +110,17 @@
       [#f (expr-name-keep divided)]
       [name (expr-alias divided name)])))
 
+(define (numeric-cells? dt)
+  (match dt
+    [(or (list 'list inner) (list 'array inner _))
+     (or (numeric-dtype? inner) (eq? inner 'boolean) (numeric-cells? inner))]
+    [_ #f]))
+
 (define (series-reciprocal s)
   (match (series-dtype s)
     ['null s]
-    [(or (? numeric-dtype?) 'boolean (list 'decimal _ _)) (series-through-expr '/ s expr-reciprocal)]
+    [(or (? numeric-dtype?) 'boolean (list 'decimal _ _) (? numeric-cells?))
+     (series-through-expr '/ s expr-reciprocal)]
     [dt (raise-arguments-error '/ "cannot take the reciprocal of a series of this dtype"
                                "dtype" dt)]))
 

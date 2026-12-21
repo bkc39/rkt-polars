@@ -7,6 +7,7 @@
          (only-in polars/private/foreign
                   call/foreign-error dataframe-drop dataframe-new enum-dtype? polars-null?
                   series-drop series-dtype series-len series-name series-value)
+         (only-in (submod polars/private/bulk internal) series-plain-value)
          (only-in (submod polars/private/foreign internal) dataframe-column/who series-cast-to)
          (only-in polars/private/expr
                   expr-alias expr-all expr-drop expr-eq expr-max expr-min lazyframe-collect/raw
@@ -26,6 +27,7 @@
          const-series
          expression-form-op
          operand-action
+         series-scalars
          series-through-expr
          series-through-expr/raw)
 
@@ -79,6 +81,9 @@
     [(or 'date 'time) (list dt 'temporal)]
     [(list (and kind (or 'datetime 'duration)) _ ...) (list kind 'temporal)]
     [(or 'string 'categorical 'boolean 'null) (list dt)]
+    [(list 'list _) '(list nested)]
+    [(list 'array _ _) '(array nested)]
+    [(cons 'struct _) '(struct nested)]
     [_ '(other)]))
 
 (define series-class-names (make-hasheq))
@@ -134,6 +139,7 @@
     [_          _                     series                              series]
     [div        null                  null                                same]
     [_          _                     null                                expression]
+    [_          (list array)          _                                   expression]
     [_          null                  (boolean integer real text date time datetime moment duration)
                                       expression]
     [_          enum                  text                                expression]
@@ -356,7 +362,7 @@
                           dataframe-drop])
         (for/list ([name (in-list names)])
           (with-release ([column (dataframe-column/who who out name) series-drop])
-            (series-value who column 0)))))))
+            (series-value who column 0 #:read-nested series-plain-value)))))))
 
 (define (on-side side op x value)
   (match side
