@@ -925,6 +925,8 @@
                   (car export))
                 '())
   (check-equal? (for*/list ([file (in-list generic-sources)]
-                            [name (in-list (plain-uses (read-source file) who-plain-names))])
+                            [name (in-list (plain-uses (read-source file)
+                                                       (remq* (module-exports file)
+                                                              who-plain-names)))])
                   (list (path->string (file-name-from-path file)) name))
                 '()))

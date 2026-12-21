@@ -14,6 +14,10 @@
                 "try renaming the columns with `(alias expr \"new-name\")` to avoid")
   (check-equal? (respell "`pl.field()` called outside of struct context")
                 "`field` called outside of struct-with-fields")
+  (check-equal? (respell (string-append "using `value_counts` on a column/series named 'c' would"
+                                       " lead to duplicate column names; change `name` to fix"))
+                (string-append "using `value-counts` on a column or series named 'c' would"
+                               " lead to duplicate column names; change #:name to fix"))
   (for ([hint (list (string-append ", hint: specify this field in the schema, or pass"
                                    " cast_options=pl.ScanCastOptions(extra_struct_fields='ignore')")
                     ", hint: pass cast_options=pl.ScanCastOptions(integer_cast='upcast')")])

@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use crate::{boxed_result, deref_arg};
+use crate::{boxed_result, deref_arg, str_list_arg, StrListArg};
 
 fn of_lists(e: *const Expr, build: fn(ListNameSpace) -> Expr) -> *mut Expr {
     boxed_result(|| {
@@ -147,5 +147,19 @@ pub extern "C" fn expr_list_to_array(
     boxed_result(|| {
         let e = unsafe { deref_arg(e, "expr") }?;
         Ok(e.clone().list().to_array(width))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_to_struct(
+    e: *const Expr,
+    names: StrListArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let names = unsafe { str_list_arg(names) }?;
+        Ok(e.clone()
+            .list()
+            .to_struct(names.into_iter().map(PlSmallStr::from).collect()))
     })
 }

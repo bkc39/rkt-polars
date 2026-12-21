@@ -1,6 +1,8 @@
 #lang racket/base
 
 (require (prefix-in base: (only-in racket/base list-tail))
+         (only-in racket/list check-duplicates)
+         (only-in racket/match match)
          (only-in racket/contract/base
                   -> ->* ->i any/c contract-out flat-named-contract or/c rename-contract
                   unsupplied-arg?)
@@ -8,7 +10,7 @@
          (only-in polars/private/expr Expr-ptr? expr-drop-nulls expr-lit-i64)
          (submod polars/private/expr-list internal)
          (only-in polars/private/generic/expr-util
-                  ->col-expr ->operand-expr col-expr/c define-column-op)
+                  ->col-expr ->operand-expr col-expr/c define-column-op field-names/c)
          (only-in polars/private/generic/nested-namespace
                   define-nested-namespace eval-elements slice-bounds))
 
@@ -19,6 +21,19 @@
           [list-drop-nulls (-> col-expr/c Expr-ptr?)]
           [list-eval (-> col-expr/c Expr-ptr? Expr-ptr?)]
           [list->array (-> col-expr/c size/c Expr-ptr?)]
+          [list->struct
+           (->i ([x col-expr/c])
+                (#:fields [fields (or/c #f field-names/c (-> exact-nonnegative-integer? string?))]
+                 #:upper-bound [upper-bound (or/c #f size/c)])
+                #:pre/desc (fields upper-bound)
+                (let ([bounded? (and (not (unsupplied-arg? upper-bound)) upper-bound #t)])
+                  (cond
+                    [(and (list? fields) bounded?)
+                     "a list of #:fields fixes the width; it takes no #:upper-bound"]
+                    [(list? fields) #t]
+                    [bounded? #t]
+                    [else "needs #:fields as a list of names, or #:upper-bound"]))
+                [result Expr-ptr?])]
           [element (-> Expr-ptr?)]))
 
 (define-nested-namespace list)
@@ -59,3 +74,16 @@
 
 (define-column-op (list->array e width)
   (expr-list-to-array/who who e width))
+
+(define (struct-field-names fields upper-bound)
+  (match fields
+    [(? list?) fields]
+    [(? procedure?)
+     (define names (build-list upper-bound fields))
+     (match (check-duplicates names)
+       [#f names]
+       [twice (raise-arguments-error 'list->struct "#:fields gave a name twice" "name" twice)])]
+    [#f (build-list upper-bound (lambda (i) (format "field_~a" i)))]))
+
+(define-column-op (list->struct e #:fields [fields #f] #:upper-bound [upper-bound #f])
+  (expr-list-to-struct/who who e (struct-field-names fields upper-bound)))

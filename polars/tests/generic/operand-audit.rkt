@@ -404,7 +404,7 @@
       (define result (thunk))
       (if (series? result) result (list 'value result))))
 
-  (define expression-refused (list #\a past-u64 far-date (datetime 300000 1 1) (vector 1)))
+  (define expression-refused (list #\a past-u64 far-date (datetime 300000 1 1) (box 1)))
   (for* ([(who f) (in-hash audit-operators)] [v (in-list expression-refused)])
     (define first-operand (run who (lambda () (f (col "n") v))))
     (define second-operand (run who (lambda () (f v (col "n")))))

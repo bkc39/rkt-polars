@@ -25,7 +25,7 @@
          explain-failure gzip-file keyword-rejected? make-moment make-native-package! message-of
          module-text native-package-main not-utf-8-expected not-utf-8-names polars-dir
          nested-dtype-samples polars-sources read-manual read-source refusal refusal-misses refused
-         scratch-file settle! staging-files
+         raised-by scratch-file settle! staging-files
          who-prefix
          with-default-polars-format with-environment-variable with-native-collections
          with-planted-sources)
@@ -111,6 +111,10 @@
 
 (define (who-prefix who)
   (string-append "^" (regexp-quote (format "~a: " who))))
+
+(define ((raised-by who . parts) e)
+  (and (regexp-match? (who-prefix who) (exn-message e))
+       (contains-all? (exn-message e) parts)))
 
 (define (explain-failure who column)
   (regexp (string-append (who-prefix who) "not found: unable to find column "

@@ -76,7 +76,9 @@ A @racket[utf-8-name/c] in a signature below is a column name, or for a
 byte string or path whose bytes are UTF-8. Any other byte string or path is a
 contract error. A @racket[utf-8-names/c] is a list of them. A
 @racket[col-expr/c] is @racket[(or/c Expr-ptr? string?)]: an expression, or
-a column name, which the verb lifts with @racket[col].
+a column name, which the verb lifts with @racket[col]. A
+@racket[literal-value/c], in @racket[lit]'s errors, is the value its
+signature below spells out.
 
 @defproc[(Expr-ptr? [v any/c]) boolean?]{
   Returns @racket[#t] if @racket[v] is an @tech{expression}.}
@@ -85,7 +87,8 @@ a column name, which the verb lifts with @racket[col].
               @defproc[(lit [v (or/c boolean?
                                      (integer-in (- (expt 2 63)) (sub1 (expt 2 64)))
                                      (and/c real? (not/c exact-integer?)) string? symbol?
-                                     polars-null? #,(tt "gregor-value"))])
+                                     polars-null? #,(tt "gregor-value")
+                                     list? vector? (and/c hash? immutable?))])
                        Expr-ptr?]
               @defproc[(dtype-spec? [v any/c]) boolean?])]{
   The leaves every other operation builds on. @racket[col] refers to one
@@ -152,7 +155,10 @@ a column name, which the verb lifts with @racket[col].
   compares as null, so @racket[(= (col "x") polars-null)] is null on every
   row (test with @racketid[is-null] instead). In arithmetic it takes a
   numeric operand's dtype, and with a temporal operand it raises, as in
-  Python. Every operator below lifts a
+  Python. A list or vector is a List literal and an immutable hash a Struct
+  literal, the one row @racket[series] builds (@secref["ref-nested"]),
+  broadcast to the frame's height. A Struct literal's fields are in
+  @racket[string<?] order, where Python keeps a dict's. Every operator below lifts a
   non-expression operand with @racket[lit] automatically, so it is rarely
   needed explicitly.
 
@@ -182,7 +188,12 @@ a column name, which the verb lifts with @racket[col].
   (dataframe [u (list (sub1 (expt 2 64)) 1) #:dtype 'u64]))
 (select counters (alias (lit (sub1 (expt 2 64))) "top")
         (= (col "u") (lit (sub1 (expt 2 64)))))
-(eval:error (lit (expt 2 64)))]}
+(eval:error (lit (expt 2 64)))
+(select people (col "id") (lit '(1 2)))
+(select people (lit (hash "unit" "kg" "scale" 2)))
+(~> (dataframe [pair '((1 2) (3 4))])
+    (select (+ (col "pair") '(10 20))))
+(eval:error (lit (list 1 #\a)))]}
 
 @deftogether[(@defproc[(all) Expr-ptr?]
               @defproc[(exclude [e multi-column-expr?] [name (or/c string? regexp?)] ...+)
@@ -307,12 +318,17 @@ total
   @racket[(not (= _a _b))]. A plain operand beside a series follows
   @secref["promotion"], and dtypes Polars cannot compare raise with its reason
   under the operator's name. These shadow the @racketmodname[racket/base]
-  comparisons; see @secref["fluent-shadowing"].
+  comparisons; see @secref["fluent-shadowing"]. @racket[=] and @racket[!=]
+  compare two List or Array columns row by row, or one with
+  @racket[polars-null] or, in an expression, a list; ordering them, or
+  comparing one with a number, raises.
 
   @examples[#:eval ev #:label #f
 (= (series (list polars-null polars-null)) 1)
 (> (series '(1 2)) 1.5)
-(eval:error (> (series '(1 2)) "a"))]}
+(eval:error (> (series '(1 2)) "a"))
+(= (series '((1 2) (3))) (series '((1 2) (4))))
+(eval:error (< (series '((1 2))) (series '((3 4)))))]}
 
 @deftogether[(@defform[(and expr ...)]
               @defform[(or expr ...)]
@@ -398,6 +414,22 @@ total
   integer column and an integer from @racket[(expt 2 63)], is the floored
   @racket['float64] quotient.
 
+  On List and Array operands the operators work leaf by leaf, as Python's
+  do: two series pair their rows, whose lists must match in length, and a
+  number or a flat series goes into every element of its row. @racket[/] is
+  true division, with float leaves. A List does not combine with an Array,
+  nor an Array with one of another width, and @racket[-] of either raises.
+  A number keeps the leaf dtype, as beside a flat column, where Python
+  widens it to Int32 or Float64. Eagerly, @racket[+], @racket[-] or
+  @racket[*] of an integer the leaf dtype cannot hold raises unless every
+  result fits, as beside a flat series.
+
+  A Struct series combines with another, field by position, and @racket[/]
+  divides as Python's does, every field cast to @racket['float64]; in an
+  expression, @racket[/] of a Struct with a non-float field raises. A plain
+  value beside a Struct series raises; in an expression it goes to Polars,
+  which casts it to each field's dtype, as in Python.
+
   @examples[#:eval ev #:label #f
 (- 5)
 (/ 4)
@@ -425,7 +457,15 @@ total
 (eval:error (/ (series '("a"))))
 (eval:error (mod (col "v")))
 (~> (dataframe [v '(10 25 7)])
-    (with-columns (/ (col "v"))))]}
+    (with-columns (/ (col "v"))))
+(+ (series '((1 2) (3)) #:name "l") (series '((10 20) (30))))
+(* (series '((1 2) (3)) #:name "l") 2)
+(/ (series '((1 2) (3)) #:name "l") 2)
+(eval:error (+ (series '((1 2))) (series (list (vector 1 2)) #:dtype '(array i64 2))))
+(eval:error (+ (series '((1 2))) (series '((1)))))
+(~> (dataframe [u '((250)) #:dtype '(list u8)])
+    (select (+ (col "u") (cast (lit 1) 'int32))))
+(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))]}
 
 @defproc[(filter [d dataframe?] [predicate any/c]) dataframe?]{
   Keeps the rows of @racket[d] matching @racket[predicate], which may be a
@@ -1737,7 +1777,9 @@ stations
   reduction is undefined, and to zero for the @racket[sum] of no values.
   A string, temporal or categorical series has no @racket[sum], but a
   duration does, and a small integer one sums as @racket['int64], so its
-  total does not wrap.
+  total does not wrap. A List, Array or Struct series has a @racket[mean] of
+  @racket[polars-null] and no @racket[sum], @racket[min] or @racket[max]: they
+  raise with Polars' reason, as @racket[std] and @racket[var] do.
 
   @examples[#:eval ev
 (define s (series '(1 2 3 4) #:name "v"))
@@ -1752,7 +1794,9 @@ stations
 (mean (series '("a" "b")))
 (mean (series (list (date 2020 1 2) (date 2020 1 1))))
 (eval:error (sum (series '("a" "b"))))
-(~> (dataframe nothing) (select (sum "n")))]}
+(~> (dataframe nothing) (select (sum "n")))
+(mean (series '((1 2) (3))))
+(eval:error (min (series '((1 2) (3)))))]}
 
 @deftogether[(@defproc[(count    [x any/c]) any/c]
               @defproc[(n-unique [x (or/c series? string? Expr-ptr?)]) any/c]
@@ -1785,11 +1829,14 @@ stations
     (select (alias (col "a") "a\u0000b"))
     column-names)]}
 
-@deftogether[(@defproc[(first [x (or/c string? pair? any/c)]) any/c]
-              @defproc[(last  [x (or/c string? pair? any/c)]) any/c])]{
+@deftogether[(@defproc[(first [x (or/c series? string? Expr-ptr? pair?)]) any/c]
+              @defproc[(last  [x (or/c series? string? Expr-ptr? pair?)]) any/c])]{
   Dual-purpose. On an expression or column-name string they build the
   first/last-element aggregation (Polars' @tt{.first()} / @tt{.last()}), for use
-  inside @racket[agg]. On a list they are the ordinary list accessors, so
+  inside @racket[agg]. On a series they read its first or last row as
+  @racket[series->list] does, not as @racket[ref] does, and
+  @racket[polars-null] when it is empty. On a list they are the ordinary list
+  accessors, so
   @racket[(first '(1 2 3))] is @racket[1] and @racket[(last '(1 2 3))] is
   @racket[3] — matching @racketmodname[racket/list].
 
@@ -1799,7 +1846,13 @@ stations
   @racket[(require racket/list polars)] — is an error
   (@tt{identifier already required}). A plain @hash-lang[] @racketmodname[racket/base]
   program is unaffected, because @racketmodname[racket/base] does not export
-  these names. See @secref["fluent-shadowing"] for how to take control.}
+  these names. See @secref["fluent-shadowing"] for how to take control.
+
+  @examples[#:eval ev #:label #f
+(first (series '((1 2) (3))))
+(last (series (list (hash "a" 1) (hash "a" 2))))
+(last (series '() #:dtype 'i64))
+(first '(1 2 3))]}
 
 @deftogether[(@defproc[(pow [x col-expr/c] [exponent (or/c Expr-ptr? real?)]) Expr-ptr?]
               @defproc[(round [x (or/c Expr-ptr? string? number?)]
@@ -1907,6 +1960,45 @@ stations
         (alias (is-unique "who") "unique") (alias (is-duplicated "who") "duplicated")
         (alias (is-first-distinct "who") "first") (alias (is-last-distinct "who") "last"))
 (eval:error (is-unique 3))]}
+
+@defproc[(value-counts [x (or/c series? col-expr/c)]
+                       [#:sort sort boolean? #f]
+                       [#:parallel parallel boolean? #f]
+                       [#:name name (or/c #f string?) #f]
+                       [#:normalize normalize boolean? #f])
+         (or/c dataframe? Expr-ptr?)]{
+  Each distinct value with its number of rows (@tt{Expr.value_counts}): a Struct of the
+  value, named as @racket[x], and the count, a @racket['uint32] (with
+  @racket[#:normalize], the share of the rows, a @racket['float64]) named @racket[name],
+  by default @racket["count"] or @racket["proportion"]. Null is a value, NaN equals NaN
+  and @racket[0.0] equals @racket[-0.0]. Rows come in no fixed order; @racket[#:sort]
+  puts the largest counts first. A row per value: it belongs in @racket[select] or
+  @racket[agg]. On a series it gives the two columns as a frame (@tt{Series.value_counts}).
+
+  @examples[#:eval ev
+(define colors (dataframe [color '("red" "blue" "red" "green" "blue" "blue")]))
+(select colors (value-counts "color" #:sort #t))
+(~> colors (select (value-counts "color" #:sort #t #:normalize #t)) (unnest "color"))
+(value-counts (ref colors "color") #:sort #t #:name "n")
+(eval:error (select colors (value-counts "color" #:name "color")))]}
+
+@deftogether[(@defproc[(rle [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(rle-id [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
+  Run-length encoding (@tt{Expr.rle}, @tt{Expr.rle_id}). @racket[rle] gives a row per run
+  of equal consecutive values, a Struct of the run's length @racket["len"], a
+  @racket['uint32], and its @racket["value"]; @racket[rle-id] keeps every row and numbers
+  its run, from 0, as a @racket['uint32]. Values are equal as for @racket[value-counts].
+  @racket[rle] changes the number of rows, so it belongs in @racket[select] or
+  @racket[agg]; @racket[rle-id] fits @racket[with-columns], and under @racket[over]
+  numbers the runs within each group. On a series each gives a series.
+
+  @examples[#:eval ev
+(define runs (dataframe [v (list 1 1 2 1 polars-null 1 3 3)]))
+(select runs (rle "v"))
+(~> runs (select (rle "v")) (unnest "v"))
+(with-columns runs (alias (rle-id "v") "run"))
+(rle-id (ref runs "v"))
+(eval:error (with-columns runs (rle "v")))]}
 
 @deftogether[(@defproc[(dt-year   [x col-expr/c]) Expr-ptr?]
               @defproc[(dt-month  [x col-expr/c]) Expr-ptr?]
@@ -2119,6 +2211,25 @@ stations
 (eval:error (select stamped (str->time "u")))
 (eval:error (select (dataframe [d '("2021-03-27" "soon")]) (str->date "d")))
 (eval:error (str->datetime "at" #:time-zone "Asia/Tokio"))]}
+
+@defproc[(str-extract-groups [x col-expr/c] [pattern string?]) Expr-ptr?]{
+  The capture groups of the first match of the regular expression @racket[pattern]
+  (@tt{.str.extract_groups}), as a Struct with a String field per group: a named group by
+  its name, any other by its position from 1, as @racket["1"]. A row that does not match
+  gives null fields, and a null row a null struct; without groups the Struct has no
+  fields, on every row. Field @racket[i] is @racket[(str-extract x pattern #:group-index
+  i)]. @racket[pattern] is in the Rust regex crate's syntax and is compiled at the call,
+  where an invalid one raises. A series receiver comes with #431.
+
+  @examples[#:eval ev
+(define votes
+  (dataframe [url (list "http://vote.com/ballon_dor?candidate=messi&ref=python"
+                        "http://vote.com/ballon_dor?candidate=weghorst&ref=polars"
+                        "http://vote.com/ballon_dor?error=404&ref=rust"
+                        polars-null)]))
+(select votes (str-extract-groups "url" "candidate=(?<candidate>\\w+)&ref=(?<ref>\\w+)"))
+(~> votes (select (str-extract-groups "url" "candidate=(\\w+)&ref=(\\w+)")) (unnest "url"))
+(eval:error (str-extract-groups "url" "candidate=("))]}
 
 @deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? Expr-ptr? string?)]
                                              [zone time-zone-name/c])
@@ -2487,6 +2598,26 @@ stations
   @examples[#:eval ev
 (select readings (list->array (arr->list "temps") 3))
 (eval:error (select readings (list->array "temps" 3)))]}
+
+@defproc[(list->struct [x col-expr/c]
+                       [#:fields fields
+                        (or/c #f (listof string?) (-> exact-nonnegative-integer? string?)) #f]
+                       [#:upper-bound upper-bound (or/c #f size/c) #f])
+         Expr-ptr?]{
+  A List column as a Struct (@tt{.list.to_struct}): field @racket[i] holds element
+  @racket[i] of each list, null where the list is shorter or null, and later elements are
+  dropped. The dtype must be known before the data, so the fields are either
+  @racket[fields], distinct names, or @racket[upper-bound] of them, named
+  @racket[(fields i)] for each index from 0, called once each, in order, at the call, or
+  @racket["field_0"], @racket["field_1"], … without @racket[fields]. A null list gives a
+  struct of nulls, not a null struct, as in Python. Python's @tt{n_field_strategy} is
+  deprecated and has no keyword. A series receiver comes with #431.
+
+  @examples[#:eval ev
+(select weather (list->struct "temps" #:fields '("first" "second")))
+(select weather (list->struct "temps" #:upper-bound 3))
+(select weather (list->struct "temps" #:fields (lambda (i) (format "t~a" i)) #:upper-bound 2))
+(eval:error (list->struct "temps"))]}
 
 @deftogether[(@defproc[(struct-field [x col-expr/c]
                                      [spec (or/c string? regexp? (listof (or/c string? regexp?)) int64/c)]
@@ -3110,7 +3241,10 @@ flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
 from @racket[list-len] to @racket[list-eval] work on the lists of a List
 column, those from @racket[arr-len] to @racket[arr->list] on the arrays of an
 Array column, and those from @racket[struct-field] to
-@racket[name-suffix-fields] on the fields of a Struct column.
+@racket[name-suffix-fields] on the fields of a Struct column. The arithmetic
+operators work leaf by leaf on List and Array columns (@racket[+]),
+@racket[lit] makes a List or Struct literal of a list, vector or hash, and
+@racket[first] and @racket[last] read a nested cell as a plain value.
 
 @examples[#:eval ev #:label #f
 (define grouped

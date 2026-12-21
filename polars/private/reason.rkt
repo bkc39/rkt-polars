@@ -40,6 +40,9 @@
     ("with `.alias(\"new_name\")`" . "with `(alias expr \"new-name\")`")
     ("`pl.field()` called outside of struct context"
      . "`field` called outside of struct-with-fields")
+    ("using `value_counts` on a column/series named"
+     . "using `value-counts` on a column or series named")
+    ("change `name` to fix" . "change #:name to fix")
     (,(string-append "\n\nIf you would like to forcibly disable timezone validation,"
                      " set POLARS_IGNORE_TIMEZONE_PARSE_ERROR=1.")
      . "")
