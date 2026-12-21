@@ -14,20 +14,16 @@
 (define (nested-literal? v)
   (or (list? v) (vector? v) (and (hash? v) (immutable? v))))
 
-(define nested-literal/c (flat-named-contract 'nested-literal/c nested-literal?))
-
 (define literal-value/c
-  (flat-named-contract 'literal-value/c (or/c lit-value/c nested-literal/c)))
+  (flat-named-contract 'literal-value/c (or/c lit-value/c nested-literal?)))
 
-(define (literal/who who v)
+(define (literal->expr/who who v)
   (cond
+    [(Expr-ptr? v) v]
     [(nested-literal? v)
-     (with-release ([row (series-of who (list v) "literal" #f) series-drop])
+     (with-release ([row (series-of who (list v) #:name "literal") series-drop])
        (expr-lit-scalar/who who row))]
     [else (lit/who who v)]))
 
-(define (literal->expr/who who v)
-  (if (Expr-ptr? v) v (literal/who who v)))
-
 (define (lit v)
-  (literal/who 'lit v))
+  (literal->expr/who 'lit v))

@@ -2,6 +2,7 @@
 
 (require racket/contract/base
          racket/match
+         (only-in racket/list [last list-last])
          (prefix-in base: racket/base)
          syntax/parse/define
          polars/private/foreign
@@ -44,7 +45,8 @@
     [(_ _) #f]))
 
 (define (series-agg-via-expr who expr-op s)
-  (car (series-scalars who s (list expr-op))))
+  (match-define (list v) (series-scalars who s (list expr-op)))
+  v)
 
 (define (reduce-series op s #:ddof [ddof 1])
   (define dt (series-dtype s))
@@ -98,9 +100,10 @@
 (define (median x) (expr-median (->col-expr 'median x)))
 
 (define (series-end who s index-of)
-  (match (series-len s)
-    [0 polars-null]
-    [n (series-value who s (index-of n) #:read-nested series-plain-value)]))
+  (define n (series-len s))
+  (if (zero? n)
+      polars-null
+      (series-value who s (index-of n) #:read-nested series-plain-value)))
 
 (define (first x)
   (match x
@@ -111,7 +114,7 @@
 (define (last x)
   (match x
     [(? series?) (series-end 'last x sub1)]
-    [(? pair?) (let loop ([l x]) (if (null? (cdr l)) (car l) (loop (cdr l))))]
+    [(? pair?) (list-last x)]
     [_ (expr-last (->col-expr 'last x))]))
 
 (define (alias e name) (expr-alias (->col-expr 'alias e) name 'alias))

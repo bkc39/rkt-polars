@@ -4,13 +4,13 @@
   (require rackunit
            racket/match
            racket/runtime-path
-           (only-in racket/file file->value)
            (only-in racket/list last)
            (only-in racket/string string-contains?)
            (prefix-in p: (only-in polars first last max mean min n-unique std sum var))
            (only-in polars dtype polars-null series series->list)
+           (only-in polars/tests/generic/frame-table read-record)
            (only-in polars/tests/generic/nested-fixtures record-value)
-           (only-in polars/tests/test-helpers contract-violation-of who-prefix))
+           (only-in polars/tests/test-helpers contract-violation-of raised-by))
 
   (define-runtime-path expected-file "../../scribblings/data/nested-scalars-expected.rktd")
 
@@ -39,8 +39,9 @@
       ['n-unique 'uint32]
       [_ 'float64]))
 
-  (for ([row (in-list (file->value expected-file))])
-    (match-define (list op kind case dt outcome) row)
+  (for* ([(op rows) (in-hash (read-record expected-file))]
+         [row (in-list rows)])
+    (match-define (list kind case dt outcome) row)
     (define s (fixture kind case dt))
     (define (run) ((hash-ref readers op) s))
     (test-case (format "~a of a ~a series, ~a, reads as Python's" op kind case)
@@ -49,8 +50,7 @@
         [(list 'value v) (check-equal? (run) (record-value v (value-dtype op dt)))]
         [(list 'raises _ reason)
          (check-exn (lambda (e)
-                      (and (regexp-match? (who-prefix op) (exn-message e))
-                           (string-contains? (exn-message e) reason)
+                      (and ((raised-by op reason) e)
                            (not (string-contains? (exn-message e) "unsupported dtype"))))
                     run)])))
 
