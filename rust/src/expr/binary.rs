@@ -163,9 +163,27 @@ fn quotient_field(_: &Schema, fields: &[Field]) -> PolarsResult<Field> {
         (DataType::Null, DataType::Null, _) | (_, _, DataType::Unknown(_)) => {
             DataType::Float64
         }
+        (_, _, dtype @ (DataType::List(_) | DataType::Array(..))) => {
+            true_quotient_dtype(&dtype)
+        }
         (_, _, dtype) => dtype,
     };
     Ok(Field::new(quotient.name.clone(), dtype))
+}
+
+/// Polars declares a nested `a / b` with the operands' supertype leaf, but
+/// its nested division always yields float leaves.
+fn true_quotient_dtype(dtype: &DataType) -> DataType {
+    match dtype {
+        DataType::List(inner) => {
+            DataType::List(Box::new(true_quotient_dtype(inner)))
+        }
+        DataType::Array(inner, width) => {
+            DataType::Array(Box::new(true_quotient_dtype(inner)), *width)
+        }
+        dtype if dtype.is_float() => dtype.clone(),
+        _ => DataType::Float64,
+    }
 }
 
 fn floor_integer_quotient(columns: &mut [Column]) -> PolarsResult<Column> {

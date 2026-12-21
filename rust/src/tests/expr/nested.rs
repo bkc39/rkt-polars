@@ -148,3 +148,22 @@ fn nested_verbs_clear_a_stale_reason() {
         assert_eq!(recorded_error(), None, "{name}");
     }
 }
+
+fn plus(a: Expr, b: Expr) -> Expr {
+    built(expr_add(&a, &b))
+}
+
+#[test]
+fn expr_add_lifts_scalar_over_list() {
+    let out =
+        selected(vec![int_lists("v", &LIST_ROWS)], plus(col("v"), lit(2)));
+    assert_lists(&out, "v", &[Some(&[3, 4]), Some(&[]), None, Some(&[5])]);
+}
+
+#[test]
+fn expr_add_lists_elementwise() {
+    let v = int_lists("v", &[Some(&[1, 2]), Some(&[3]), None]);
+    let w = int_lists("w", &[Some(&[10, 20]), Some(&[30]), Some(&[1])]);
+    let out = selected(vec![v, w], plus(col("v"), col("w")));
+    assert_lists(&out, "v", &[Some(&[11, 22]), Some(&[33]), None]);
+}
