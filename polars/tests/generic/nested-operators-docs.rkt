@@ -25,7 +25,12 @@
                   [(= (series '((1 2) (3))) (series '((1 2) (4)))) (("" boolean (#t #f)))]
                   [(+ ,l (series '((10 20) (30)))) (("l" (list int64) ((11 22) (33))))]
                   [(* ,l 2) (("l" (list int64) ((2 4) (6))))]
-                  [(/ ,l 2) (("l" (list float64) ((0.5 1.0) (1.5))))]))])
+                  [(/ ,l 2) (("l" (list float64) ((0.5 1.0) (1.5))))]
+                  [(~> (dataframe [u '((250)) #:dtype '(list u8)])
+                       (select (+ (col "u") (cast (lit 1) 'int32))))
+                   (("u" (list int32) ((251))))]
+                  [(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))
+                   (("" (struct ("a" float64) ("b" float64)) (,(hash "a" -3.5 "b" 3.0))))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))

@@ -156,10 +156,9 @@ signature below spells out.
   row (test with @racketid[is-null] instead). In arithmetic it takes a
   numeric operand's dtype, and with a temporal operand it raises, as in
   Python. A list or vector is a List literal and an immutable hash a Struct
-  literal, built as @racket[series] builds that one row (@secref["ref-nested"]),
-  so a Struct's fields are in @racket[string<?] order where Python keeps a
-  dict's; it broadcasts to the frame's height, as @tt{pl.lit([1, 2])} does.
-  Every operator below lifts a
+  literal, the one row @racket[series] builds (@secref["ref-nested"]),
+  broadcast to the frame's height. A Struct literal's fields are in
+  @racket[string<?] order, where Python keeps a dict's. Every operator below lifts a
   non-expression operand with @racket[lit] automatically, so it is rarely
   needed explicitly.
 
@@ -320,8 +319,9 @@ total
   @secref["promotion"], and dtypes Polars cannot compare raise with its reason
   under the operator's name. These shadow the @racketmodname[racket/base]
   comparisons; see @secref["fluent-shadowing"]. @racket[=] and @racket[!=]
-  compare two List or Array columns row by row; ordering them, or comparing
-  one with a plain value, raises.
+  compare two List or Array columns row by row, or one with
+  @racket[polars-null] or, in an expression, a list; ordering them, or
+  comparing one with a number, raises.
 
   @examples[#:eval ev #:label #f
 (= (series (list polars-null polars-null)) 1)
@@ -415,15 +415,20 @@ total
   @racket['float64] quotient.
 
   On List and Array operands the operators work leaf by leaf, as Python's
-  do: two series pair their rows, whose lists must match in length, a plain
-  number or a flat series goes into every element of its row, and @racket[/]
-  is true division, with float leaves even on integer leaves. A List does
-  not combine with an Array, nor an Array with one of another width. A
-  Struct series combines only with another Struct series, field by
-  position; @racket[-] of a nested series raises, as in Python. A number
-  beside a List or Array column keeps the leaf dtype, as beside a flat one,
-  where Python widens it to Int32 or Float64; cast the literal,
-  @racket[(cast (lit 1) 'int32)], for Python's dtype.
+  do: two series pair their rows, whose lists must match in length, and a
+  number or a flat series goes into every element of its row. @racket[/] is
+  true division, with float leaves. A List does not combine with an Array,
+  nor an Array with one of another width, and @racket[-] of either raises.
+  A number keeps the leaf dtype, as beside a flat column, where Python
+  widens it to Int32 or Float64. Eagerly, @racket[+], @racket[-] or
+  @racket[*] of an integer the leaf dtype cannot hold raises unless every
+  result fits, as beside a flat series.
+
+  A Struct series combines with another, field by position, and @racket[/]
+  divides as Python's does, every field cast to @racket['float64]; in an
+  expression, @racket[/] of a Struct with a non-float field raises. A plain
+  value beside a Struct series raises; in an expression it goes to Polars,
+  which casts it to each field's dtype, as in Python.
 
   @examples[#:eval ev #:label #f
 (- 5)
@@ -457,7 +462,10 @@ total
 (* (series '((1 2) (3)) #:name "l") 2)
 (/ (series '((1 2) (3)) #:name "l") 2)
 (eval:error (+ (series '((1 2))) (series (list (vector 1 2)) #:dtype '(array i64 2))))
-(eval:error (+ (series '((1 2))) (series '((1)))))]}
+(eval:error (+ (series '((1 2))) (series '((1)))))
+(~> (dataframe [u '((250)) #:dtype '(list u8)])
+    (select (+ (col "u") (cast (lit 1) 'int32))))
+(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))]}
 
 @defproc[(filter [d dataframe?] [predicate any/c]) dataframe?]{
   Keeps the rows of @racket[d] matching @racket[predicate], which may be a
@@ -1827,10 +1835,9 @@ stations
   Dual-purpose. On an expression or column-name string they build the
   first/last-element aggregation (Polars' @tt{.first()} / @tt{.last()}), for use
   inside @racket[agg]. On a series they read its first or last row as
-  @racket[series->list] reads it, so a List cell is a list, an Array cell a
-  vector and a Struct cell a hash, unlike @racket[ref], which gives a List or
-  Array cell as a series; an empty series gives @racket[polars-null]. On a
-  list they are the ordinary list accessors, so
+  @racket[series->list] does, not as @racket[ref] does, and
+  @racket[polars-null] when it is empty. On a list they are the ordinary list
+  accessors, so
   @racket[(first '(1 2 3))] is @racket[1] and @racket[(last '(1 2 3))] is
   @racket[3] — matching @racketmodname[racket/list].
 

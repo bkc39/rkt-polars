@@ -1400,23 +1400,32 @@ it. Racket side: `define-compat` with `#:c-id`.
   over the rows; inner lengths must match (no one-element broadcast). A
   plain value beside a List or Array series runs the expression form, as
   Python's `//` does, where Python's eager operator refuses an int or a bool
-  (TypeError): audit class `expression-form`. A Racket list beside a series
-  stays refused, as Python refuses a list. `/` is true division with float
-  leaves, unlike the flat integer `/` (#65), since flooring needs dtypes the
-  plan does not know; `quotient_field` declares the float leaves Polars'
-  `a / b` produces, where it declares the supertype leaf. A Racket number
-  beside a List or Array column keeps the leaf dtype, as it does beside a
-  flat column: `(+ (col "u") 1)` on `(list uint8)` is `(list uint8)` and
-  `(/ (col "f") 2.5)` on `(list float32)` is `(list float32)`, in schema and
-  data. Python 1.42.1 widens the number to Int32 or Float64 in the nested
-  case only (`list[i32]`; `list[f64]` data under a `list[f32]` schema);
-  casting the literal, `(cast (lit 1) 'int32)`, gives Python's dtype. The
-  parity rows `u8-add-1` and `f32-div-real` are recorded deviations
-  (`deviations` in `nested-operators-table.rkt`). A Struct series combines only with a Struct series, by
-  position; a Struct beside a plain value is refused, since Polars truncates
-  it silently. `lit` of a list, vector or immutable hash builds that one row
-  as `series` does (fields in `string<?` order, where Python keeps a dict's)
-  and a scalar literal of it (`expr_lit_scalar`, Python's `lit` path), which
+  (TypeError). `operand-action` classifies the value against the innermost
+  leaf dtype and keeps only the flat table's `refuse` and
+  `checked-expression`, so an eager integer past the leaf's range is checked
+  over the exploded leaves (`series-extremes`) and refused as beside the
+  flat series; the operand audit has no nested-operand rows yet (#443). A
+  Racket list beside a series stays refused, as Python refuses a list. `/`
+  is true division with float leaves, unlike the flat integer `/` (#65),
+  since flooring needs dtypes the plan does not know; `quotient_field`
+  declares the float leaves Polars' `a / b` produces, where it declares the
+  supertype leaf. A number beside a List or Array column keeps the leaf
+  dtype, as beside a flat column (`(+ (col "u") 1)` on `(list uint8)` is
+  `(list uint8)`), where Python 1.42.1 widens it to Int32 or Float64 in the
+  nested case only; the parity rows `u8-add-1` and `f32-div-real` are
+  recorded deviations (`deviations` in `nested-operators-table.rkt`).
+- A Struct series combines with a Struct series, by position. Its eager `/`
+  casts both to Float64 fields first (`series-true-div`), as Python's true
+  division does. Polars' struct `a / b` floors an integer field and the
+  operands are gone by the time `floor_if_integer` sees the quotient, so in
+  an expression `quotient_field` refuses `/` of a struct with an
+  integer-like field. Eagerly a plain value beside a Struct series is
+  refused, `polars-null` too, as Python's eager operator raises; in an
+  expression it goes to Polars, which casts it to each field's dtype
+  (`{a: -7} + 1.5` is `{a: -6}`), as Python's does.
+- `lit` of a list, vector or immutable hash builds that one row as `series`
+  does (fields in `string<?` order, where Python keeps a dict's) and a
+  scalar literal of it (`expr_lit_scalar`, Python's `lit` path), which
   broadcasts where a literal series does not; `then`, `otherwise` and
   `fill-null` still take flat values only.
 - `explode`, `unnest`, `implode`, `as-struct` and `concat-list` (#411) give
