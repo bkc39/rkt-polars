@@ -23,6 +23,8 @@
     [groups (dataframe [g '("a" "b" "a")] [v '((1 2) (3) (4))])]
     [paired (dataframe [a (list polars-null '(1) '())] [b (list '() '(1) polars-null)])]
     [widthless (dataframe [g '(1 2 3)] [v (list '() polars-null '()) #:dtype '(array i64 0)])]
+    [widthless-nulls (dataframe [g '(1 2 3)]
+                                [v (list polars-null '() polars-null) #:dtype '(array i64 0)])]
     [people (dataframe [name '("Ann" "Bob")]
                        [home (list (hash "city" "Oslo" "zip" 1) polars-null)]
                        [age '(30 40)])]
@@ -41,8 +43,6 @@
                        [l '((1) (2))]
                        [i '(1 2)])]))
 
-;; explode-pairs-wrong-rows and explode-keeps-wrong-row, and their -tf twins, hold the wrong rows of
-;; #428, recorded from Python, so its fix turns them red.
 (define cases
   '([explode-frame-tt (explode rows "v" #:empty-as-null #t #:keep-nulls #t)]
     [explode-frame-tf (explode rows "v" #:empty-as-null #t #:keep-nulls #f)]
@@ -82,10 +82,6 @@
     [explode-none (explode rows '()) "no columns"]
     [explode-no-match (explode rows "^z.*$") "no columns"]
     [explode-not-selector (explode rows (alias (col "v") "q")) "col(\"v\").alias(\"q\")"]
-    [explode-pairs-wrong-rows (explode paired "a" "b" #:empty-as-null #f)]
-    [explode-pairs-wrong-rows-tf (explode paired "a" "b" #:keep-nulls #f)]
-    [explode-keeps-wrong-row (explode widthless "v" #:empty-as-null #f)]
-    [explode-keeps-wrong-row-tf (explode widthless "v" #:keep-nulls #f)]
     [unnest-null-row (unnest people "home")]
     [unnest-every (unnest structs)]
     [unnest-every-of-none (unnest keyed)]

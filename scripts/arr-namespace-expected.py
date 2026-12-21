@@ -54,8 +54,6 @@ FRAMES = {
     "empty-lists": pl.DataFrame({"l": pl.Series([[], []], dtype=pl.List(I64))}),
     "flat": pl.DataFrame({"v": [1, 2]}),
     "one-row": pl.DataFrame({"v": arrays([[1, 2]], I64, 2)}),
-    "width0-nested": pl.concat([pl.DataFrame({"v": arrays([[]], pl.Array(I64, 2), 0)})] * 2,
-                               rechunk=False),
     "no-rows": pl.DataFrame(schema={"v": pl.Array(I64, 3), "l": pl.List(I64)}),
     "all-null": pl.DataFrame({"v": arrays([None, None], I64, 2)}),
     "keyed": pl.DataFrame({"g": ["a", "b", "a"],
@@ -96,7 +94,6 @@ SELECTIONS = [
     ("get-3-raises", "main", v.get(3)),
     ("get-3-oob", "main", v.get(3, null_on_oob=True)),
     ("get-column-oob", "main", v.get("i", null_on_oob=True)),
-    ("get-column-null-raises", "main", v.get("n")),
     ("get-minus-1", "main", v.get(-1)),
     ("get-deep", "deep", pl.col("l").arr.get(1)),
     ("first", "main", v.first()),
@@ -175,18 +172,7 @@ SELECTIONS = [
     ("over-eval", "keyed", v.eval(element * 2).over("g")),
     *((f"{name}-{frame}-raises", frame, e) for frame in ["flat", "lists"]
       for name, e in FUNCTIONS.items()),
-    ("min-strings-panics", "tags", t.min()),
-    ("max-dates-panics", "dates", v.max()),
-    ("sum-width0-panics", "width0", v.sum()),
-    ("min-width0-panics", "width0", v.min()),
-    ("max-width0-panics", "width0", v.max()),
-    ("head-as-array-null-row-panics", "main", v.head(1, as_array=True)),
-    ("head-as-array-all-null-panics", "all-null", v.head(1, as_array=True)),
-    ("contains-list-null-row-panics", "deep", pl.col("l").arr.contains(
-        pl.concat_list(pl.lit(1)).cast(pl.List(I64)))),
-    ("get-int64-min-panics", "main", v.get(-2**63, null_on_oob=True)),
-    ("reverse-width0-nested-stacked-panics", "width0-nested", v.reverse()),
-    ("get-index-series-one-row", "one-row", v.get(
+    ("get-index-series-one-row-broadcasts", "one-row", v.get(
         pl.concat_list(pl.lit(0), pl.lit(1)).explode())),
 ]
 

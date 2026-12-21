@@ -43,7 +43,6 @@ FRAMES = {
     "arrays": pl.DataFrame({"v": pl.Series([[1, 2], None], dtype=pl.Array(I64, 2))}),
     "flat": pl.DataFrame({"v": [1, 2]}),
     "no-rows": pl.DataFrame(schema={"v": pl.List(I64)}),
-    "one-row": pl.DataFrame({"t": [["a", "b"]]}),
     "keyed": pl.DataFrame({"g": ["a", "b", "a"], "v": [[2, 1], [3], [None, 4]]}),
 }
 main, tags, keyed = FRAMES["main"], FRAMES["tags"], FRAMES["keyed"]
@@ -201,13 +200,6 @@ SELECTIONS = [
     ("over-eval", "keyed", v.eval(element * 2).over("g")),
     *((f"{name}-{frame}-raises", frame, e) for frame in ["flat", "arrays"]
       for name, e in FUNCTIONS.items()),
-    ("min-categorical", "cats", v.min()),
-    ("max-categorical", "cats", v.max()),
-    ("contains-list-null-row-panics", "deep", v.contains(
-        pl.concat_list(pl.lit(1)).cast(pl.List(I64)))),
-    ("join-one-row-many-separators", "one-row", t.join(
-        pl.concat_list(pl.lit("-"), pl.lit("+")).explode())),
-    ("get-int64-min-panics", "main", v.get(-2**63, null_on_oob=True)),
 ]
 
 TABLE = [

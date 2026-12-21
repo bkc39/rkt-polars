@@ -428,6 +428,11 @@
                             (struct-unnest "s")))])
       (check-equal? (expr->string e) "col(\"s\").struct.field()")))
 
+  (test-case "struct-field and struct-unnest take a field named *, lazily too"
+    (for ([form (in-list '((select star (struct-field "s" "*")) (select star (struct-unnest "s"))))])
+      (check-equal? (columns-of (run form)) '(("*" int64 (1))) (format "~s" form))
+      (check-equal? (columns-of (run (lazily form))) '(("*" int64 (1))) (format "~s" form))))
+
   (test-case "the functions print nothing on native stderr, a Polars panic included"
     (define-values (status runs _completed _errors)
       (call-each-in-child
@@ -435,5 +440,6 @@
        '((series->list (ref (select (dataframe [s (list (hash "a" 1))]) (struct-json-encode "s"))
                             "s"))
          (with-handlers ([exn:fail? (lambda (e) 'raised)])
-           (select (dataframe [s (list (hash "*" 1))]) (struct-unnest "s"))))))
+           (select (dataframe [s (list (hash "d" 2000000000))])
+                   (dt-strftime (struct-field (cast "s" '(struct [d date])) "d") "%Y"))))))
     (check-equal? (list status runs) '(0 ((("{\"a\":1}") "") (raised ""))))))

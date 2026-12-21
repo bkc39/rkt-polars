@@ -2,7 +2,7 @@
 
 (require racket/runtime-path
          (only-in racket/list append-map)
-         (only-in racket/match match-define match-lambda)
+         (only-in racket/match match-define)
          (only-in polars/tests/generic/frame-table make-runner read-record))
 
 (provide arr-functions cases fixtures recorded run wrong-dtype-text)
@@ -43,6 +43,7 @@
                         #:dtype '(array (struct [a i64]) 2)])]
     [nulls (dataframe [v (list (vector N N) N) #:dtype '(array null 2)])]
     [width0 (dataframe [v (list (vector) (vector)) #:dtype '(array i64 0)])]
+    [width0-null (dataframe [v (list (vector) N) #:dtype '(array i64 0)])]
     [full (dataframe [v (list (vector 1 2 3) (vector 4 5 6)) #:dtype '(array i64 3)])]
     [lists (dataframe [v (list '(1 2) N)]
                       [l (list '(1 2 3) N)]
@@ -93,7 +94,6 @@
                   "get index 3 is out of bounds for array of width 3"]
     [get-3-oob (select main (arr-get "v" 3 #:null-on-oob #t))]
     [get-column-oob (select main (arr-get "v" "i" #:null-on-oob #t))]
-    [get-column-null-raises (select main (arr-get "v" "n")) "get index is out of bounds"]
     [get-minus-1 (select main (arr-get "v" -1))]
     [get-deep (select deep (arr-get "l" 1))]
     [first (select main (arr-first "v"))]
@@ -186,7 +186,9 @@
     [over-len (select keyed (over (arr-len "v") "g"))]
     [over-sum (select keyed (over (arr-sum "v") "g"))]
     [over-sort (select keyed (over (arr-sort "v") "g"))]
-    [over-eval (select keyed (over (arr-eval "v" (* (element) 2)) "g"))]))
+    [over-eval (select keyed (over (arr-eval "v" (* (element) 2)) "g"))]
+    [get-index-series-one-row-broadcasts
+     (select one-row (arr-get "v" (explode (concat-list (lit 0) (lit 1)))))]))
 
 (define arr-functions
   '([len (arr-len "v")]
@@ -221,24 +223,6 @@
     (match-define (list name form) row)
     (list (case-name name frame "-raises") `(select ,frame ,form) (wrong-dtype-text frame))))
 
-;; Known Python faults: #436.
-(define inherited-cases
-  (append
-   (map (match-lambda [(list name form) (list name form "polars panicked")])
-        '([min-strings-panics (select tags (arr-min "t"))]
-          [max-dates-panics (select dates (arr-max "v"))]
-          [sum-width0-panics (select width0 (arr-sum "v"))]
-          [min-width0-panics (select width0 (arr-min "v"))]
-          [max-width0-panics (select width0 (arr-max "v"))]
-          [head-as-array-null-row-panics (select main (arr-head "v" 1 #:as-array #t))]
-          [head-as-array-all-null-panics (select all-null (arr-head "v" 1 #:as-array #t))]
-          [contains-list-null-row-panics
-           (select deep (arr-contains "l" (cast (concat-list 1) '(list i64))))]
-          [get-int64-min-panics (select main (arr-get "v" (- (expt 2 63)) #:null-on-oob #t))]
-          [reverse-width0-nested-stacked-panics (select width0-nested (arr-reverse "v"))]))
-   '([get-index-series-one-row
-      (select one-row (arr-get "v" (explode (concat-list (lit 0) (lit 1)))))])))
-
 (define context-cases
   '([agg-len (sort (agg (group-by keyed "g") (arr-len "v")) "g")]
     [agg-sum (sort (agg (group-by keyed "g") (arr-sum "v")) "g")]
@@ -252,6 +236,6 @@
     [key-sort (sort (agg (group-by keyed (alias (arr-sort "v") "n")) (count "g")) '("g" "n"))]))
 
 (define cases
-  (append reduction-cases selection-cases wrong-dtype-cases inherited-cases context-cases))
+  (append reduction-cases selection-cases wrong-dtype-cases context-cases))
 
 (define run (make-runner fixtures #:require '((only gregor date))))

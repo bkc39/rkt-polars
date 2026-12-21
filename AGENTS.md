@@ -106,7 +106,7 @@ rows from the same offset as their values, so `struct-json-encode`,
 put nulls on the right rows, where upstream and Python 1.42.1's
 `json_encode` read them from row 0; and `from_aligned_values` builds a
 width-0 Array from the physical dtype, so `arr-eval` over a width-0 date or
-categorical array no longer panics. Its polars-expr and polars-parquet also
+categorical array no longer panics. N11 (#428, #430, #436) adds: polars-core's `explode` keeps each row's own values when exactly one of `#:empty-as-null` and `#:keep-nulls` is off, and raises "matching element counts" for a null beside an empty list there, and keeps a width-0 Array's rows; the list kernels order a Categorical's `min`/`max` by name, `contains` of a nested item beside a null row and `get` at -2^63 no longer panic, and `list-join` broadcasts a one-row list over its separators; the array kernels read `arr-min`/`arr-max` of strings, dates and bools through the list kernels, give width-0 `sum`/`min`/`max`, keep null rows under `#:as-array`, take a null index as null, and `reverse` any Array; an empty gather from a stacked Array column keeps its dtype (upstream 816ca806, cherry-picked); polars-json refuses a Binary field instead of panicking; and a struct field named `"*"` is a name. Its polars-expr and polars-parquet also
 carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.

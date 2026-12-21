@@ -58,6 +58,28 @@
            (check-refused lazy-form (if (eq? name 'explode-not-selector) 'explode 'collect)
                           carried)]))))
 
+  ;; Python 1.42.1 gives wrong rows for these (#428).
+  (for ([flags (in-list '((#:empty-as-null #f) (#:keep-nulls #f)))])
+    (define form `(explode paired "a" "b" ,@flags))
+    (test-case (format "~s refuses a null beside an empty list, lazily too" form)
+      (check-refused form 'explode "element count")
+      (check-refused (lazily form) 'collect "element count")))
+
+  (for ([row (in-list `([widthless #t #t (1 2 3)]
+                        [widthless #t #f (1 3)]
+                        [widthless #f #t (2)]
+                        [widthless #f #f ()]
+                        [widthless-nulls #t #t (1 2 3)]
+                        [widthless-nulls #t #f (2)]
+                        [widthless-nulls #f #t (1 3)]
+                        [widthless-nulls #f #f ()]))])
+    (match-define (list frame empty-as-null keep-nulls g) row)
+    (define form `(explode ,frame "v" #:empty-as-null ,empty-as-null #:keep-nulls ,keep-nulls))
+    (define expected `(("g" int64 ,g) ("v" int64 ,(map (lambda (_) N) g))))
+    (test-case (format "~s keeps each width-0 row's own row, lazily too" form)
+      (check-equal? (columns-of (run form)) expected)
+      (check-equal? (columns-of (run (lazily form))) expected)))
+
   (test-case "the keyword pairs agree across dataframe, lazyframe, expression and series"
     (for* ([empty-as-null (in-list nullness)]
            [keep-nulls (in-list nullness)])
