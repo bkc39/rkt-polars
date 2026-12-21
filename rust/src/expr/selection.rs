@@ -215,6 +215,42 @@ pub extern "C" fn expr_implode(
 }
 
 #[no_mangle]
+pub extern "C" fn expr_value_counts(
+    e: *const Expr,
+    sort: u8,
+    parallel: u8,
+    name: StrArg,
+    normalize: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let name = unsafe { name_arg(name, "the name") }?;
+        Ok(e.clone().value_counts(
+            sort != 0,
+            parallel != 0,
+            name,
+            normalize != 0,
+        ))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_rle(e: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().rle())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_rle_id(e: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().rle_id())
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn expr_as_struct(
     exprs: *const *const Expr,
     n: usize,

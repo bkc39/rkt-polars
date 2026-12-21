@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::{boxed_result, deref_arg, name_arg, StrArg};
 
 #[no_mangle]
 pub extern "C" fn expr_str_contains(
@@ -52,6 +53,18 @@ pub extern "C" fn expr_str_extract(
     let ee = unsafe { (*e).clone() };
     let pp = unsafe { (*pat).clone() };
     Box::into_raw(Box::new(ee.str().extract(pp, group_index)))
+}
+
+#[no_mangle]
+pub extern "C" fn expr_str_extract_groups(
+    e: *const Expr,
+    pattern: StrArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let pattern = unsafe { name_arg(pattern, "the pattern") }?;
+        e.clone().str().extract_groups(pattern)
+    })
 }
 
 #[no_mangle]
