@@ -139,7 +139,7 @@
   (define-runtime-path expected-file "../../scribblings/data/reductions-expected.rktd")
   (define double-epsilon (expt 2.0 -52))
   (define reducers (hash 'sum sum 'mean mean 'min min 'max max 'std std 'var var
-                         'n-unique n-unique))
+                         'n-unique n-unique 'first first 'last last))
   (define (check-reduction op s expected #:ddof [ddof #f])
     (define reduce (hash-ref reducers op))
     (define label (format "~a of ~a ~v ddof ~a" op (dtype s) (series-cells s) ddof))
