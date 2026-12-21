@@ -106,6 +106,10 @@
        (("s" boolean (#t #f ,N)))]
       [(select main (arr-get "v" (- (expt 2 63)) #:null-on-oob #t)) (("v" int64 (,N ,N ,N ,N)))]
       [(select main (arr-get "v" "n")) (("v" int64 (,N 2 ,N ,N)))]
+      [(select null-index (arr-get "v" "i")) (("v" int64 (,N 10)))]
+      [(select past-i64 (arr-get "v" "i" #:null-on-oob #t)) (("v" int64 (,N)))]
+      [(select deep (arr-contains "l" (cast (lit polars-null) '(list i64)) #:nulls-equal #f))
+       (("l" boolean (,N ,N ,N)))]
       [(select width0-nested (arr-reverse "v")) (("v" (array (array int64 2) 0) (#() #())))]
       [(select width0-nested (arr-unique "v")) (("v" (list (array int64 2)) (() ())))]
       [(select stacked (gather "v" '())) (("v" (array int64 3) ()))]
@@ -122,6 +126,11 @@
     (test-case (format "~s gives the right rows, lazily too" form)
       (check-equal? (columns-of (run form)) expected)
       (check-equal? (columns-of (run (lazily form))) expected)))
+
+  (test-case "arr-get of an index past 2^63-1 is out of bounds, lazily too"
+    (define form '(select past-i64 (arr-get "v" "i")))
+    (check-exn #rx"out of bounds" (lambda () (run form)))
+    (check-exn #rx"out of bounds" (lambda () (run (lazily form)))))
 
   (define (width0 leaf)
     `(dataframe [v (list (vector) (vector)) #:dtype '(array ,leaf 0)]))

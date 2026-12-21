@@ -106,7 +106,22 @@ rows from the same offset as their values, so `struct-json-encode`,
 put nulls on the right rows, where upstream and Python 1.42.1's
 `json_encode` read them from row 0; and `from_aligned_values` builds a
 width-0 Array from the physical dtype, so `arr-eval` over a width-0 date or
-categorical array no longer panics. N11 (#428, #430, #436) adds: polars-core's `explode` keeps each row's own values when exactly one of `#:empty-as-null` and `#:keep-nulls` is off, and raises "matching element counts" for a null beside an empty list there, and keeps a width-0 Array's rows; the list kernels order a Categorical's `min`/`max` by name, `contains` of a nested item beside a null row and `get` at -2^63 no longer panic, and `list-join` broadcasts a one-row list over its separators; the array kernels read `arr-min`/`arr-max` of strings, dates and bools through the list kernels, give width-0 `sum`/`min`/`max`, keep null rows under `#:as-array`, take a null index as null, and `reverse` any Array; an empty gather from a stacked Array column keeps its dtype (upstream 816ca806, cherry-picked); polars-json refuses a Binary field instead of panicking; and a struct field named `"*"` is a name. Its polars-expr and polars-parquet also
+categorical array no longer panics. For #428, #430 and #436 the fork also
+fixes the following. polars-core's `explode` keeps each row's own values
+when exactly one of `#:empty-as-null` and `#:keep-nulls` is off, raises
+"matching element counts" for a null beside an empty list there, and keeps a
+width-0 Array's rows. The list kernels order a Categorical's `min`/`max` by
+name. `contains` of a nested item beside a null row, and of a null one-row
+item under `#:nulls-equal #f` (all null), no longer panics, and neither does
+`get` at -2^63. `list-join` broadcasts a one-row list over its separators.
+The array kernels read `arr-min`/`arr-max` of strings, dates and bools
+through the list kernels, give a width-0 `sum`/`min`/`max`, keep null rows
+under `#:as-array`, and `reverse` any Array. `arr-get` takes a null index as
+null, and an index past 2^63-1 is still out of bounds. An empty gather from
+a stacked Array column keeps its dtype (upstream 816ca806, cherry-picked).
+polars-json refuses a Binary field instead of panicking. `struct-field` and
+`struct-unnest` no longer panic on a field literally named `*` or `^...$`;
+`"*"` is still the wildcard. Its polars-expr and polars-parquet also
 carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
@@ -1390,13 +1405,16 @@ it. Racket side: `define-compat` with `#:c-id`.
   `select`, `explode` and `unnest`; a symbol is refused, since `lit` would
   read it as a string, and a list is spliced, where Python reads a later one
   as a list literal. On a series `implode` refuses `#:maintain-order`, as
-  Python's has none. Polars' `explode` returns wrong rows when exactly one
-  keyword is `#f` (#428): with several columns it can pair values from
-  different rows, a null beside an empty list, and a width-0 Array column
-  can keep the wrong row. The parity table, `nested-verbs-expected.rktd`,
-  records both under each keyword. `explode` and `unnest` unite their
-  columns as a balanced tree (`selector_arg`), since Polars resolves a
-  selector union by recursion and a chain of 14,000 overflowed the stack.
+  Python's has none. When exactly one keyword is `#f`, upstream `explode`
+  returns wrong rows (#428): with several columns it can pair values from
+  different rows, and a width-0 Array column can keep the wrong row. Our fork
+  fixes it: each row keeps its own values, a null beside an empty list raises
+  "matching element counts" when the columns' row counts then differ, and a
+  width-0 Array keeps its rows. The parity table,
+  `nested-verbs-expected.rktd`, asserts the right rows where Python's differ.
+  `explode` and `unnest` unite their columns as a balanced tree
+  (`selector_arg`), since Polars resolves a selector union by recursion and a
+  chain of 14,000 overflowed the stack.
 - The `list-` functions, `list-eval` and `element` (#412) give Python 1.42.1's
   columns, on an expression or a column name; a series is refused (#431), as
   the `str-` functions refuse one. A string names a column as a position or a
@@ -1415,11 +1433,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   UInt16 elements is Int64, and `list-n-unique` counts null as a value. Polars
   evaluates a nested `list-eval` by recursion: about 250 levels overflow the
   stack and end the process, as in Python. `list-agg` and the rest of Python's
-  namespace are #431. The parity table, `list-namespace-expected.rktd`,
-  records Polars' own faults (#430): `list-min` and `list-max` compare
-  categories by code; `list-contains` of a list or struct panics beside a null
-  row, `list-get` at -2^63 panics, and `list-join` on one row keeps only the
-  first of several separators.
+  namespace are #431. Our fork fixes four of Polars' faults (#430), and the
+  parity table, `list-namespace-expected.rktd`, asserts the right result where
+  Python's differs: `list-min` and `list-max` compare categories by name, not
+  code; `list-contains` of a list or struct beside a null row gives null, and
+  of a null one-row item under `#:nulls-equal #f` gives all null, where
+  upstream panics; `list-get` at -2^63 is out of bounds, where upstream
+  panics; and `list-join` broadcasts one row over several separators, where
+  upstream keeps only the first.
 - The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns, on
   an expression or a column name; `struct-fields` and `struct-unnest` also take
   a series, and `struct-unnest` of one is `(unnest (dataframe s) name)`. A
@@ -1432,31 +1453,32 @@ it. Racket side: `define-compat` with `#:c-id`.
   argument's. `arr-n-unique`, `arr-any` and `arr-all` are `arr.agg`, and
   `arr-reverse` and `arr-unique` `arr.eval`, over `(element)`; `arr-first`,
   `arr-last` and `arr-head` are `get` and `slice`; `arr->list` is
-  `arr.to_list`, not a cast. Our fork fixes six of Polars' faults (#436), and
-  the parity tables assert the right result where Python's differs: `arr-min`,
-  `arr-max`, `arr-get`, `arr-first` and `arr-last` read the values under a
-  null row from a join or `when` (A1); `#:as-array` gives a temporal or
-  categorical leaf back physical (A5); `list-contains` and `arr-contains` of
-  null on Null lists drop or mis-answer rows (L1); `struct-rename-fields`
-  with the wrong number of names is an error; `arr-eval` of a width-0 date
-  or categorical array panics (A6); and `struct-json-encode`, `write-json`
-  and `write-ndjson` read a sliced List of Arrays' or of Structs' nulls from
-  row 0. An elementwise `arr-eval` with a temporal or categorical result,
-  which Python panics on, is upstream 0.55.2's `from_aligned_values`; the
-  fork fixes only its width-0 branch. The rest stand and the parity tables,
-  `arr-namespace-expected.rktd` and `struct-namespace-expected.rktd`, record
-  them (#436): `arr-min` and `arr-max` panic on non-numeric elements (A2) and
-  with `arr-sum` on width 0 (A3); `#:as-array` panics on a null row (A4);
-  `arr-mean` of a temporal leaf is Float64, where `list-mean` keeps the
-  dtype (Python's too); `arr-contains` of a nested value beside a null
-  row panics (A7); `arr-get` at -2^63 panics (A8) and from an index column
-  holding null raises (A9); `arr-reverse` and `arr-unique` of a width-0
-  nested array over several chunks panic (A10); an index series longer than
-  the frame gives extra rows (A11). `cast` from an Array of List to a List
-  of List after `when`, which panics in Python 1.42.1 (A12), is right on
-  0.55.2 and has a test. For structs,
-  `struct-json-encode` of a binary field panics (S2), and a field named `*` panics in
-  `struct-field` and `struct-unnest` (S3).
+  `arr.to_list`, not a cast. Our fork fixes Polars' faults here (#436), and
+  the parity tables, `arr-namespace-expected.rktd` and
+  `struct-namespace-expected.rktd`, assert the right result where Python's
+  differs. `arr-min`, `arr-max`, `arr-get`, `arr-first` and `arr-last` read
+  null under a null row from a join or `when` (A1); `#:as-array` keeps a
+  temporal or categorical leaf (A5) and a null row (A4); `list-contains` and
+  `arr-contains` of null on Null lists answer every row (L1);
+  `struct-rename-fields` with the wrong number of names is an error;
+  `arr-eval` of a width-0 date or categorical array works (A6);
+  `struct-json-encode`, `write-json` and `write-ndjson` read a sliced List of
+  Arrays' or of Structs' nulls from the right rows; `arr-min` and `arr-max`
+  read any element (A2) and, with `arr-sum`, width 0 (A3); `arr-contains` of a
+  nested value beside a null row gives null (A7); `arr-get` at -2^63 is out of
+  bounds (A8), a null index gives null and an index past 2^63-1 is out of
+  bounds (A9); `arr-reverse` and `arr-unique` of a width-0 nested array over
+  several chunks work (A10); `struct-json-encode` of a binary field raises
+  (S2); and a field literally named `*` or `^...$` no longer panics in
+  `struct-field` and `struct-unnest` (S3), though `"*"` is still the wildcard
+  there. An elementwise `arr-eval` with a temporal or categorical result,
+  which Python panics on, is upstream 0.55.2's `from_aligned_values`; the fork
+  fixes only its width-0 branch. `arr-mean` of a temporal leaf is Float64,
+  where `list-mean` keeps the dtype (Python's too). An index series longer
+  than a one-row frame gives one row per index (A11): that is Polars' one-row
+  broadcasting, as for `+` and `list-get`. `cast` from an Array of List to a
+  List of List after `when`, which panics in Python 1.42.1 (A12), is right on
+  0.55.2 and has a test.
 - `struct-with-fields` and `field` (#419) are Python's `struct.with_fields` and
   `pl.field`: every spec reads the **original** struct, a replaced field keeps
   its place and new ones follow in order, and a null outer row stays null. A

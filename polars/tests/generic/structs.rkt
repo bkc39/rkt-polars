@@ -428,10 +428,17 @@
                             (struct-unnest "s")))])
       (check-equal? (expr->string e) "col(\"s\").struct.field()")))
 
-  (test-case "struct-field and struct-unnest take a field named *, lazily too"
-    (for ([form (in-list '((select star (struct-field "s" "*")) (select star (struct-unnest "s"))))])
-      (check-equal? (columns-of (run form)) '(("*" int64 (1))) (format "~s" form))
-      (check-equal? (columns-of (run (lazily form))) '(("*" int64 (1))) (format "~s" form))))
+  (test-case "a field named * or ^a$ is a field, and \"*\" is still the wildcard, lazily too"
+    (for ([row (in-list '([(select star-and-a (struct-field "s" "*"))
+                           (("*" int64 (1)) ("a" int64 (2)))]
+                          [(select star-and-a (struct-unnest "s"))
+                           (("*" int64 (1)) ("a" int64 (2)))]
+                          [(select anchored (struct-unnest "s"))
+                           (("^a$" int64 (1)) ("a" int64 (2)) ("ab" int64 (3)))]
+                          [(select anchored (struct-field "s" "^a$")) (("a" int64 (2)))]))])
+      (match-define (list form expected) row)
+      (check-equal? (columns-of (run form)) expected (format "~s" form))
+      (check-equal? (columns-of (run (lazily form))) expected (format "~s" form))))
 
   (test-case "the functions print nothing on native stderr, a Polars panic included"
     (define-values (status runs _completed _errors)

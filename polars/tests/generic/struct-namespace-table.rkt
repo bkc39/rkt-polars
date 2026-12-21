@@ -25,6 +25,8 @@
                                [du (duration microseconds)] [u u64])])]
     [clash (dataframe [a '(9 8)] [s (list (hash "a" 1) (hash "a" 2))])]
     [star (dataframe [s (list (hash "*" 1))])]
+    [star-and-a (dataframe [s (list (hash "*" 1 "a" 2))])]
+    [anchored (dataframe [s (list (hash "^a$" 1 "a" 2 "ab" 3))])]
     [binary (select (dataframe [b '("x")]) (alias (as-struct (cast "b" 'binary)) "s"))]
     [array-after-null (dataframe [s (list (hash "k" N) (hash "k" (vector 3 4)))
                                     #:dtype '(struct [k (array i64 2)])])]

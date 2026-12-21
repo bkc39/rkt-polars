@@ -98,6 +98,8 @@
        (("v" boolean (#t ,N #f #f)))]
       [(select deep (list-contains "v" (cast (concat-list 1) '(list i64)) #:nulls-equal #f))
        (("v" boolean (#t ,N #f #f)))]
+      [(select deep (list-contains "v" (cast (lit polars-null) '(list i64)) #:nulls-equal #f))
+       (("v" boolean (,N ,N ,N ,N)))]
       [(select deep (list-contains "s" (cast (as-struct (alias (lit 1) "a")) '(struct [a i64]))))
        (("s" boolean (#t ,N #f #f)))]
       [(select one-row (list-join "t" (explode (concat-list (lit "-") (lit "+")))))

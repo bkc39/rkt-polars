@@ -52,6 +52,10 @@
     [empty-lists (dataframe [l '(() ()) #:dtype '(list i64)])]
     [flat (dataframe [v '(1 2)])]
     [one-row (dataframe [v (list (vector 1 2)) #:dtype '(array i64 2)])]
+    [null-index (dataframe [v (list (vector 7 8) (vector 9 10)) #:dtype '(array i64 2)]
+                           [i (list N 1)])]
+    [past-i64 (dataframe [v (list (vector 7 8)) #:dtype '(array i64 2)]
+                         [i '(18446744073709551615) #:dtype 'u64])]
     [width0-nested (let ([chunk (dataframe [v (list (vector)) #:dtype '(array (array i64 2) 0)])])
                      (vstack chunk chunk))]
     [no-rows (dataframe [v '() #:dtype '(array i64 3)] [l '() #:dtype '(list i64)])]
