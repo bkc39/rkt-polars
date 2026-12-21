@@ -7,13 +7,18 @@
 ;; work.
 
 (require racket/contract/base
+         racket/match
          polars/private/foreign
          polars/private/expr
          (only-in polars/private/c-integer int64/c nonnegative-int64/c size/c)
+         (only-in polars/private/dtype-spelling dtype-spec->text normalize-dtype)
+         (only-in polars/private/dtype-text dtype-elements)
          (only-in polars/private/expr-core time-unit/c)
          (only-in polars/private/expr-str parse-datetime)
          (only-in (submod polars/private/expr-str internal)
-                  expr-str->date/who expr-str->time/who expr-str-extract-groups/who)
+                  expr-str->date/who expr-str->time/who expr-str-extract-groups/who
+                  expr-str-json-decode/who expr-str-split-exact/who expr-str-split/who
+                  expr-str-splitn/who)
          (only-in polars/private/resource utf-8-name/c)
          polars/private/generic/expr-util)
 
@@ -21,6 +26,20 @@
   (->* (col-expr/c)
        (#:format (or/c #f utf-8-name/c) #:strict boolean? #:exact boolean? #:cache boolean?)
        Expr-ptr?))
+
+(define split-count/c
+  (flat-named-contract 'split-count/c (integer-in 0 1024)))
+
+(define json-decode-dtype/c
+  (flat-named-contract
+   'json-decode-dtype/c
+   (and/c dtype-spec?
+          (lambda (d)
+            (let ok? ([d (normalize-dtype d)])
+              (match d
+                [(or 'binary 'binary-offset) #f]
+                [(list* 'array _) #f]
+                [_ (andmap ok? (dtype-elements d))]))))))
 
 (provide str-to-lowercase str-to-uppercase
          str-contains str-starts-with str-ends-with
@@ -33,6 +52,20 @@
           [str->time str-parse/c]
           [str-extract (->* (col-expr/c any/c) (#:group-index size/c) Expr-ptr?)]
           [str-extract-groups (-> col-expr/c string? Expr-ptr?)]
+          [str-split (->i ([x col-expr/c] [by (or/c string? Expr-ptr?)])
+                          (#:inclusive [inclusive boolean?]
+                           #:literal [literal boolean?]
+                           #:strict [strict boolean?])
+                          #:pre/desc (literal strict)
+                          (or (unsupplied-arg? strict)
+                              (and (not (unsupplied-arg? literal)) (not literal))
+                              "#:strict applies to a regular expression; give #:literal #f")
+                          [result Expr-ptr?])]
+          [str-split-exact (->* (col-expr/c (or/c string? Expr-ptr?) split-count/c)
+                                (#:inclusive boolean?)
+                                Expr-ptr?)]
+          [str-splitn (-> col-expr/c (or/c string? Expr-ptr?) split-count/c Expr-ptr?)]
+          [str-json-decode (-> col-expr/c json-decode-dtype/c Expr-ptr?)]
           [str-slice (->* (col-expr/c (or/c Expr-ptr? int64/c))
                           ((or/c #f polars-null? Expr-ptr? nonnegative-int64/c))
                           Expr-ptr?)]
@@ -79,6 +112,19 @@
 
 (define-column-op (str-extract-groups e pattern)
   (expr-str-extract-groups/who who e pattern))
+
+(define-column-op (str-split e by #:inclusive [inclusive #f] #:literal [literal #t]
+                             #:strict [strict #t])
+  (error who "unimplemented"))
+
+(define-column-op (str-split-exact e by n #:inclusive [inclusive #f])
+  (error who "unimplemented"))
+
+(define-column-op (str-splitn e by n)
+  (error who "unimplemented"))
+
+(define-column-op (str-json-decode e dtype)
+  (error who "unimplemented"))
 
 ;; byte / char length; substring by (offset length); first / last n chars.
 ;; These are the .str-namespaced analogues of the row-level slice / head / tail.

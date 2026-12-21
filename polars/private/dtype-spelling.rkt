@@ -12,7 +12,8 @@
 
 (provide cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype? nested-dtype-spec?
          nested-dtype-spec/c normalize-dtype
-         (contract-out [nested-dtype->text (-> nested-dtype-spec? string?)]))
+         (contract-out [dtype-spec->text (-> dtype-spec? string?)]
+                       [nested-dtype->text (-> nested-dtype-spec? string?)]))
 
 (define dtype-aliases
   (for/fold ([aliases dtype-short-names])
@@ -84,5 +85,8 @@
     [(nested-dtype-spec? dt) (canonical-element dt)]
     [else (error who "unsupported dtype ~v" dt)]))
 
-(define (nested-dtype->text dtype)
+(define (dtype-spec->text dtype)
   (dtype->text (canonical-element dtype)))
+
+(define (nested-dtype->text dtype)
+  (dtype-spec->text dtype))

@@ -83,6 +83,7 @@
          str-contains str-starts-with str-ends-with
          str-strip-chars str-strip-prefix str-strip-suffix
          str-replace str-replace-all str-extract str-extract-groups
+         str-split str-split-exact str-splitn str-json-decode
          str-len-bytes str-len-chars str-slice str-head str-tail
          str-find str-find-literal str-count-matches
          str->date str->datetime str->time
