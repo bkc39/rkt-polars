@@ -12,6 +12,8 @@
                                " #:non-existent 'null to return `null`"))
   (check-equal? (respell "try renaming the columns with `.alias(\"new_name\")` to avoid")
                 "try renaming the columns with `(alias expr \"new-name\")` to avoid")
+  (check-equal? (respell "`pl.field()` called outside of struct context")
+                "`field` called outside of struct-with-fields")
   (for ([hint (list (string-append ", hint: specify this field in the schema, or pass"
                                    " cast_options=pl.ScanCastOptions(extra_struct_fields='ignore')")
                     ", hint: pass cast_options=pl.ScanCastOptions(integer_cast='upcast')")])

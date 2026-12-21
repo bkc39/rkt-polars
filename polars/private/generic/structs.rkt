@@ -13,7 +13,8 @@
          (only-in polars/private/foreign series-name)
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? dtype series?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op spliced)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op spliced
+                  spliced-of? spliced/c)
          (only-in polars/private/generic/nested unnest))
 
 (provide (contract-out
@@ -22,7 +23,11 @@
                               [result (x) (if (series? x) dataframe? Expr-ptr?)])]
           [struct-fields (-> struct-series/c (listof string?))]
           [struct-rename-fields (-> col-expr/c field-names/c Expr-ptr?)]
-          [struct-json-encode (-> col-expr/c Expr-ptr?)]))
+          [struct-json-encode (-> col-expr/c Expr-ptr?)]
+          [field (->* () #:rest field-name-specs/c Expr-ptr?)]
+          [struct-with-fields (->* (col-expr/c) #:rest with-fields-specs/c Expr-ptr?)]
+          [name-prefix-fields (-> col-expr/c string? Expr-ptr?)]
+          [name-suffix-fields (-> col-expr/c string? Expr-ptr?)]))
 
 (define struct-dtype? (match-lambda [(cons 'struct _) #t] [_ #f]))
 
@@ -32,9 +37,7 @@
 (define (field-specs? specs)
   (match specs
     [(list (? exact-integer? index)) (<= int64-min index int64-max)]
-    [_ (match (spliced specs)
-         [(list (or (? string?) (? regexp?)) ..1) #t]
-         [_ #f])]))
+    [_ ((spliced-of? (lambda (spec) (or (string? spec) (regexp? spec)))) specs)]))
 
 (define field-specs/c
   (let ([pattern-projection (get/build-late-neg-projection column-pattern/c)])
@@ -56,6 +59,12 @@
   (flat-named-contract 'field-names/c
                        (and/c (listof string?) (lambda (names) (not (check-duplicates names))))))
 
+(define field-name-specs/c
+  (flat-named-contract 'field-name-specs/c (spliced-of? string?)))
+
+(define with-fields-specs/c
+  (spliced/c (flat-named-contract 'with-fields-spec/c (or/c string? Expr-ptr?))))
+
 (define-column-op (struct-field e . specs)
   (match specs
     [(list (? exact-integer? index)) (expr-struct-field-by-index/who who e index)]
@@ -76,3 +85,15 @@
 
 (define-column-op (struct-json-encode e)
   (expr-struct-json-encode/who who e))
+
+(define (field . names)
+  (expr-field/who 'field (spliced names)))
+
+(define-column-op (struct-with-fields e . specs)
+  (expr-struct-with-fields/who who e (map (lambda (spec) (->col-expr who spec)) (spliced specs))))
+
+(define-column-op (name-prefix-fields e prefix)
+  (expr-name-prefix-fields/who who e prefix))
+
+(define-column-op (name-suffix-fields e suffix)
+  (expr-name-suffix-fields/who who e suffix))

@@ -38,6 +38,8 @@
     ("Please use `ambiguous` to tell" . "Please use #:ambiguous to tell")
     ("use `non_existent='null'`" . "use dt-replace-time-zone's #:non-existent 'null")
     ("with `.alias(\"new_name\")`" . "with `(alias expr \"new-name\")`")
+    ("`pl.field()` called outside of struct context"
+     . "`field` called outside of struct-with-fields")
     (,(string-append "\n\nIf you would like to forcibly disable timezone validation,"
                      " set POLARS_IGNORE_TIMEZONE_PARSE_ERROR=1.")
      . "")

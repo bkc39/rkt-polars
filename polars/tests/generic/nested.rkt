@@ -6,14 +6,13 @@
            (only-in racket/contract exn:fail:contract:blame?)
            (only-in racket/list make-list range)
            (only-in racket/set list->seteq)
-           (only-in racket/string string-contains?)
            (only-in threading ~>)
            (only-in polars
                     agg alias all as-struct col collect column-names concat-list dataframe
                     dataframe->rows explain explode group-by height implode lazy len polars-null
                     polars-null? ref rename select series sort unnest)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases leaf-pool)
-           (only-in polars/tests/generic/frame-table columns-of recorded-columns)
+           (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/nested-verbs-table cases fixtures recorded run)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
            (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of
@@ -23,11 +22,7 @@
 
   (define nullness '(#t #f))
 
-  (define (check-refused form who carried)
-    (check-exn (lambda (e)
-                 (and (regexp-match? (who-prefix who) (exn-message e))
-                      (string-contains? (exn-message e) carried)))
-               (lambda () (run form))))
+  (define check-refused (refusal-checker run))
 
   (test-case "the table and Python's record name the same cases"
     (check-equal? (list->seteq (map car cases)) (list->seteq (hash-keys recorded))))

@@ -40,7 +40,14 @@
     [stacked (vstack people people)]
     [masked (join (dataframe [k '(1 2)])
                   (dataframe [k '(1)] [s (list (hash "a" 1 "b" "x"))])
-                  #:on '("k") #:how 'left)]))
+                  #:on '("k") #:how 'left)]
+    [points (dataframe [p (list (hash "x" 1 "y" "a") N (hash "x" 3 "y" N))
+                          #:dtype '(struct [x i64] [y str])]
+                       [w '(10 20 30)])]
+    [deep (dataframe [p (list (hash "q" (hash "r" 1)) N (hash "q" N))
+                        #:dtype '(struct [q (struct [r i64])])])]
+    [colliding (dataframe [p (list (hash "x" 1 "a_x" 2)) #:dtype '(struct [x i64] [a_x i64])])]
+    [all-null (dataframe [p (list N N) #:dtype '(struct [x i64])])]))
 
 (define selection-cases
   '([field-name (select people (struct-field "person" "name"))]
@@ -80,7 +87,94 @@
     [json-on-flat (select flat (struct-json-encode "v"))]
     [json-on-list (select lists (struct-json-encode "v"))]
     [json-no-rows (select no-rows (struct-json-encode "s"))]
-    [json-unicode-keys (select unicode (struct-json-encode "s"))]))
+    [json-unicode-keys (select unicode (struct-json-encode "s"))]
+    [with-fields-add-replace
+     (select points (struct-with-fields "p"
+                                        (alias (* (field "x") 2) "z")
+                                        (alias (field "y") "label")
+                                        (alias (+ (field "x") 10) "x")))]
+    [with-fields-unaliased-replace (select points (struct-with-fields "p" (* (field "x") 2)))]
+    [with-fields-none (select points (struct-with-fields "p"))]
+    [with-fields-spliced
+     (select points
+             (struct-with-fields "p" (list (alias (field "x") "a") (alias (field "y") "b"))))]
+    [with-fields-frame-column (select points (struct-with-fields "p" "w"))]
+    [with-fields-frame-regex (select points (struct-with-fields "p" "^w$"))]
+    [with-fields-column-and-field
+     (select points (struct-with-fields "p" (alias (+ (col "w") (field "x")) "s")))]
+    [with-fields-literal (select points (struct-with-fields "p" (alias (lit 5) "k")))]
+    [with-fields-aggregate-broadcasts
+     (select points (struct-with-fields "p" (alias (sum (field "x")) "s")))]
+    [with-fields-names-cast (select points (struct-with-fields "p" (cast (field "x" "y") 'str)))]
+    [with-fields-names-list-cast
+     (select points (struct-with-fields "p" (cast (field '("x" "y")) 'str)))]
+    [with-fields-named-as-column (select points (struct-with-fields "p" (alias (field "x") "p")))]
+    [with-fields-nested-add
+     (select deep (struct-with-fields "p" (struct-with-fields (field "q")
+                                                              (alias (+ (field "r") 1) "s"))))]
+    [with-fields-nested-lift
+     (select deep (struct-with-fields "p" (alias (struct-field (field "q") "r") "rr")))]
+    [with-fields-all-null (select all-null (struct-with-fields "p" (alias (* (field "x") 2) "z")))]
+    [with-fields-zero-fields (select zero-fields (struct-with-fields "s" (alias (lit "v") "k")))]
+    [with-fields-no-rows (select no-rows (struct-with-fields "s" (alias (* (field "age") 2) "z")))]
+    [with-fields-stacked (select stacked (struct-with-fields "person" (alias (field "age") "a")))]
+    [with-fields-masked (select masked (struct-with-fields "s" (alias (sum (field "a")) "t")))]
+    [with-fields-wide
+     (select wide (struct-with-fields "s" (alias (field "z") "z2") (alias (field "e") "e2")))]
+    [with-fields-on-as-struct
+     (select points (struct-with-fields (as-struct "w") (alias (+ (field "w") 1) "v")))]
+    [with-fields-missing-field-raises
+     (select points (struct-with-fields "p" (field "nope")))
+     "field `nope` does not exist on struct with fields [\"x\", \"y\"]"]
+    [with-fields-star-is-a-name-raises (select points (struct-with-fields "p" (field "*")))
+                                       "field `*` does not exist"]
+    [with-fields-regex-is-a-name-raises (select points (struct-with-fields "p" (field "^x$")))
+                                        "field `^x$` does not exist"]
+    [with-fields-string-is-a-column-raises (select points (struct-with-fields "p" "y"))
+                                           "unable to find column \"y\""]
+    [with-fields-duplicate-raises
+     (select points (struct-with-fields "p" (alias (lit 1) "z") (alias (lit 2) "z")))
+     "field with name `z` has more than one occurrence"]
+    [with-fields-nested-scope-raises
+     (select deep (struct-with-fields "p" (struct-with-fields (field "q") (alias (field "q") "s"))))
+     "field `q` does not exist on struct with fields [\"r\"]"]
+    [with-fields-nested-prefix-raises
+     (select deep (struct-with-fields
+                   "p" (name-prefix-fields (struct-with-fields (field "q") (alias (field "r") "rr"))
+                                           "a_")))
+     "field not found: r"]
+    [with-fields-on-flat-raises (select flat (struct-with-fields "v" (alias (lit 1) "k")))
+                                "struct.with_fields operation not supported for dtype `i64`"]
+    [with-fields-missing-column-raises (select points (struct-with-fields "zz" (field "x")))
+                                       "unable to find column \"zz\""]
+    [field-outside-select-raises (select points (field "x"))
+                                 "`field` called outside of struct-with-fields"]
+    [field-outside-list-eval-raises (select lists (list-eval "v" (field "a")))
+                                    "`field` called outside of struct-with-fields"]
+    [field-beside-struct-field-raises (select points (+ (struct-field "p" "x") (field "x")))
+                                      "`field` called outside of struct-with-fields"]
+    [prefix-fields (select points (name-prefix-fields "p" "a_"))]
+    [suffix-fields (select points (name-suffix-fields "p" "_b"))]
+    [prefix-empty (select points (name-prefix-fields "p" ""))]
+    [prefix-nested (select deep (name-prefix-fields "p" "a_"))]
+    [suffix-nested (select deep (name-suffix-fields "p" "_b"))]
+    [prefix-twice (select points (name-prefix-fields (name-prefix-fields "p" "a_") "b_"))]
+    [prefix-then-suffix (select points (name-suffix-fields (name-prefix-fields "p" "a_") "_b"))]
+    [prefix-unicode (select points (name-prefix-fields "p" "é"))]
+    [prefix-collides (select colliding (name-prefix-fields "p" "a_"))]
+    [prefix-after-alias (select points (name-prefix-fields (alias (col "p") "pp") "a_"))]
+    [prefix-then-unnest (select points (struct-unnest (name-prefix-fields "p" "a_")))]
+    [prefix-then-with-fields
+     (select points (struct-with-fields (name-prefix-fields "p" "a_") (alias (field "a_x") "k")))]
+    [prefix-zero-fields (select zero-fields (name-prefix-fields "s" "a_"))]
+    [prefix-no-rows (select no-rows (name-prefix-fields "s" "a_"))]
+    [prefix-stacked (select stacked (name-prefix-fields "person" "a_"))]
+    [prefix-on-flat-raises
+     (select flat (name-prefix-fields "v" "a_"))
+     "prefix_fields operation not supported for dtype `i64` (expected: Struct)"]
+    [suffix-on-flat-raises (select flat (name-suffix-fields "v" "_b"))
+                           "suffix_fields operation not supported for dtype `i64`"]
+    [prefix-on-list-raises (select lists (name-prefix-fields "v" "a_")) "dtype `list[struct[1]]`"]))
 
 ;; Known Python faults: #436.
 (define inherited-cases
@@ -102,7 +196,21 @@
                         "column with name 'g' has more than one occurrence"]
     [series-unnest-people (struct-unnest (ref people "person"))]
     [series-unnest-zero-fields (struct-unnest (ref zero-fields "s"))]
-    [series-unnest-no-rows (struct-unnest (ref no-rows "s"))]))
+    [series-unnest-no-rows (struct-unnest (ref no-rows "s"))]
+    [with-fields-in-with-columns
+     (with-columns points (struct-with-fields "p" (alias (field "x") "z")))]
+    [with-fields-in-filter
+     (filter points (> (struct-field (struct-with-fields "p" (alias (field "x") "z")) "z") 1))]
+    [with-fields-in-agg
+     (sort (agg (group-by points "w") (struct-with-fields "p" (alias (field "x") "z"))) "w")]
+    [prefix-in-with-columns (with-columns points (name-prefix-fields "p" "a_"))]
+    [prefix-in-agg (sort (agg (group-by points "w") (name-prefix-fields "p" "a_")) "w")]
+    [field-outside-with-columns-raises (with-columns points (field "x"))
+                                       "`field` called outside of struct-with-fields"]
+    [field-outside-filter-raises (filter points (> (field "x") 1))
+                                 "`field` called outside of struct-with-fields"]
+    [field-outside-agg-raises (agg (group-by points "w") (field "x"))
+                              "`field` called outside of struct-with-fields"]))
 
 (define cases (append selection-cases inherited-cases context-cases))
 

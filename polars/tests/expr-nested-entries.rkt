@@ -10,12 +10,13 @@
                     expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
                     expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
                     expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
-                    expr-element/who expr-list-agg/who expr-list-contains/who expr-list-eval/who
-                    expr-list-get/who expr-list-join/who expr-list-len/who expr-list-max/who
-                    expr-list-mean/who expr-list-min/who expr-list-slice/who expr-list-sort/who
-                    expr-list-sum/who expr-list-tail/who expr-list-to-array/who
-                    expr-struct-field-by-index/who expr-struct-field/who
-                    expr-struct-json-encode/who expr-struct-rename-fields/who expr-unique/who)
+                    expr-element/who expr-field/who expr-list-agg/who expr-list-contains/who
+                    expr-list-eval/who expr-list-get/who expr-list-join/who expr-list-len/who
+                    expr-list-max/who expr-list-mean/who expr-list-min/who expr-list-slice/who
+                    expr-list-sort/who expr-list-sum/who expr-list-tail/who expr-list-to-array/who
+                    expr-name-prefix-fields/who expr-name-suffix-fields/who
+                    expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
+                    expr-struct-rename-fields/who expr-struct-with-fields/who expr-unique/who)
            (only-in polars/tests/test-helpers drops-during drops-once))
 
   (test-case "the list entry points release their results once, and nothing when refused"
@@ -72,7 +73,11 @@
             (list expr-struct-field/who x '("a" "b"))
             (list expr-struct-field-by-index/who x -1)
             (list expr-struct-rename-fields/who x '("a"))
-            (list expr-struct-json-encode/who x)))
+            (list expr-struct-json-encode/who x)
+            (list expr-field/who '("a" "b"))
+            (list expr-struct-with-fields/who x (list x x))
+            (list expr-name-prefix-fields/who x "a_")
+            (list expr-name-suffix-fields/who x "_b")))
     (for ([row (in-list entries)])
       (match-define (list entry args ...) row)
       (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
@@ -84,4 +89,8 @@
                      (format "~a ~a" entry position)))
         (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
     (check-exn #rx"^test: .*struct.field needs a name"
-               (lambda () (expr-struct-field/who 'test x '())))))
+               (lambda () (expr-struct-field/who 'test x '())))
+    (define (refuse-null-field)
+      (check-exn exn:fail? (lambda () (expr-struct-with-fields/who 'test x (list x #f)))))
+    (check-equal? (drops-during expr-drop-count refuse-null-field) 0)
+    (check-exn #rx"^test: .*field needs a name" (lambda () (expr-field/who 'test '())))))

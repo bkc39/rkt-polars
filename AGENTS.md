@@ -187,7 +187,9 @@ roughly daily, not on each merge.
    read-json write-json)` is the fix the docs give. `element` (#412) clashes
    with the `element` of `xml` and of `scribble/core` the same way, and
    `(except-in xml element)` is its fix; `list->array` (#413) clashes with
-   `math/array`'s, and `(except-in math/array list->array)` is its fix.
+   `math/array`'s, and `(except-in math/array list->array)` is its fix;
+   `field` (#419) clashes with `racket/class`'s: the reference's "Shadowed
+   bindings" gives the fixes.
 
 - **Layer 1 never requires layer 3.** No module directly under
   `polars/private/` but `generic.rkt` requires `generic.rkt`, a module under
@@ -1455,6 +1457,20 @@ it. Racket side: `define-compat` with `#:c-id`.
   0.55.2 and has a test. For structs,
   `struct-json-encode` of a binary field panics (S2), and a field named `*` panics in
   `struct-field` and `struct-unnest` (S3).
+- `struct-with-fields` and `field` (#419) are Python's `struct.with_fields` and
+  `pl.field`: every spec reads the **original** struct, a replaced field keeps
+  its place and new ones follow in order, and a null outer row stays null. A
+  string spec is a **frame column**, lifted with `col` (so `"*"` and `^...$`
+  are `col`'s), not a field. `field` takes names only: `"*"` and `^...$` are
+  literal field names, as in Python, and in a nested `struct-with-fields` it
+  sees only the innermost struct. Outside one, Polars' "`pl.field()` called
+  outside of struct context" is respelled "`field` called outside of
+  struct-with-fields" (`reason.rkt`), under every verb. `name-prefix-fields`
+  and `name-suffix-fields` rename a struct's top-level fields and keep the
+  column's name; they live with the struct functions until #51 opens a
+  `name-` section. Around a `struct-with-fields` nested in another,
+  `name-prefix-fields` leaves the inner `field` unresolved, "field not found",
+  as in Python (`with-fields-nested-prefix-raises`).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

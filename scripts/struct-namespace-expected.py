@@ -58,12 +58,26 @@ FRAMES = {
     "keyed": pl.DataFrame({"g": ["a", "b", "a"],
                            "s": structs([{"g": 1, "x": 2}, {"g": 3, "x": 4}, {"g": 5, "x": None}],
                                         pl.Struct({"g": I64, "x": I64}))}),
+    "masked": pl.DataFrame({"k": [1, 2]}).join(
+        pl.DataFrame({"k": [1], "s": [{"a": 1, "b": "x"}]}), on="k", how="left"),
+    "points": pl.DataFrame({"p": structs([{"x": 1, "y": "a"}, None, {"x": 3, "y": None}],
+                                         pl.Struct({"x": I64, "y": pl.String})),
+                            "w": [10, 20, 30]}),
+    "deep": pl.DataFrame({"p": structs([{"q": {"r": 1}}, None, {"q": None}],
+                                       pl.Struct({"q": pl.Struct({"r": I64})}))}),
+    "colliding": pl.DataFrame({"p": structs([{"x": 1, "a_x": 2}],
+                                            pl.Struct({"x": I64, "a_x": I64}))}),
+    "all-null": pl.DataFrame({"p": structs([None, None], pl.Struct({"x": I64}))}),
 }
 FRAMES["stacked"] = pl.concat([FRAMES["people"], FRAMES["people"]], rechunk=False)
 people, clash, keyed, wide = FRAMES["people"], FRAMES["clash"], FRAMES["keyed"], FRAMES["wide"]
+points = FRAMES["points"]
 
 p = pl.col("person").struct
 s = pl.col("s").struct
+P = pl.col("p")
+pt = P.struct
+F = pl.field
 
 SELECTIONS = [
     ("field-name", "people", p.field("name")),
@@ -103,6 +117,64 @@ SELECTIONS = [
     ("json-binary-panics", "binary", s.json_encode()),
     ("star-field-named-star-panics", "star", s.field("*")),
     ("unnest-field-named-star-panics", "star", s.unnest()),
+    ("with-fields-add-replace", "points",
+     pt.with_fields((F("x") * 2).alias("z"), F("y").alias("label"), x=F("x") + 10)),
+    ("with-fields-unaliased-replace", "points", pt.with_fields(F("x") * 2)),
+    ("with-fields-none", "points", pt.with_fields()),
+    ("with-fields-spliced", "points", pt.with_fields([F("x").alias("a"), F("y").alias("b")])),
+    ("with-fields-frame-column", "points", pt.with_fields("w")),
+    ("with-fields-frame-regex", "points", pt.with_fields("^w$")),
+    ("with-fields-column-and-field", "points",
+     pt.with_fields((pl.col("w") + F("x")).alias("s"))),
+    ("with-fields-literal", "points", pt.with_fields(pl.lit(5).alias("k"))),
+    ("with-fields-aggregate-broadcasts", "points", pt.with_fields(F("x").sum().alias("s"))),
+    ("with-fields-names-cast", "points", pt.with_fields(F(["x", "y"]).cast(pl.String))),
+    ("with-fields-names-list-cast", "points", pt.with_fields(F(["x", "y"]).cast(pl.String))),
+    ("with-fields-named-as-column", "points", pt.with_fields(F("x").alias("p"))),
+    ("with-fields-nested-add", "deep", pt.with_fields(F("q").struct.with_fields(s=F("r") + 1))),
+    ("with-fields-nested-lift", "deep", pt.with_fields(F("q").struct.field("r").alias("rr"))),
+    ("with-fields-all-null", "all-null", pt.with_fields((F("x") * 2).alias("z"))),
+    ("with-fields-zero-fields", "zero-fields", s.with_fields(pl.lit("v").alias("k"))),
+    ("with-fields-no-rows", "no-rows", s.with_fields((F("age") * 2).alias("z"))),
+    ("with-fields-stacked", "stacked", p.with_fields(F("age").alias("a"))),
+    ("with-fields-masked", "masked", s.with_fields(F("a").sum().alias("t"))),
+    ("with-fields-wide", "wide", s.with_fields(F("z").alias("z2"), F("e").alias("e2"))),
+    ("with-fields-on-as-struct", "points",
+     pl.struct("w").struct.with_fields((F("w") + 1).alias("v"))),
+    ("with-fields-missing-field-raises", "points", pt.with_fields(F("nope"))),
+    ("with-fields-star-is-a-name-raises", "points", pt.with_fields(F("*"))),
+    ("with-fields-regex-is-a-name-raises", "points", pt.with_fields(F("^x$"))),
+    ("with-fields-string-is-a-column-raises", "points", pt.with_fields("y")),
+    ("with-fields-duplicate-raises", "points",
+     pt.with_fields(pl.lit(1).alias("z"), pl.lit(2).alias("z"))),
+    ("with-fields-nested-scope-raises", "deep",
+     pt.with_fields(F("q").struct.with_fields(F("q").alias("s")))),
+    ("with-fields-nested-prefix-raises", "deep",
+     pt.with_fields(F("q").struct.with_fields(F("r").alias("rr")).name.prefix_fields("a_"))),
+    ("with-fields-on-flat-raises", "flat", pl.col("v").struct.with_fields(pl.lit(1).alias("k"))),
+    ("with-fields-missing-column-raises", "points", pl.col("zz").struct.with_fields(F("x"))),
+    ("field-outside-select-raises", "points", F("x")),
+    ("field-outside-list-eval-raises", "lists", pl.col("v").list.eval(F("a"))),
+    ("field-beside-struct-field-raises", "points", pt.field("x") + F("x")),
+    ("prefix-fields", "points", P.name.prefix_fields("a_")),
+    ("suffix-fields", "points", P.name.suffix_fields("_b")),
+    ("prefix-empty", "points", P.name.prefix_fields("")),
+    ("prefix-nested", "deep", P.name.prefix_fields("a_")),
+    ("suffix-nested", "deep", P.name.suffix_fields("_b")),
+    ("prefix-twice", "points", P.name.prefix_fields("a_").name.prefix_fields("b_")),
+    ("prefix-then-suffix", "points", P.name.prefix_fields("a_").name.suffix_fields("_b")),
+    ("prefix-unicode", "points", P.name.prefix_fields("é")),
+    ("prefix-collides", "colliding", P.name.prefix_fields("a_")),
+    ("prefix-after-alias", "points", P.alias("pp").name.prefix_fields("a_")),
+    ("prefix-then-unnest", "points", P.name.prefix_fields("a_").struct.unnest()),
+    ("prefix-then-with-fields", "points",
+     P.name.prefix_fields("a_").struct.with_fields(F("a_x").alias("k"))),
+    ("prefix-zero-fields", "zero-fields", pl.col("s").name.prefix_fields("a_")),
+    ("prefix-no-rows", "no-rows", pl.col("s").name.prefix_fields("a_")),
+    ("prefix-stacked", "stacked", pl.col("person").name.prefix_fields("a_")),
+    ("prefix-on-flat-raises", "flat", pl.col("v").name.prefix_fields("a_")),
+    ("suffix-on-flat-raises", "flat", pl.col("v").name.suffix_fields("_b")),
+    ("prefix-on-list-raises", "lists", pl.col("v").name.prefix_fields("a_")),
 ]
 
 TABLE = [
@@ -117,6 +189,17 @@ TABLE = [
     ("series-unnest-people", lambda: people["person"].struct.unnest()),
     ("series-unnest-zero-fields", lambda: FRAMES["zero-fields"]["s"].struct.unnest()),
     ("series-unnest-no-rows", lambda: FRAMES["no-rows"]["s"].struct.unnest()),
+    ("with-fields-in-with-columns",
+     lambda: points.with_columns(pt.with_fields(F("x").alias("z")))),
+    ("with-fields-in-filter",
+     lambda: points.filter(pt.with_fields(F("x").alias("z")).struct.field("z") > 1)),
+    ("with-fields-in-agg",
+     lambda: points.group_by("w").agg(pt.with_fields(F("x").alias("z"))).sort("w")),
+    ("prefix-in-with-columns", lambda: points.with_columns(P.name.prefix_fields("a_"))),
+    ("prefix-in-agg", lambda: points.group_by("w").agg(P.name.prefix_fields("a_")).sort("w")),
+    ("field-outside-with-columns-raises", lambda: points.with_columns(F("x"))),
+    ("field-outside-filter-raises", lambda: points.filter(F("x") > 1)),
+    ("field-outside-agg-raises", lambda: points.group_by("w").agg(F("x"))),
 ]
 
 write_frame_table("struct-namespace-expected", TABLE)

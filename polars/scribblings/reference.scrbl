@@ -2545,6 +2545,47 @@ stations
 (select people (struct-json-encode "person"))
 (eval:error (struct-json-encode 'person))]}
 
+@deftogether[(@defproc[(struct-with-fields [x col-expr/c]
+                                           [spec (or/c string? Expr-ptr?
+                                                       (listof (or/c string? Expr-ptr?)))]
+                                           ...)
+                       Expr-ptr?]
+              @defproc[(field [name (or/c string? (listof string?))] ...+) Expr-ptr?])]{
+  The struct with fields added or replaced (@tt{.struct.with_fields}). An
+  expression @racket[spec] gives the field of its output name, so Python's
+  @tt{z=expr} is @racket[(alias expr "z")]; a string is a frame column, lifted
+  with @racket[col]; a list is spliced. A replaced field keeps its place, new
+  fields follow, and a null struct stays null.
+
+  @racket[field] is a field of the struct being edited, as it was before the
+  edit (@tt{pl.field}). Its names, spliced, are at least one; each is literal,
+  so @racket["*"] names a field called @tt{*}. In a nested
+  @racket[struct-with-fields] it reads the innermost struct; elsewhere it
+  raises.
+
+  @examples[#:eval ev
+(select people (struct-with-fields "person"
+                                   (alias (+ (field "age") 1) "next")
+                                   (alias (field "name") "label")))
+(select people (struct-with-fields "person" (alias (field "age") "was") (* (field "age") 2)))
+(select people (struct-with-fields "person" (cast (field "age" "name") 'str)))
+(select (with-columns people (alias (lit 1) "id")) (struct-with-fields "person" "id"))
+(eval:error (select people (struct-with-fields "person" (field "height"))))
+(eval:error (select people (field "age")))]}
+
+@deftogether[(@defproc[(name-prefix-fields [x col-expr/c] [prefix string?]) Expr-ptr?]
+              @defproc[(name-suffix-fields [x col-expr/c] [suffix string?]) Expr-ptr?])]{
+  The struct with @racket[prefix] before, or @racket[suffix] after, each of its
+  own field names (@tt{.name.prefix_fields}, @tt{.name.suffix_fields}). The
+  column keeps its name, and nested structs their fields'. Before
+  @racket[struct-unnest], it keeps the fields from clashing with the columns
+  beside them.
+
+  @examples[#:eval ev
+(select people (name-prefix-fields "person" "p_"))
+(select people (struct-unnest (name-suffix-fields "person" "_1")))
+(eval:error (name-prefix-fields "person" 'p_))]}
+
 @subsection[#:tag "fluent-shadowing"]{Shadowed bindings}
 
 @racket[(require polars)] re-exports a handful of generic operations whose names
@@ -2559,6 +2600,11 @@ either not bound (so polars simply provides them) or bound only by the module
 @emph{language} (which an explicit @racket[require] silently shadows), and the
 polars versions intentionally fall back to the numeric/list behaviour for
 non-frame arguments.
+
+@racketmodname[racket/class]'s @racket[field] is a class clause, which polars'
+cannot fall back to. Under @hash-lang[] @racketmodname[racket],
+@racket[(require polars)] shadows it silently, and a class body there needs
+@racket[(except-in polars field)].
 
 A conflict arises only when another module providing the same name is
 @emph{also} required explicitly — most commonly @racketmodname[racket/list].
@@ -2580,6 +2626,9 @@ Resolve it with the usual @racket[require] sub-forms:
 
 (code:comment "keep polars' list->array, drop math/array's:")
 (require (except-in math/array list->array) polars)
+
+(code:comment "keep polars' field, drop racket/class's:")
+(require (except-in racket/class field) polars)
 ]
 
 @section[#:tag "ref-series"]{Series}
@@ -3065,7 +3114,7 @@ flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
 from @racket[list-len] to @racket[list-eval] work on the lists of a List
 column, those from @racket[arr-len] to @racket[arr->list] on the arrays of an
 Array column, and those from @racket[struct-field] to
-@racket[struct-json-encode] on the fields of a Struct column.
+@racket[name-suffix-fields] on the fields of a Struct column.
 
 @examples[#:eval ev #:label #f
 (define grouped
