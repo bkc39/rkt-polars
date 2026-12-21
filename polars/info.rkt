@@ -20,7 +20,7 @@
 (define scribblings '(("scribblings/polars.scrbl" (multi-page))))
 
 (define pkg-desc "Racket bindings to the Polars DataFrame library")
-(define version "0.4.4")
+(define version "0.4.7")
 (define pkg-authors '(bkc))
 (define license '(Apache-2.0 OR MIT))
 
@@ -32,7 +32,8 @@
 (define test-timeouts
   '(("tests/expr-nested-entries.rkt" 300)
     ("tests/generic/core.rkt" 600)
-    ("tests/generic/csv-options.rkt" 900)))
+    ("tests/generic/csv-options.rkt" 900)
+    ("tests/generic/struct-results.rkt" 180)))
 
 ;; scribblings/polars.scrbl includes every other chapter, so its run alone
 ;; runs each example of the manual once.

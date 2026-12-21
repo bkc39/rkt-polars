@@ -7,9 +7,10 @@
          (only-in polars/private/c-integer size/c)
          (only-in racket/contract/base ->* any/c contract-out flat-contract-predicate)
          polars/private/expr-core
+         (only-in (submod polars/private/expr-core internal) define-reasoned-expr)
          (only-in polars/private/foreign
                   _c-string call/foreign-error call/polars-reason polars-null)
-         (only-in polars/private/resource _str/null utf-8-name/c))
+         (only-in polars/private/resource _str _str/null utf-8-name/c))
 
 (provide expr-str-contains expr-str-starts-with expr-str-ends-with
          expr-str-to-lowercase expr-str-to-uppercase
@@ -83,6 +84,9 @@
 
 (define (expr-str-extract e pat #:group-index [group-index 1])
   (expr-str-extract/raw e (->expr/who 'expr-str-extract pat) group-index))
+
+(define-reasoned-expr (expr-str-extract-groups e pattern)
+  (_fun _Expr-ptr _str -> _Expr-ptr/null))
 
 (define-compat expr-str-strip-chars/raw
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr)

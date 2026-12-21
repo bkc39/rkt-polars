@@ -95,7 +95,7 @@
 (define (request->series who own request)
   (match-define (column-request name vals dtype) request)
   (cond
-    [(not (Series-ptr? vals)) (own (series-of who vals name dtype))]
+    [(not (Series-ptr? vals)) (own (series-of who vals #:name name #:dtype dtype))]
     [dtype ((named who name) (own (series-cast-to who vals dtype)))]
     [else ((named who name) (own (series-slice/who who vals 0 (series-len vals))))]))
 

@@ -2,30 +2,37 @@
 
 (require racket/contract/base
          racket/match
+         (only-in racket/list [last list-last])
          (prefix-in base: racket/base)
          syntax/parse/define
          polars/private/foreign
          (only-in (submod polars/private/foreign internal)
-                  dataframe-column/who series-n-unique/who series-std/who series-var/who
+                  series-n-unique/who series-std/who series-var/who
                   typed-reductions)
          (except-in polars/private/expr expr-std expr-var)
          (only-in (submod polars/private/expr internal) expr-std expr-var)
          (only-in polars/private/c-integer uint8/c)
          polars/private/generic/core
          polars/private/generic/dtype
+         (only-in polars/private/dtype-spelling nested-dtype?)
          (only-in polars/private/generic/expr-util ->col-expr col-expr/c)
+         (only-in (submod polars/private/bulk internal) series-plain-value)
+         (only-in polars/private/generic/operands series-scalars)
          (only-in polars/private/resource with-release))
 
 (provide (contract-out
           [std (->* ((or/c series? col-expr/c)) (#:ddof uint8/c) any/c)]
           [var (->* ((or/c series? col-expr/c)) (#:ddof uint8/c) any/c)]
           [n-unique (-> (or/c series? col-expr/c) any/c)]
+          [first (-> (or/c series? col-expr/c pair?) any/c)]
+          [last (-> (or/c series? col-expr/c pair?) any/c)]
           [alias (-> col-expr/c string? Expr-ptr?)])
-         sum mean min max count median first last)
+         sum mean min max count median)
 
 (define (reduction-route op dt)
   (match* (op dt)
-    [('mean (or 'string 'categorical 'binary (cons 'enum _))) 'null]
+    [('mean (or 'string 'categorical 'binary (cons 'enum _) (? nested-dtype?))) 'null]
+    [((or 'sum 'std 'var) (? nested-dtype?)) 'expr]
     [('sum (or 'int8 'int16 'uint8 'uint16)) 'expr]
     [((or 'std 'var) 'float32) 'expr]
     [((or 'sum 'mean 'min 'max) (? numeric-dtype?)) 'native]
@@ -38,13 +45,8 @@
     [(_ _) #f]))
 
 (define (series-agg-via-expr who expr-op s)
-  (with-release ([frame (dataframe-new (list s)) dataframe-drop]
-                 [all (expr-all) expr-drop]
-                 [reduced (expr-op all) expr-drop]
-                 [named (expr-alias reduced "v") expr-drop]
-                 [out (dataframe-select-exprs frame (list named)) dataframe-drop]
-                 [column (dataframe-column/who who out "v") series-drop])
-    (series-value who column 0)))
+  (match-define (list v) (series-scalars who s (list expr-op)))
+  v)
 
 (define (reduce-series op s #:ddof [ddof 1])
   (define dt (series-dtype s))
@@ -97,19 +99,23 @@
 
 (define (median x) (expr-median (->col-expr 'median x)))
 
+(define (series-end who s index-of)
+  (define n (series-len s))
+  (if (zero? n)
+      polars-null
+      (series-value who s (index-of n) #:read-nested series-plain-value)))
+
 (define (first x)
-  (cond
-    [(Expr-ptr? x) (expr-first x)]
-    [(string? x) (expr-first (col x))]
-    [(pair? x) (car x)]
-    [else (error 'first "expected an Expr, column name, or non-empty list, got ~v" x)]))
+  (match x
+    [(? series?) (series-end 'first x (lambda (_) 0))]
+    [(? pair?) (car x)]
+    [_ (expr-first (->col-expr 'first x))]))
 
 (define (last x)
-  (cond
-    [(Expr-ptr? x) (expr-last x)]
-    [(string? x) (expr-last (col x))]
-    [(pair? x) (let loop ([l x]) (if (null? (cdr l)) (car l) (loop (cdr l))))]
-    [else (error 'last "expected an Expr, column name, or non-empty list, got ~v" x)]))
+  (match x
+    [(? series?) (series-end 'last x sub1)]
+    [(? pair?) (list-last x)]
+    [_ (expr-last (->col-expr 'last x))]))
 
 (define (alias e name) (expr-alias (->col-expr 'alias e) name 'alias))
 

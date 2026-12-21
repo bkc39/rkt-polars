@@ -3,7 +3,8 @@
 (require ffi/unsafe
          (only-in polars/private/expr-core _Expr-ptr _Expr-ptr/null)
          (only-in (submod polars/private/expr-core internal)
-                  define-reasoned-expr define-unary-exprs))
+                  define-reasoned-expr define-unary-exprs)
+         (only-in polars/private/resource _str-list))
 
 (define-reasoned-expr (expr-element)
   (_fun -> _Expr-ptr/null))
@@ -36,3 +37,6 @@
 
 (define-reasoned-expr (expr-list-to-array e width)
   (_fun _Expr-ptr _size -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-list-to-struct e names)
+  (_fun _Expr-ptr _str-list -> _Expr-ptr/null))

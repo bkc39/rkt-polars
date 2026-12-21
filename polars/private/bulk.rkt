@@ -277,6 +277,10 @@
             null-value
             (wrap (series-slice/who who inner (offset i) (- (offset (add1 i)) (offset i)))))))))
 
+(define (series-plain-value who s index)
+  (define dtype (convertible-dtype who "series" s #:refuse series-ref-unsupported))
+  (vector-ref (rows 'vector who s dtype index 1 polars-null) 0))
+
 (define (series-nested-value who s index #:wrap [wrap values])
   (define dtype (convertible-dtype who "series" s #:refuse series-ref-unsupported))
   (if (cell-dtype? dtype)
@@ -444,4 +448,5 @@
 
 (module+ internal
   (provide series-copy-list series-copy-list/raw series-copy-struct series-copy-struct/raw
+           series-plain-value
            series-nested-value))

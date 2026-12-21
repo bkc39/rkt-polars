@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (prefix-in base: racket/base)
-         (only-in racket/match match)
+         (only-in racket/match match match*)
          polars/private/foreign
          (only-in (submod polars/private/foreign internal) series-rename/who)
          polars/private/expr
@@ -9,6 +9,7 @@
          polars/private/generic/core
          polars/private/generic/dtype
          (only-in polars/private/generic/expr-util define-named)
+         (only-in polars/private/generic/literals literal->expr/who)
          polars/private/generic/logical
          polars/private/generic/operands
          (only-in polars/private/resource with-release)
@@ -53,8 +54,8 @@
 (define-cmp != expr-ne series-ne/who series-ne/who base:!=)
 
 (define (call-with-exprs who a b proc)
-  (with-release ([ea (->expr/who who a) (if (eq? ea a) void expr-drop)]
-                 [eb (->expr/who who b) (if (eq? eb b) void expr-drop)])
+  (with-release ([ea (literal->expr/who who a) (if (eq? ea a) void expr-drop)]
+                 [eb (literal->expr/who who b) (if (eq? eb b) void expr-drop)])
     (proc ea eb)))
 
 (define (binary-arith who expr-op series-op base-op a b)
@@ -82,11 +83,16 @@
   (define b-dtype (series-dtype b))
   (define floor? (and a-integer? (integer-like? b-dtype)
                       (not (and (eq? (series-dtype a) 'null) (eq? b-dtype 'null)))))
-  (define cast-a? (and a-integer? (not floor?)))
-  (define cast-b? (and (eq? side 'left) (not floor?)
-                       (match b-dtype
-                         [(or 'float32 (list 'decimal _ _)) #t]
-                         [_ (integer-like? b-dtype)])))
+  (define structs?
+    (match* ((series-dtype a) b-dtype)
+      [((cons 'struct _) (cons 'struct _)) #t]
+      [(_ _) #f]))
+  (define cast-a? (or structs? (and a-integer? (not floor?))))
+  (define cast-b? (or structs?
+                      (and (eq? side 'left) (not floor?)
+                           (match b-dtype
+                             [(or 'float32 (list 'decimal _ _)) #t]
+                             [_ (integer-like? b-dtype)]))))
   (with-release ([a* (if cast-a? (series-cast a 'float64) a) (if cast-a? series-drop void)]
                  [b* (if cast-b? (series-cast b 'float64) b) (if cast-b? series-drop void)])
     (define q (series-div/who who a* b*))
@@ -109,10 +115,17 @@
       [#f (expr-name-keep divided)]
       [name (expr-alias divided name)])))
 
+(define (numeric-cells? dt)
+  (match dt
+    [(or (list 'list inner) (list 'array inner _))
+     (or (numeric-dtype? inner) (memq inner '(boolean null)) (numeric-cells? inner))]
+    [_ #f]))
+
 (define (series-reciprocal s)
   (match (series-dtype s)
     ['null s]
-    [(or (? numeric-dtype?) 'boolean (list 'decimal _ _)) (series-through-expr '/ s expr-reciprocal)]
+    [(or (? numeric-dtype?) 'boolean (list 'decimal _ _) (? numeric-cells?))
+     (series-through-expr '/ s expr-reciprocal)]
     [dt (raise-arguments-error '/ "cannot take the reciprocal of a series of this dtype"
                                "dtype" dt)]))
 

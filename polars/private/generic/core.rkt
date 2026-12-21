@@ -135,7 +135,7 @@
 ;; ---------------------------------------------------------------------------
 ;; series: keyword constructor with dtype inference (see dtype.rkt)
 
-(define (series-of who elements name dtype)
+(define (series-of who elements #:name name #:dtype [dtype #f])
   (define rows (if dtype elements (element-list elements)))
   (define canonical (if dtype (normalize-dtype dtype who) (infer-values-dtype who rows)))
   (cond
@@ -146,7 +146,7 @@
      (wrap-series (ctor name (coerce-elements canonical elements)))]))
 
 (define (series elements #:name [name ""] #:dtype [dtype #f])
-  (series-of 'series elements name dtype))
+  (series-of 'series elements #:name name #:dtype dtype))
 
 ;; ---------------------------------------------------------------------------
 ;; ref dispatch helpers (referenced by the struct methods above)

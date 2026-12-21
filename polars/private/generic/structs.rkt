@@ -1,26 +1,24 @@
 #lang racket/base
 
 (require (only-in racket/contract/base
-                  -> ->* ->i and/c contract-out flat-named-contract get/build-late-neg-projection
+                  -> ->* ->i contract-out flat-named-contract get/build-late-neg-projection
                   listof or/c)
          (only-in racket/contract/combinator make-flat-contract raise-blame-error)
-         (only-in racket/list check-duplicates)
          (only-in racket/match match match-lambda)
          (only-in polars/private/c-integer int64-max int64-min)
          polars/private/column-pattern
          (only-in polars/private/expr Expr-ptr?)
          (submod polars/private/expr-struct internal)
-         (only-in polars/private/foreign series-name)
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? dtype series?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op spliced
-                  spliced-of? spliced/c)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op
+                  field-names/c series-or-expr/c spliced spliced-of? spliced/c)
          (only-in polars/private/generic/nested unnest))
 
 (provide (contract-out
           [struct-field (->* (col-expr/c) #:rest field-specs/c Expr-ptr?)]
           [struct-unnest (->i ([x (or/c struct-series/c col-expr/c)])
-                              [result (x) (if (series? x) dataframe? Expr-ptr?)])]
+                              [result (x) (series-or-expr/c x dataframe?)])]
           [struct-fields (-> struct-series/c (listof string?))]
           [struct-rename-fields (-> col-expr/c field-names/c Expr-ptr?)]
           [struct-json-encode (-> col-expr/c Expr-ptr?)]
@@ -55,10 +53,6 @@
            (check-pattern spec party))
          specs)))))
 
-(define field-names/c
-  (flat-named-contract 'field-names/c
-                       (and/c (listof string?) (lambda (names) (not (check-duplicates names))))))
-
 (define field-name-specs/c
   (flat-named-contract 'field-name-specs/c (spliced-of? string?)))
 
@@ -73,7 +67,7 @@
 (define (struct-unnest x)
   (define who 'struct-unnest)
   (if (series? x)
-      (unnest (dataframe x) (series-name x))
+      (unnest (dataframe x))
       (expr-struct-field/who who (->col-expr who x) '("*"))))
 
 (define (struct-fields s)

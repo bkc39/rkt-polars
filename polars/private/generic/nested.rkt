@@ -11,7 +11,7 @@
          (only-in polars/private/generic/core
                   dataframe? frame? lazyframe? series? wrap-lazyframe wrap-series)
          (only-in polars/private/generic/expr-util
-                  ->col-expr ->operand-expr col-expr/c spliced spliced/c)
+                  ->col-expr ->operand-expr col-expr/c series-or-expr/c spliced spliced/c)
          (only-in polars/private/generic/reshape collect-frame specs->exprs))
 
 (provide (contract-out
@@ -40,7 +40,7 @@
                 (or (not (series? x))
                     (unsupplied-arg? maintain-order)
                     "a series takes no #:maintain-order")
-                [result (x) (if (series? x) series? Expr-ptr?)])]
+                [result (x) (series-or-expr/c x series?)])]
           [as-struct (->* () #:rest expr-inputs/c Expr-ptr?)]
           [concat-list (->* () #:rest expr-inputs/c Expr-ptr?)]))
 

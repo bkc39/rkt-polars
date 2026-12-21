@@ -12,7 +12,7 @@ import polars as pl
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "polars" / "scribblings" / "data"
-OPS = ["sum", "mean", "min", "max", "std", "var", "n_unique"]
+OPS = ["sum", "mean", "min", "max", "std", "var", "n_unique", "first", "last"]
 
 CASES = [
     ("int8", pl.Int8, [100, None, 100, 100]),

@@ -146,3 +146,66 @@ fn u64_literal_reaches_past_i64_and_compares_with_a_uint64_column() {
     assert_eq!(bools("eq"), vec![Some(true), Some(false), Some(false)]);
     assert_eq!(bools("ge"), vec![Some(true), Some(true), Some(false)]);
 }
+
+fn scalar_literal(s: Series) -> Result<Expr, String> {
+    let s = boxed(s);
+    let e = expr_lit_scalar(s);
+    take_box(s);
+    take_box(e).ok_or_else(|| recorded_error().unwrap())
+}
+
+/// `literal` selected beside a frame column `x` of `height` rows.
+fn beside_a_column(literal: Expr, height: i64) -> Series {
+    let x = Series::new("x".into(), (0..height).collect::<Vec<i64>>());
+    let df = plan_of(vec![x])
+        .select([col("x"), literal])
+        .collect()
+        .unwrap();
+    df.column("literal")
+        .unwrap()
+        .as_materialized_series()
+        .clone()
+}
+
+#[test]
+fn lit_scalar_builds_a_broadcasting_list_literal() {
+    let literal = scalar_literal(int_lists("v", &[Some(&[1, 2])])).unwrap();
+    let out = beside_a_column(literal, 3);
+    let row: Option<&[i64]> = Some(&[1, 2]);
+    let want = int_lists("literal", &[row, row, row]);
+    assert_eq!(out.name(), want.name());
+    assert_eq!(out.dtype(), want.dtype());
+    assert!(out.equals_missing(&want), "{out:?} != {want:?}");
+}
+
+#[test]
+fn lit_scalar_refuses_two_rows_with_a_reason() {
+    let reason =
+        scalar_literal(int_lists("v", &[Some(&[1]), Some(&[2])])).unwrap_err();
+    assert!(
+        reason.contains("takes a one-row series, got 2 rows"),
+        "{}",
+        reason
+    );
+}
+
+#[test]
+fn lit_scalar_refuses_null_pointer_with_a_reason() {
+    assert!(expr_lit_scalar(ptr::null()).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("series is null"));
+}
+
+#[test]
+fn lit_scalar_takes_a_struct_row() {
+    let fields = [
+        Series::new("p".into(), [1i64]),
+        Series::new("q".into(), ["a"]),
+    ];
+    let row = StructChunked::from_series("s".into(), 1, fields.iter())
+        .unwrap()
+        .into_series();
+    let out = beside_a_column(scalar_literal(row.clone()).unwrap(), 2);
+    let want = row.new_from_index(0, 2).with_name("literal".into());
+    assert_eq!(out.dtype(), want.dtype());
+    assert!(out.equals_missing(&want), "{out:?} != {want:?}");
+}
