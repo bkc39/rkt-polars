@@ -92,13 +92,14 @@
   (expr-struct-json-encode/who who e))
 
 (define (field . names)
-  (error 'unimplemented))
+  (expr-field/who 'field (spliced names)))
 
 (define-column-op (struct-with-fields e . specs)
-  (error 'unimplemented))
+  (expr-struct-with-fields/who who e (for/list ([spec (in-list (spliced specs))])
+                                       (->col-expr who spec))))
 
 (define-column-op (name-prefix-fields e prefix)
-  (error 'unimplemented))
+  (expr-name-prefix-fields/who who e prefix))
 
 (define-column-op (name-suffix-fields e suffix)
-  (error 'unimplemented))
+  (expr-name-suffix-fields/who who e suffix))

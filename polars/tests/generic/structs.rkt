@@ -376,7 +376,7 @@
       (check-equal? (fields-of result) (append names (list c)) message)
       (check-equal? (field-cells result c) (field-cells df n) message)
       (check-equal? (series->list (ref (select result (alias (struct-field "s" n) "v")) "v"))
-                    (for/list ([null? (in-list (nulls-of df))]) (if null? N 0))
+                    (for/list ([missing? (in-list (nulls-of df))]) (if missing? N 0))
                     message)))
 
   (test-case "new fields follow in order, a replacement keeps it, and a null struct stays null"
