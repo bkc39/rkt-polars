@@ -76,7 +76,9 @@ A @racket[utf-8-name/c] in a signature below is a column name, or for a
 byte string or path whose bytes are UTF-8. Any other byte string or path is a
 contract error. A @racket[utf-8-names/c] is a list of them. A
 @racket[col-expr/c] is @racket[(or/c Expr-ptr? string?)]: an expression, or
-a column name, which the verb lifts with @racket[col].
+a column name, which the verb lifts with @racket[col]. A
+@racket[literal-value/c], in @racket[lit]'s errors, is the value its
+signature below spells out.
 
 @defproc[(Expr-ptr? [v any/c]) boolean?]{
   Returns @racket[#t] if @racket[v] is an @tech{expression}.}
