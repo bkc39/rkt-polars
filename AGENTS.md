@@ -15,8 +15,8 @@ pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
 (#407); `list_arithmetic` and `array_arithmetic` carry the operators on List
-and Array columns (#416), +N B on the x86_64 `dist-linux` build (CI's release
-builds of the two commits; TODO fill N). `rle` carries `rle` and `rle-id`, `extract_groups`
+and Array columns (#416), +587,008 B on the x86_64 `dist-linux` build
+(80,797,944 B against #439's 80,210,936 B). `rle` carries `rle` and `rle-id`, `extract_groups`
 `str-extract-groups`, and `list_to_struct` `list->struct` (#420).
 Every IO feature of the crate is on (#176): `csv`, `parquet`,
 `json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
@@ -1404,9 +1404,13 @@ it. Racket side: `define-compat` with `#:c-id`.
   stays refused, as Python refuses a list. `/` is true division with float
   leaves, unlike the flat integer `/` (#65), since flooring needs dtypes the
   plan does not know; `quotient_field` declares the float leaves Polars'
-  `a / b` produces, where it declares the supertype leaf. A `float32` leaf
-  keeps Polars' own mismatch: the schema says `float32`, the data `float64`,
-  as in Python. A Struct series combines only with a Struct series, by
+  `a / b` produces, where it declares the supertype leaf. A number beside
+  a List or Array column stays a dynamic literal in 0.55, so the leaf keeps
+  its dtype where Python 1.42.1 materialises the number first (Int32,
+  Float64): `(+ (col "u") 1)` on `(list uint8)` is `(list uint8)`, Python's
+  `(list int32)`, and `(/ (col "f") 2.5)` on `(list float32)` is `(list
+  float32)` in schema and data, where Python's data is `float64` under a
+  `float32` schema (parity rows `u8-add-1` and `f32-div-real`). A Struct series combines only with a Struct series, by
   position; a Struct beside a plain value is refused, since Polars truncates
   it silently. `lit` of a list, vector or immutable hash builds that one row
   as `series` does (fields in `string<?` order, where Python keeps a dict's)

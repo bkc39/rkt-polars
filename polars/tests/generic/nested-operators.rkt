@@ -53,6 +53,10 @@
 
   (define (cells s) (list (dtype s) (series->list s)))
 
+  (define (outcome thunk)
+    (with-handlers ([exn:fail? (lambda (e) `(raises ,(regexp-replace #rx"^[^:]*: " (exn-message e) "")))])
+      (cells (thunk))))
+
   (test-case "a number broadcasts as a series of that number would"
     (for* ([s (in-list (list (ref lists "l1") (ref arrays "a1")))]
            [op (in-list operators)]
@@ -66,9 +70,9 @@
                             (,arrays "a1" "a2")))]
            [op (in-list (append operators (list p:= p:!=)))])
       (match-define (list frame a b) pair)
-      (define eager (op (ref frame a) (ref frame b)))
-      (define selected (ref (select frame (op (col a) (col b))) a))
-      (check-equal? (cells eager) (cells selected) (format "~a ~a ~a" a op b))))
+      (check-equal? (outcome (lambda () (op (ref frame a) (ref frame b))))
+                    (outcome (lambda () (ref (select frame (op (col a) (col b))) a)))
+                    (format "~a ~a ~a" a op b))))
 
   (test-case "+ and * commute on integer leaves, and - undoes +"
     (define-values (l1 l2) (values (ref lists "l1") (ref lists "l2")))
