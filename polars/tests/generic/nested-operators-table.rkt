@@ -3,7 +3,7 @@
 (require racket/runtime-path
          (only-in polars/tests/generic/frame-table make-runner read-record))
 
-(provide cases fixtures recorded run)
+(provide cases deviations fixtures recorded run)
 
 (define-runtime-path expected-file "../../scribblings/data/nested-operators-expected.rktd")
 
@@ -96,5 +96,13 @@
     [struct-add-int-raises (+ structs 1) "cannot be an element of a series of this dtype"]
     [list-add-string-raises (+ l1 "x") "add operation not supported for dtypes"]
     [lit-short-raises (select pair-frame (+ (col "l") (lit '(10)))) "list lengths differed"]))
+
+(define deviations
+  '([u8-add-1
+     "a number beside a List or Array column keeps the leaf dtype, as beside a flat column, where Python 1.42.1 widens it to Int32"
+     (("u" (list uint8) ((251))))]
+    [f32-div-real
+     "a number beside a List or Array column keeps the leaf dtype, as beside a flat column, where Python 1.42.1 widens it to Float64"
+     (("f" (list float32) ((0.4000000059604645 1.2000000476837158))))]))
 
 (define run (make-runner fixtures))

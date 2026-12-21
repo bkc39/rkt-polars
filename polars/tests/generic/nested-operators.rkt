@@ -10,7 +10,8 @@
                     col dataframe dataframe? dtype len lit polars-null ref select series
                     series->list series-name)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
-           (only-in polars/tests/generic/nested-operators-table cases fixtures recorded run)
+           (only-in polars/tests/generic/nested-operators-table
+                    cases deviations fixtures recorded run)
            (only-in polars/tests/test-helpers contract-violation-of who-prefix))
 
   (define N polars-null)
@@ -31,17 +32,30 @@
     (check-false (check-duplicates (map car cases)))
     (check-equal? (list->seteq (map car cases)) (list->seteq (hash-keys recorded))))
 
+  (test-case "each deviation names a case of the table"
+    (check-false (check-duplicates (map car deviations)))
+    (check-not-false (andmap (lambda (d) (assq (car d) cases)) deviations)))
+
   (for ([row (in-list cases)])
     (match-define (list name (and form (list verb _ ...)) carried ...) row)
     (define python (recorded-columns recorded name))
     (define frame-verb? (eq? verb 'select))
-    (test-case (format "~a gives Python's columns, or raises as it does" name)
-      (match carried
-        ['()
-         (check-equal? (columns-of (run form)) python)
-         (when frame-verb?
-           (check-equal? (columns-of (run `(collect ,(lazily form)))) python))]
-        [(list text)
+    (define (check-columns expected)
+      (check-equal? (columns-of (run form)) expected)
+      (when frame-verb?
+        (check-equal? (columns-of (run `(collect ,(lazily form)))) expected)))
+    (define deviation (assq name deviations))
+    (test-case (format (if deviation
+                           "~a keeps a recorded deviation from Python's columns"
+                           "~a gives Python's columns, or raises as it does")
+                       name)
+      (match* (carried deviation)
+        [('() (list _ reason ours))
+         (with-check-info (['deviation reason])
+           (check-not-equal? python ours)
+           (check-columns ours))]
+        [('() #f) (check-columns python)]
+        [((list text) #f)
          (check-false python)
          (check-refused form verb text)
          (when frame-verb?

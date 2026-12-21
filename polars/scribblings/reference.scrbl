@@ -418,7 +418,10 @@ total
   is true division, with float leaves even on integer leaves. A List does
   not combine with an Array, nor an Array with one of another width. A
   Struct series combines only with another Struct series, field by
-  position; @racket[-] of a nested series raises, as in Python.
+  position; @racket[-] of a nested series raises, as in Python. A number
+  beside a List or Array column keeps the leaf dtype, as beside a flat one,
+  where Python widens it to Int32 or Float64; cast the literal,
+  @racket[(cast (lit 1) 'int32)], for Python's dtype.
 
   @examples[#:eval ev #:label #f
 (- 5)

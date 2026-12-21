@@ -1404,13 +1404,15 @@ it. Racket side: `define-compat` with `#:c-id`.
   stays refused, as Python refuses a list. `/` is true division with float
   leaves, unlike the flat integer `/` (#65), since flooring needs dtypes the
   plan does not know; `quotient_field` declares the float leaves Polars'
-  `a / b` produces, where it declares the supertype leaf. A number beside
-  a List or Array column stays a dynamic literal in 0.55, so the leaf keeps
-  its dtype where Python 1.42.1 materialises the number first (Int32,
-  Float64): `(+ (col "u") 1)` on `(list uint8)` is `(list uint8)`, Python's
-  `(list int32)`, and `(/ (col "f") 2.5)` on `(list float32)` is `(list
-  float32)` in schema and data, where Python's data is `float64` under a
-  `float32` schema (parity rows `u8-add-1` and `f32-div-real`). A Struct series combines only with a Struct series, by
+  `a / b` produces, where it declares the supertype leaf. A Racket number
+  beside a List or Array column keeps the leaf dtype, as it does beside a
+  flat column: `(+ (col "u") 1)` on `(list uint8)` is `(list uint8)` and
+  `(/ (col "f") 2.5)` on `(list float32)` is `(list float32)`, in schema and
+  data. Python 1.42.1 widens the number to Int32 or Float64 in the nested
+  case only (`list[i32]`; `list[f64]` data under a `list[f32]` schema);
+  casting the literal, `(cast (lit 1) 'int32)`, gives Python's dtype. The
+  parity rows `u8-add-1` and `f32-div-real` are recorded deviations
+  (`deviations` in `nested-operators-table.rkt`). A Struct series combines only with a Struct series, by
   position; a Struct beside a plain value is refused, since Polars truncates
   it silently. `lit` of a list, vector or immutable hash builds that one row
   as `series` does (fields in `string<?` order, where Python keeps a dict's)
