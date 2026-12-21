@@ -8,7 +8,7 @@
          (only-in polars/private/expr Expr-ptr? expr-drop-nulls expr-lit-i64)
          (submod polars/private/expr-list internal)
          (only-in polars/private/generic/expr-util
-                  ->col-expr ->operand-expr col-expr/c define-column-op)
+                  ->col-expr ->operand-expr col-expr/c define-column-op field-names/c)
          (only-in polars/private/generic/nested-namespace
                   define-nested-namespace eval-elements slice-bounds))
 
@@ -19,6 +19,20 @@
           [list-drop-nulls (-> col-expr/c Expr-ptr?)]
           [list-eval (-> col-expr/c Expr-ptr? Expr-ptr?)]
           [list->array (-> col-expr/c size/c Expr-ptr?)]
+          [list->struct
+           (->i ([x col-expr/c])
+                (#:fields [fields (or/c #f field-names/c (-> exact-nonnegative-integer? string?))]
+                 #:upper-bound [upper-bound (or/c #f size/c)])
+                #:pre/desc (fields upper-bound)
+                (let ([upper-bound (and (not (unsupplied-arg? upper-bound)) upper-bound)])
+                  (cond
+                    [(list? fields)
+                     (or (not upper-bound)
+                         "a list of #:fields fixes the width; it takes no #:upper-bound")]
+                    [else
+                     (or (and upper-bound #t)
+                         "needs #:fields as a list of names, or #:upper-bound")]))
+                [result Expr-ptr?])]
           [element (-> Expr-ptr?)]))
 
 (define-nested-namespace list)
@@ -59,3 +73,6 @@
 
 (define-column-op (list->array e width)
   (expr-list-to-array/who who e width))
+
+(define-column-op (list->struct e #:fields [fields #f] #:upper-bound [upper-bound #f])
+  (error who "unimplemented"))

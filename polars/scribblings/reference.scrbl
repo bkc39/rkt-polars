@@ -1909,6 +1909,50 @@ stations
         (alias (is-first-distinct "who") "first") (alias (is-last-distinct "who") "last"))
 (eval:error (is-unique 3))]}
 
+@defproc[(value-counts [x (or/c series? col-expr/c)]
+                       [#:sort sort boolean? #f]
+                       [#:parallel parallel boolean? #f]
+                       [#:name name (or/c #f string?) #f]
+                       [#:normalize normalize boolean? #f])
+         (or/c dataframe? Expr-ptr?)]{
+  Each distinct value with the number of rows holding it (@tt{Expr.value_counts}): a
+  Struct of two fields, the value, named as @racket[x], and its count, a
+  @racket['uint32] named @racket[name]. With @racket[#:normalize #t] the count is the
+  value's share of the rows, a @racket['float64]. @racket[name] defaults to
+  @racket["count"], or @racket["proportion"] with @racket[#:normalize]; @racket[""] is
+  the default too, as in Python, and the column's own name raises when the plan runs.
+  Null is a value; NaN equals NaN, and @racket[0.0] equals @racket[-0.0], the row keeping
+  the first seen. Rows come in no fixed order unless @racket[#:sort #t], which puts the
+  largest counts first, equal counts in no fixed order; @racket[#:parallel] changes only
+  how the counting runs. There is a row per value, not per row, so it belongs in
+  @racket[select] or @racket[agg], and @racket[unnest] makes the fields columns. On a
+  series it gives the frame of the two columns (@tt{Series.value_counts}).
+
+  @examples[#:eval ev
+(define colors (dataframe [color '("red" "blue" "red" "green" "blue" "blue")]))
+(select colors (value-counts "color" #:sort #t))
+(~> colors (select (value-counts "color" #:sort #t #:normalize #t)) (unnest "color"))
+(value-counts (ref colors "color") #:sort #t #:name "n")
+(eval:error (select colors (value-counts "color" #:name "color")))]}
+
+@deftogether[(@defproc[(rle [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(rle-id [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
+  Run-length encoding (@tt{Expr.rle}, @tt{Expr.rle_id}). @racket[rle] gives a row per run
+  of equal consecutive values, a Struct of the run's length @racket["len"], a
+  @racket['uint32], and its @racket["value"]; @racket[rle-id] keeps every row and numbers
+  its run, from 0, as a @racket['uint32]. Nulls run as values do, and values are equal as
+  for @racket[value-counts]. @racket[rle] changes the number of rows, so it belongs in
+  @racket[select] or @racket[agg]; @racket[rle-id] fits @racket[with-columns], and under
+  @racket[over] numbers the runs within each group. On a series each gives a series.
+
+  @examples[#:eval ev
+(define runs (dataframe [v (list 1 1 2 1 polars-null 1 3 3)]))
+(select runs (rle "v"))
+(~> runs (select (rle "v")) (unnest "v"))
+(with-columns runs (alias (rle-id "v") "run"))
+(rle-id (ref runs "v"))
+(eval:error (with-columns runs (rle "v")))]}
+
 @deftogether[(@defproc[(dt-year   [x col-expr/c]) Expr-ptr?]
               @defproc[(dt-month  [x col-expr/c]) Expr-ptr?]
               @defproc[(dt-day    [x col-expr/c]) Expr-ptr?]
@@ -2120,6 +2164,25 @@ stations
 (eval:error (select stamped (str->time "u")))
 (eval:error (select (dataframe [d '("2021-03-27" "soon")]) (str->date "d")))
 (eval:error (str->datetime "at" #:time-zone "Asia/Tokio"))]}
+
+@defproc[(str-extract-groups [x col-expr/c] [pattern string?]) Expr-ptr?]{
+  The capture groups of the first match of the regular expression @racket[pattern]
+  (@tt{.str.extract_groups}), as a Struct with a String field per group: a named group by
+  its name, any other by its position from 1, as @racket["1"]. A row that does not match
+  gives null fields, and a null row a null struct; without groups the Struct has no
+  fields, on every row. Field @racket[i] is @racket[(str-extract x pattern #:group-index
+  i)]. @racket[pattern] is in the Rust regex crate's syntax and is compiled at the call,
+  where an invalid one raises.
+
+  @examples[#:eval ev
+(define votes
+  (dataframe [url (list "http://vote.com/ballon_dor?candidate=messi&ref=python"
+                        "http://vote.com/ballon_dor?candidate=weghorst&ref=polars"
+                        "http://vote.com/ballon_dor?error=404&ref=rust"
+                        polars-null)]))
+(select votes (str-extract-groups "url" "candidate=(?<candidate>\\w+)&ref=(?<ref>\\w+)"))
+(~> votes (select (str-extract-groups "url" "candidate=(\\w+)&ref=(\\w+)")) (unnest "url"))
+(eval:error (str-extract-groups "url" "candidate=("))]}
 
 @deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? Expr-ptr? string?)]
                                              [zone time-zone-name/c])
@@ -2490,6 +2553,26 @@ stations
   @examples[#:eval ev
 (select readings (list->array (arr->list "temps") 3))
 (eval:error (select readings (list->array "temps" 3)))]}
+
+@defproc[(list->struct [x col-expr/c]
+                       [#:fields fields
+                        (or/c #f (listof string?) (-> exact-nonnegative-integer? string?)) #f]
+                       [#:upper-bound upper-bound (or/c #f size/c) #f])
+         Expr-ptr?]{
+  A List column as a Struct (@tt{.list.to_struct}): field @racket[i] holds element
+  @racket[i] of each list, null where the list is shorter or null, and later elements are
+  dropped. The dtype must be known before the data, so the fields are either
+  @racket[fields], distinct names, or @racket[upper-bound] of them, named
+  @racket[(fields i)] for each index from 0, called once each, in order, at the call, or
+  @racket["field_0"], @racket["field_1"], … without @racket[fields]. A null list gives a
+  struct of nulls, not a null struct, as in Python. Python's @tt{n_field_strategy} is
+  deprecated and has no keyword.
+
+  @examples[#:eval ev
+(select weather (list->struct "temps" #:fields '("first" "second")))
+(select weather (list->struct "temps" #:upper-bound 3))
+(select weather (list->struct "temps" #:fields (lambda (i) (format "t~a" i)) #:upper-bound 2))
+(eval:error (list->struct "temps"))]}
 
 @deftogether[(@defproc[(struct-field [x col-expr/c]
                                      [spec (or/c string? regexp? (listof (or/c string? regexp?)) int64/c)]

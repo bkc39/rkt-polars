@@ -23,6 +23,7 @@
          polars/private/generic/parquet
          polars/private/generic/printing
          polars/private/generic/reductions
+         polars/private/generic/counts
          polars/private/generic/operators
          (rename-in polars/private/generic/math [log p-log] [round p-round])
          polars/private/generic/reshape
@@ -60,6 +61,7 @@
          gen:has-null-count has-null-count?
          sum mean min max
          count n-unique first last median std var alias
+         value-counts rle rle-id
          over
          > < >= <= = !=
          mod sign ceil log1p pow clip
@@ -78,7 +80,7 @@
          str-to-lowercase str-to-uppercase
          str-contains str-starts-with str-ends-with
          str-strip-chars str-strip-prefix str-strip-suffix
-         str-replace str-replace-all str-extract
+         str-replace str-replace-all str-extract str-extract-groups
          str-len-bytes str-len-chars str-slice str-head str-tail
          str-find str-find-literal str-count-matches
          str->date str->datetime str->time
@@ -92,7 +94,7 @@
          list-get list-first list-last list-head list-tail list-slice
          list-contains list-any list-all
          list-sort list-reverse list-unique list-drop-nulls list-join
-         list-eval list->array element
+         list-eval list->array list->struct element
          arr-len arr-sum arr-mean arr-min arr-max arr-n-unique
          arr-get arr-first arr-last arr-head arr-tail arr-slice
          arr-contains arr-any arr-all
