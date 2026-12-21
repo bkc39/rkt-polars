@@ -50,7 +50,7 @@ fn strings(df: &DataFrame, i: usize) -> Vec<Option<String>> {
 
 type Call = fn(*const Expr) -> *mut Expr;
 
-const ENTRIES: [(&str, Call); 4] = [
+const ENTRIES: [(&str, Call); 7] = [
     ("expr_struct_field", |e| {
         let names = str_list_block(&["a"]);
         expr_struct_field(e, names.as_ptr())
@@ -63,6 +63,17 @@ const ENTRIES: [(&str, Call); 4] = [
         expr_struct_rename_fields(e, names.as_ptr())
     }),
     ("expr_struct_json_encode", |e| expr_struct_json_encode(e)),
+    ("expr_struct_with_fields", |e| {
+        expr_struct_with_fields(e, ptr::null(), 0)
+    }),
+    ("expr_name_prefix_fields", |e| {
+        let prefix = str_block("a_");
+        expr_name_prefix_fields(e, prefix.as_ptr())
+    }),
+    ("expr_name_suffix_fields", |e| {
+        let suffix = str_block("_b");
+        expr_name_suffix_fields(e, suffix.as_ptr())
+    }),
 ];
 
 #[test]
@@ -205,4 +216,132 @@ fn struct_json_encode_puts_a_sliced_lists_nulls_on_their_own_rows() {
     );
     let got: Vec<Option<&str>> = out.str().unwrap().iter().collect();
     assert_eq!(got, [Some("[null,[3,4]]")]);
+}
+
+fn pl_field(names: &[&str]) -> *mut Expr {
+    let names = str_list_block(names);
+    expr_field(names.as_ptr())
+}
+
+fn with_fields(e: &Expr, fields: &[Expr]) -> *mut Expr {
+    let fields: Vec<*const Expr> =
+        fields.iter().map(|f| f as *const Expr).collect();
+    expr_struct_with_fields(e, fields.as_ptr(), fields.len())
+}
+
+fn prefix(e: &Expr, prefix: &str) -> *mut Expr {
+    let prefix = str_block(prefix);
+    expr_name_prefix_fields(e, prefix.as_ptr())
+}
+
+fn suffix(e: &Expr, suffix: &str) -> *mut Expr {
+    let suffix = str_block(suffix);
+    expr_name_suffix_fields(e, suffix.as_ptr())
+}
+
+fn select_error(e: *mut Expr) -> String {
+    plan_of(vec![person()])
+        .select([built(e)])
+        .collect()
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn field_needs_a_name() {
+    set_last_error("stale");
+    assert!(pl_field(&[]).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("field needs a name"));
+    set_last_error("stale");
+    assert!(expr_field(ptr::null()).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("field needs a name"));
+    set_last_error("stale");
+    assert!(take_box(pl_field(&["x"])).is_some());
+    assert_eq!(recorded_error(), None);
+}
+
+#[test]
+fn struct_with_fields_refuses_a_null_field() {
+    let s = col("s");
+    let fields: [*const Expr; 1] = [ptr::null()];
+    set_last_error("stale");
+    assert!(expr_struct_with_fields(&s, fields.as_ptr(), 1).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("an expression is null"));
+}
+
+#[test]
+fn name_fields_refuse_a_null_string() {
+    let s = col("s");
+    set_last_error("stale");
+    assert!(expr_name_prefix_fields(&s, ptr::null()).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("the prefix is null"));
+    set_last_error("stale");
+    assert!(expr_name_suffix_fields(&s, ptr::null()).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("the suffix is null"));
+}
+
+#[test]
+fn field_and_with_fields_build_their_polars_method() {
+    let s = col("s");
+    let doubled = Expr::Field(["x".into()].into()) * lit(2);
+    for (got, want) in [
+        (pl_field(&["x"]), Expr::Field(["x".into()].into())),
+        (
+            pl_field(&["x", "y"]),
+            Expr::Field(["x".into(), "y".into()].into()),
+        ),
+        (
+            with_fields(&s, std::slice::from_ref(&doubled)),
+            fields_of(&s).with_fields(vec![doubled.clone()]),
+        ),
+        (with_fields(&s, &[]), fields_of(&s).with_fields(vec![])),
+        (prefix(&s, "a_"), s.clone().name().prefix_fields("a_")),
+        (suffix(&s, "_b"), s.clone().name().suffix_fields("_b")),
+    ] {
+        assert_eq!(built(got), want);
+    }
+}
+
+#[test]
+fn with_fields_reads_the_original_fields() {
+    let age = || built(pl_field(&["age"]));
+    let out = selecting(with_fields(
+        &col("person"),
+        &[age() * lit(2), age().alias("was")],
+    ));
+    let out = out.columns()[0].as_materialized_series();
+    let fields = out.struct_().unwrap().fields_as_series();
+    let names: Vec<&str> = fields.iter().map(|f| f.name().as_str()).collect();
+    assert_eq!(names, ["age", "name", "was"]);
+    assert_eq!(i64_values(&fields[0]), [Some(62), None]);
+    assert_eq!(i64_values(&fields[2]), [Some(31), None]);
+    let missing = select_error(with_fields(
+        &col("person"),
+        &[built(pl_field(&["height"]))],
+    ));
+    assert!(
+        missing.contains("field `height` does not exist on struct with fields"),
+        "{missing}"
+    );
+    let outside = select_error(pl_field(&["age"]));
+    assert!(
+        outside.contains("`pl.field()` called outside of struct context"),
+        "{outside}"
+    );
+}
+
+#[test]
+fn name_fields_rename_the_top_level() {
+    for (got, want) in [
+        (prefix(&col("person"), "p_"), ["p_age", "p_name"]),
+        (suffix(&col("person"), "_1"), ["age_1", "name_1"]),
+    ] {
+        let out = selecting(got);
+        let out = out.columns()[0].as_materialized_series();
+        assert_eq!(out.name().as_str(), "person");
+        let fields = out.struct_().unwrap().fields_as_series();
+        let names: Vec<&str> =
+            fields.iter().map(|f| f.name().as_str()).collect();
+        assert_eq!(names, want);
+    }
 }

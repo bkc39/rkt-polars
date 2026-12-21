@@ -1,5 +1,8 @@
 use crate::prelude::*;
-use crate::{boxed_result, deref_arg, str_list_arg, StrListArg};
+use crate::{
+    boxed_result, deref_arg, exprs_arg, name_arg, str_list_arg, StrArg,
+    StrListArg,
+};
 
 #[no_mangle]
 pub extern "C" fn expr_struct_field(
@@ -47,5 +50,54 @@ pub extern "C" fn expr_struct_json_encode(e: *const Expr) -> *mut Expr {
     boxed_result(|| {
         let e = unsafe { deref_arg(e, "expr") }?;
         Ok(e.clone().struct_().json_encode())
+    })
+}
+
+/// Python's `pl.field`: a field of the struct `with_fields` is editing.
+#[no_mangle]
+pub extern "C" fn expr_field(names: StrListArg) -> *mut Expr {
+    boxed_result(|| {
+        let names = unsafe { str_list_arg(names) }?;
+        polars_ensure!(!names.is_empty(), ComputeError: "field needs a name");
+        Ok(Expr::Field(
+            names.into_iter().map(PlSmallStr::from).collect(),
+        ))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_struct_with_fields(
+    e: *const Expr,
+    fields: *const *const Expr,
+    n: usize,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let fields = unsafe { exprs_arg(fields, n) }?;
+        Ok(e.clone().struct_().with_fields(fields))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_name_prefix_fields(
+    e: *const Expr,
+    prefix: StrArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let prefix = unsafe { name_arg(prefix, "the prefix") }?;
+        Ok(e.clone().name().prefix_fields(prefix))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_name_suffix_fields(
+    e: *const Expr,
+    suffix: StrArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let suffix = unsafe { name_arg(suffix, "the suffix") }?;
+        Ok(e.clone().name().suffix_fields(suffix))
     })
 }
