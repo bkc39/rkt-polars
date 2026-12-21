@@ -306,10 +306,7 @@ fn array_get_reads_an_index_or_a_column_of_them() {
         [Some(3), Some(5), None, None],
     );
     // A null index gives a null row, not an out-of-bounds error.
-    assert_ints(
-        expr_arr_get(&v, &col("n"), 0),
-        [None, Some(2), None, None],
-    );
+    assert_ints(expr_arr_get(&v, &col("n"), 0), [None, Some(2), None, None]);
     assert_ints(expr_arr_get(&v, &lit(i64::MIN), 1), [None; 4]);
     for index in [lit(3i64), col("i")] {
         let reason = failure(indexed(), expr_arr_get(&v, &index, 0));

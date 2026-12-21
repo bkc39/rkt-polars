@@ -400,7 +400,8 @@ fn explode_refuses_a_null_beside_an_empty_list_when_one_flag_is_off() {
     ]);
     let columns = [col("a"), col("b")];
     for (empty_as_null, keep_nulls) in [(0, 1), (1, 0)] {
-        let reason = exploded(&lf, &columns, empty_as_null, keep_nulls).unwrap_err();
+        let reason =
+            exploded(&lf, &columns, empty_as_null, keep_nulls).unwrap_err();
         assert!(reason.contains("matching element counts"), "{reason}");
     }
     let df = exploded(&lf, &columns, 1, 1).unwrap();
@@ -420,10 +421,7 @@ fn explode_keeps_the_row_of_a_width0_array_under_each_flag() {
             [Some(empty), None, Some(empty)],
             [&[1, 2, 3], &[1, 3], &[2], &[]],
         ),
-        (
-            [None, Some(empty), None],
-            [&[1, 2, 3], &[2], &[1, 3], &[]],
-        ),
+        ([None, Some(empty), None], [&[1, 2, 3], &[2], &[1, 3], &[]]),
     ];
     for (rows, wants) in cases {
         let v = int_list_column("v", &rows).cast(&width0).unwrap();
@@ -431,9 +429,15 @@ fn explode_keeps_the_row_of_a_width0_array_under_each_flag() {
         for ((empty_as_null, keep_nulls), want) in
             [(1, 1), (1, 0), (0, 1), (0, 0)].into_iter().zip(wants)
         {
-            let df = exploded(&lf, &[col("v")], empty_as_null, keep_nulls).unwrap();
-            let want: Vec<Option<i64>> = want.iter().copied().map(Some).collect();
-            assert_eq!(cells(&df, "g"), want, "{rows:?} {empty_as_null} {keep_nulls}");
+            let df =
+                exploded(&lf, &[col("v")], empty_as_null, keep_nulls).unwrap();
+            let want: Vec<Option<i64>> =
+                want.iter().copied().map(Some).collect();
+            assert_eq!(
+                cells(&df, "g"),
+                want,
+                "{rows:?} {empty_as_null} {keep_nulls}"
+            );
         }
     }
 }
