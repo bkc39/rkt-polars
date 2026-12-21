@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (prefix-in base: racket/base)
-         (only-in racket/match match)
+         (only-in racket/match match match*)
          polars/private/foreign
          (only-in (submod polars/private/foreign internal) series-rename/who)
          polars/private/expr
@@ -83,11 +83,16 @@
   (define b-dtype (series-dtype b))
   (define floor? (and a-integer? (integer-like? b-dtype)
                       (not (and (eq? (series-dtype a) 'null) (eq? b-dtype 'null)))))
-  (define cast-a? (and a-integer? (not floor?)))
-  (define cast-b? (and (eq? side 'left) (not floor?)
-                       (match b-dtype
-                         [(or 'float32 (list 'decimal _ _)) #t]
-                         [_ (integer-like? b-dtype)])))
+  (define structs?
+    (match* ((series-dtype a) b-dtype)
+      [((cons 'struct _) (cons 'struct _)) #t]
+      [(_ _) #f]))
+  (define cast-a? (or structs? (and a-integer? (not floor?))))
+  (define cast-b? (or structs?
+                      (and (eq? side 'left) (not floor?)
+                           (match b-dtype
+                             [(or 'float32 (list 'decimal _ _)) #t]
+                             [_ (integer-like? b-dtype)]))))
   (with-release ([a* (if cast-a? (series-cast a 'float64) a) (if cast-a? series-drop void)]
                  [b* (if cast-b? (series-cast b 'float64) b) (if cast-b? series-drop void)])
     (define q (series-div/who who a* b*))
@@ -113,7 +118,7 @@
 (define (numeric-cells? dt)
   (match dt
     [(or (list 'list inner) (list 'array inner _))
-     (or (numeric-dtype? inner) (eq? inner 'boolean) (numeric-cells? inner))]
+     (or (numeric-dtype? inner) (memq inner '(boolean null)) (numeric-cells? inner))]
     [_ #f]))
 
 (define (series-reciprocal s)

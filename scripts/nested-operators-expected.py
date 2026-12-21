@@ -45,6 +45,13 @@ I64_PAIR = series("k", [[10, 20]], L64)
 NULLS = series("z", [[None], [None, None]], pl.List(pl.Null))
 F32 = series("f", [[1.0, 3.0]], pl.List(pl.Float32))
 STRUCTS = series("s", [{"a": 1}, {"a": 2}], pl.Struct({"a": I64}))
+I8_WIDE = series("u", [[100, -1]], pl.List(pl.Int8))
+U8_WIDE = series("u", [[250, 1]], pl.List(pl.UInt8))
+U32_WIDE = series("u", [[5]], pl.List(pl.UInt32))
+ARRAY_I8_WIDE = series("a", [[100, -1]], pl.Array(pl.Int8, 2))
+DIVIDENDS = series("s", [{"a": -7, "b": 1.5}, {"a": -7, "b": 1.5}])
+DIVISORS = series("t", [{"a": 2, "b": 0.5}, {"a": 0, "b": 0.0}])
+QUOTIENT_FRAME = pl.DataFrame([DIVIDENDS, DIVISORS])
 
 LISTS = pl.DataFrame([L1, L2, INTS])
 ARRAYS = pl.DataFrame([A1, A2])
@@ -88,6 +95,8 @@ TABLE = [
     ("one-row-broadcast", lambda: ONE_PAIR + PAIRS),
     ("list-eq-list-expr", select(LISTS, pl.col("l1") == pl.col("l2"))),
     ("struct-add-struct", lambda: STRUCTS + STRUCTS),
+    ("struct-div-struct", lambda: DIVIDENDS / DIVISORS),
+    ("struct-add-real-expr", select(QUOTIENT_FRAME, pl.col("s") + 1.5)),
     ("lit-list", select(LISTS, pl.col("i"), pl.lit([1, 2]))),
     ("lit-list-alone", select(LISTS, pl.lit([1, 2]))),
     ("lit-empty", select(LISTS, pl.col("i"), pl.lit([]))),
@@ -103,9 +112,14 @@ TABLE = [
     ("inner-length-raises", lambda: ONE_PAIR + series("q", [[1]], L64)),
     ("lol-add-lol-raises", lambda: LOL + LOL),
     ("list-lt-list-raises", lambda: L1 < L2),
-    ("list-eq-int-raises", select(LISTS, pl.col("l1") == 2)),
+    ("list-eq-int-raises", lambda: L1 == 2),
     ("neg-list-raises", lambda: -L1),
-    ("struct-add-int-raises", lambda: STRUCTS + INTS.head(2)),
+    ("struct-add-int-raises", lambda: STRUCTS + 1),
+    ("struct-add-null-raises", lambda: STRUCTS + None),
+    ("i8-mul-wide-raises", lambda: I8_WIDE * 1000),
+    ("u8-sub-wide-raises", lambda: U8_WIDE - 300),
+    ("u32-sub-wide-raises", lambda: U32_WIDE - 2**33),
+    ("array-i8-mul-wide-raises", lambda: ARRAY_I8_WIDE * 1000),
     ("list-add-string-raises", select(LISTS, pl.col("l1") + "x")),
     ("lit-short-raises", select(PAIR_FRAME, pl.col("l") + pl.lit([10]))),
 ]

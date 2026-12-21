@@ -41,7 +41,15 @@
     [i64-pair (series '((10 20)) #:name "k")]
     [null-lists (dataframe [z (list (list N) (list N N)) #:dtype '(list null)])]
     [f32-frame (dataframe [f '((1.0 3.0)) #:dtype '(list f32)])]
-    [structs (series (list (hash "a" 1) (hash "a" 2)) #:name "s")]))
+    [structs (series (list (hash "a" 1) (hash "a" 2)) #:name "s")]
+    [i8-wide (series '((100 -1)) #:name "u" #:dtype '(list i8))]
+    [u8-wide (series '((250 1)) #:name "u" #:dtype '(list u8))]
+    [u32-wide (series '((5)) #:name "u" #:dtype '(list u32))]
+    [array-i8-wide (series (list (vector 100 -1)) #:name "a" #:dtype '(array i8 2))]
+    [quotient-frame (dataframe [s (list (hash "a" -7 "b" 1.5) (hash "a" -7 "b" 1.5))]
+                               [t (list (hash "a" 2 "b" 0.5) (hash "a" 0 "b" 0.0))])]
+    [dividends (ref quotient-frame "s")]
+    [divisors (ref quotient-frame "t")]))
 
 (define cases
   '([list-add-list (+ l1 l2)]
@@ -76,6 +84,8 @@
     [one-row-broadcast (+ one-pair pairs)]
     [list-eq-list-expr (select lists (= (col "l1") (col "l2")))]
     [struct-add-struct (+ structs structs)]
+    [struct-div-struct (/ dividends divisors)]
+    [struct-add-real-expr (select quotient-frame (+ (col "s") 1.5))]
     [lit-list (select lists (col "i") (lit '(1 2)))]
     [lit-list-alone (select lists (lit '(1 2)))]
     [lit-empty (select lists (col "i") (lit '()))]
@@ -94,6 +104,11 @@
     [list-eq-int-raises (= l1 2) "could not evaluate comparison"]
     [neg-list-raises (- l1) "cannot negate a series of this dtype"]
     [struct-add-int-raises (+ structs 1) "cannot be an element of a series of this dtype"]
+    [struct-add-null-raises (+ structs N) "cannot be an element of a series of this dtype"]
+    [i8-mul-wide-raises (* i8-wide 1000) "the result does not fit its dtype"]
+    [u8-sub-wide-raises (- u8-wide 300) "the result does not fit its dtype"]
+    [u32-sub-wide-raises (- u32-wide 8589934592) "the result does not fit its dtype"]
+    [array-i8-mul-wide-raises (* array-i8-wide 1000) "the result does not fit its dtype"]
     [list-add-string-raises (+ l1 "x") "add operation not supported for dtypes"]
     [lit-short-raises (select pair-frame (+ (col "l") (lit '(10)))) "list lengths differed"]))
 

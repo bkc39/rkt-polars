@@ -281,3 +281,51 @@ fn nested_quotient_of_floats_keeps_leaf() {
         &[float_lists("f", &[&[0.5, 1.5], &[]])],
     );
 }
+
+fn struct_of(name: &str, fields: &[Series]) -> Series {
+    StructChunked::from_series(name.into(), fields[0].len(), fields.iter())
+        .unwrap()
+        .into_series()
+}
+
+#[test]
+fn struct_quotient_with_an_integer_field_is_refused() {
+    let s = struct_of(
+        "s",
+        &[
+            Series::new("a".into(), [-7i64]),
+            Series::new("b".into(), [1.5f64]),
+        ],
+    );
+    let err = plan_of(vec![s])
+        .select(vec![div(col("s"), col("s"))])
+        .collect()
+        .unwrap_err();
+    assert!(err.to_string().contains("non-float field"), "{err}");
+}
+
+#[test]
+fn struct_quotient_of_float_fields_divides() {
+    let s = struct_of(
+        "s",
+        &[
+            Series::new("a".into(), [-7.0f64]),
+            Series::new("b".into(), [1.5f64]),
+        ],
+    );
+    let t = struct_of(
+        "t",
+        &[
+            Series::new("a".into(), [2.0f64]),
+            Series::new("b".into(), [0.5f64]),
+        ],
+    );
+    let want = struct_of(
+        "s",
+        &[
+            Series::new("a".into(), [-3.5f64]),
+            Series::new("b".into(), [3.0f64]),
+        ],
+    );
+    assert_quotients(vec![s, t], vec![div(col("s"), col("t"))], &[want]);
+}

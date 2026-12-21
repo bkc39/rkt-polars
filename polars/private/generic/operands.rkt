@@ -12,7 +12,7 @@
          (only-in polars/private/expr
                   expr-alias expr-all expr-drop expr-eq expr-max expr-min lazyframe-collect/raw
                   lazyframe-select lit/who)
-         (only-in (submod polars/private/expr internal) call-with-plan)
+         (only-in (submod polars/private/expr internal) call-with-plan expr-explode/who)
          (only-in polars/private/c-integer int64/c)
          (only-in polars/private/expr-core lit-integer/c)
          (only-in polars/private/generic/core series? wrap-series)
@@ -138,8 +138,8 @@
                                       (sided expression cast-self-text)]
     [_          _                     series                              series]
     [div        null                  null                                same]
+    [_          struct                null                                refuse]
     [_          _                     null                                expression]
-    [_          (list array)          _                                   expression]
     [_          null                  (boolean integer real text date time datetime moment duration)
                                       expression]
     [_          enum                  text                                expression]
@@ -186,7 +186,20 @@
     [(? symbol?) (and (memq pattern classes) #t)]
     [(? list?) (ormap (lambda (p) (and (memq p classes) #t)) pattern)]))
 
+(define (leaf-dtype dt)
+  (match dt
+    [(or (list 'list inner) (list 'array inner _)) (leaf-dtype inner)]
+    [_ dt]))
+
 (define (operand-action who dt v side)
+  (match* (dt v)
+    [((or (list 'list _) (list 'array _ _)) (not (? series?)))
+     (match (operand-action who (leaf-dtype dt) v side)
+       [(and action (or 'refuse 'checked-expression 'modulo)) action]
+       [_ 'expression])]
+    [(_ _) (rule-action who dt v side)]))
+
+(define (rule-action who dt v side)
   (define ops (operator-classes (hash-ref operators who)))
   (define dts (dtype-classes dt))
   (define value (operand-classes dt v))
@@ -384,8 +397,16 @@
     [(_ (list value action)) (run b value action 'left)]
     [(_ _) #f]))
 
+(define ((over-leaves who dt reduce) e)
+  (match dt
+    [(or (list 'list inner) (list 'array inner _))
+     (with-release ([exploded (expr-explode/who who e #t #t) expr-drop])
+       ((over-leaves who inner reduce) exploded))]
+    [_ (reduce e)]))
+
 (define (series-extremes who s)
-  (series-scalars who s (list expr-min expr-max)))
+  (define dt (series-dtype s))
+  (series-scalars who s (list (over-leaves who dt expr-min) (over-leaves who dt expr-max))))
 
 (define (holds-minus-one? who s)
   (define (any-minus-one all)
@@ -398,7 +419,7 @@
   (define result-dtype (series-dtype out))
   (define exact (operator-exact (hash-ref operators who)))
   (define overflows?
-    (match* (action (hash-ref integer-ranges result-dtype #f))
+    (match* (action (hash-ref integer-ranges (leaf-dtype result-dtype) #f))
       [('checked-expression (cons low high))
        (for/or ([x (in-list (series-extremes who s))] #:unless (polars-null? x))
          (not (<= low (on-side side exact x value) high)))]
