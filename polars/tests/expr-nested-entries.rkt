@@ -10,14 +10,13 @@
                     expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
                     expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
                     expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
-                    expr-element/who expr-field/who expr-list-agg/who expr-list-contains/who expr-list-eval/who
-                    expr-list-get/who expr-list-join/who expr-list-len/who expr-list-max/who
-                    expr-list-mean/who expr-list-min/who expr-list-slice/who expr-list-sort/who
-                    expr-list-sum/who expr-list-tail/who expr-list-to-array/who
+                    expr-element/who expr-field/who expr-list-agg/who expr-list-contains/who
+                    expr-list-eval/who expr-list-get/who expr-list-join/who expr-list-len/who
+                    expr-list-max/who expr-list-mean/who expr-list-min/who expr-list-slice/who
+                    expr-list-sort/who expr-list-sum/who expr-list-tail/who expr-list-to-array/who
                     expr-name-prefix-fields/who expr-name-suffix-fields/who
-                    expr-struct-field-by-index/who expr-struct-field/who
-                    expr-struct-json-encode/who expr-struct-rename-fields/who
-                    expr-struct-with-fields/who expr-unique/who)
+                    expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
+                    expr-struct-rename-fields/who expr-struct-with-fields/who expr-unique/who)
            (only-in polars/tests/test-helpers drops-during drops-once))
 
   (test-case "the list entry points release their results once, and nothing when refused"

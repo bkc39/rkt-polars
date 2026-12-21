@@ -9,8 +9,9 @@
 ;; define-expr-unop / define-math-unop generate the two common unary wrapper
 ;; shapes on top of it.
 
-(require (only-in racket/contract/base flat-named-contract or/c)
+(require (only-in racket/contract/base flat-named-contract listof or/c)
          (only-in racket/list append-map)
+         (only-in racket/match match)
          polars/private/foreign
          polars/private/expr
          syntax/parse/define
@@ -19,7 +20,8 @@
                      (only-in syntax/parse/lib/function-header formals)))
 
 (provide ->col-expr ->operand-expr col-expr/c
-         define-column-op define-expr-unop define-math-unop define-named spliced)
+         define-column-op define-expr-unop define-math-unop define-named spliced spliced-of?
+         spliced/c)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -35,6 +37,14 @@
 
 (define (spliced inputs)
   (append-map (lambda (input) (if (list? input) input (list input))) inputs))
+
+(define (spliced/c element/c)
+  (listof (or/c element/c (listof element/c))))
+
+(define ((spliced-of? element?) inputs)
+  (match (spliced inputs)
+    [(list (? element?) ..1) #t]
+    [_ #f]))
 
 (define-syntax-parse-rule (define-column-op (name:id e:id . options) body:expr ...+)
   #:with who (datum->syntax #'name 'who)

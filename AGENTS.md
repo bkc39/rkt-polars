@@ -188,9 +188,8 @@ roughly daily, not on each merge.
    with the `element` of `xml` and of `scribble/core` the same way, and
    `(except-in xml element)` is its fix; `list->array` (#413) clashes with
    `math/array`'s, and `(except-in math/array list->array)` is its fix;
-   `field` (#419) clashes with `racket/class`'s, a class clause with no
-   procedure to fall back to, and `(except-in racket/class field)` is its
-   fix. Under `#lang racket`, `(require polars)` shadows it silently.
+   `field` (#419) clashes with `racket/class`'s: the reference's "Shadowed
+   bindings" gives the fixes.
 
 - **Layer 1 never requires layer 3.** No module directly under
   `polars/private/` but `generic.rkt` requires `generic.rkt`, a module under
@@ -1469,7 +1468,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   struct-with-fields" (`reason.rkt`), under every verb. `name-prefix-fields`
   and `name-suffix-fields` rename a struct's top-level fields and keep the
   column's name; they live with the struct functions until #51 opens a
-  `name-` section.
+  `name-` section. Around a `struct-with-fields` nested in another,
+  `name-prefix-fields` leaves the inner `field` unresolved, "field not found",
+  as in Python (`with-fields-nested-prefix-raises`).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

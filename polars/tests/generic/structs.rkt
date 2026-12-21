@@ -10,30 +10,23 @@
            (only-in racket/string string-contains?)
            (only-in polars
                     alias col collect column-names dataframe dataframe? dtype expr->string field
-                    height is-null join lazy lit meta-output-name meta-root-names
-                    name-prefix-fields name-suffix-fields polars-null polars-null? ref select
+                    height join lazy lit meta-output-name polars-null polars-null? ref select
                     series->list series-name slice struct-field struct-fields struct-json-encode
-                    struct-rename-fields struct-unnest struct-with-fields tail unnest vstack
-                    with-columns write-json write-ndjson ~>)
+                    struct-rename-fields struct-unnest tail unnest vstack with-columns write-json
+                    write-ndjson ~>)
            (only-in polars/private/resource with-release)
-           (only-in polars/tests/generic/frame-table columns-of recorded-columns)
+           (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/struct-namespace-table cases fixtures recorded run)
            (only-in polars/tests/generic/nested-gen generated-cases json-leaves)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
-           (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of
-                    who-prefix))
+           (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of))
 
   (define N polars-null)
 
   (define frame-names
     (filter-map (match-lambda [(cons name _) (and (dataframe? (run name)) name)]) fixtures))
 
-  (define (check-refused form who carried)
-    (check-exn (lambda (e)
-                 (and (regexp-match? (who-prefix who) (exn-message e))
-                      (string-contains? (exn-message e) carried)))
-               (lambda () (run form))
-               (format "~s" form)))
+  (define check-refused (refusal-checker run))
 
   (define (lazily form)
     (define (lazy-frames form)
@@ -313,97 +306,105 @@
     (define stacked (vstack df df))
     (list df stacked (slice stacked 1 (height df)) (join-masked df)))
 
-  (define (nulls-of df [e "s"])
-    (series->list (ref (select df (alias (is-null e) "null")) "null")))
+  (define (select-of df spec)
+    (run `(select ',df ,spec)))
 
-  (define (fresh base names)
-    (if (member base names) (fresh (string-append base "_") names) base))
+  (define (nulls-of df)
+    (~> (select-of df '(alias (is-null "s") "null")) (ref "null") series->list))
+
+  (define (unused base names)
+    (string-append base (make-string (apply max 0 (map string-length names)) #\_)))
 
   (test-case "name-prefix-fields and name-suffix-fields rename each field, and keep the rest"
     (for* ([df (in-list struct-columns)]
            [copy (in-list (struct-copies df))]
            [affix (in-list affixes)]
-           [row (in-list (list (list name-prefix-fields (lambda (n) (string-append affix n)))
-                               (list name-suffix-fields (lambda (n) (string-append n affix)))))])
+           [row (in-list `([name-prefix-fields ,(lambda (n) (string-append affix n))]
+                           [name-suffix-fields ,(lambda (n) (string-append n affix))]))])
       (match-define (list rename affixed) row)
       (match-define (cons 'struct fields) (dtype (ref copy "s")))
-      (define renamed (select copy (rename "s" affix)))
-      (define message (format "~a ~s ~s" (object-name rename) affix fields))
-      (define (affixed-row row)
-        (if (polars-null? row) row (for/hash ([(k v) (in-hash row)]) (values (affixed k) v))))
+      (define renamed (select-of copy (list rename "s" affix)))
+      (define message (format "~a ~s ~s" rename affix fields))
+      (define (affixed-cell cell)
+        (if (polars-null? cell) cell (for/hash ([(k v) (in-hash cell)]) (values (affixed k) v))))
       (check-equal? (column-names renamed) '("s") message)
       (check-equal? (dtype (ref renamed "s"))
                     (cons 'struct (map (match-lambda [(list n d) (list (affixed n) d)]) fields))
                     message)
-      (check-equal? (series->list (ref renamed "s")) (map affixed-row (series->list (ref copy "s")))
+      (check-equal? (series->list (ref renamed "s"))
+                    (map affixed-cell (series->list (ref copy "s")))
                     message)
       (check-equal? (nulls-of renamed) (nulls-of copy) message)))
 
   (test-case "a rename undoes a prefix, the empty affix is the identity, and affixes compose"
     (for ([df (in-list struct-columns)])
       (define names (fields-of df))
-      (define original (columns-of (select df "s")))
-      (define (fields-after e) (fields-of (select df e)))
+      (define original (columns-of (select-of df "s")))
+      (define (fields-after spec) (fields-of (select-of df spec)))
       (for ([a (in-list affixes)] [b (in-list (reverse affixes))])
         (define message (format "~s ~s ~s" a b names))
-        (check-equal? (~> (name-prefix-fields "s" a) (struct-rename-fields names) (select df _)
-                          columns-of)
+        (check-equal? (columns-of (select-of df `(struct-rename-fields (name-prefix-fields "s" ,a)
+                                                                       ',names)))
                       original message)
-        (check-equal? (fields-after (name-prefix-fields (name-prefix-fields "s" a) b))
-                      (fields-after (name-prefix-fields "s" (string-append b a))) message)
-        (check-equal? (fields-after (name-suffix-fields (name-prefix-fields "s" a) b))
-                      (fields-after (name-prefix-fields (name-suffix-fields "s" b) a)) message))
-      (for ([e (in-list (list (name-prefix-fields "s" "") (name-suffix-fields "s" "")))])
-        (check-equal? (columns-of (select df e)) original))))
+        (check-equal? (fields-after `(name-prefix-fields (name-prefix-fields "s" ,a) ,b))
+                      (fields-after `(name-prefix-fields "s" ,(string-append b a))) message)
+        (check-equal? (fields-after `(name-suffix-fields (name-prefix-fields "s" ,a) ,b))
+                      (fields-after `(name-prefix-fields (name-suffix-fields "s" ,b) ,a)) message))
+      (for ([spec (in-list '((name-prefix-fields "s" "") (name-suffix-fields "s" "")))])
+        (check-equal? (columns-of (select-of df spec)) original (format "~s" spec)))))
 
   (test-case "struct-with-fields of nothing, or of its own fields, is the struct"
     (for ([df (in-list struct-columns)])
       (define names (fields-of df))
-      (define original (columns-of (select df "s")))
-      (define with-each (for/list ([n (in-list names)]) (struct-with-fields "s" (field n))))
-      (for ([e (in-list (list* (struct-with-fields "s") (struct-with-fields "s" (field names))
-                               with-each))])
-        (check-equal? (columns-of (select df e)) original (format "~s" names)))))
+      (define original (columns-of (select-of df "s")))
+      (for ([spec (in-list `((struct-with-fields "s")
+                             (struct-with-fields "s" (field ,@names))
+                             (struct-with-fields "s" (field ',names))
+                             ,@(map (lambda (n) `(struct-with-fields "s" (field ,n))) names)))])
+        (check-equal? (columns-of (select-of df spec)) original (format "~s" spec)))))
 
   (test-case "every spec reads the fields as they were, a replaced one keeps its place"
     (for* ([df (in-list struct-columns)] [n (in-list (fields-of df))])
       (define names (fields-of df))
-      (define c (fresh "c" names))
+      (define c (unused "c" names))
       (define result
-        (select df (struct-with-fields "s" (alias (lit 0) n) (alias (field n) c))))
-      (define (field-cells df name) (columns-of (select df (alias (struct-field "s" name) "v"))))
+        (select-of df `(struct-with-fields "s" (alias (lit 0) ,n) (alias (field ,n) ,c))))
+      (define (field-column df name)
+        (columns-of (select-of df `(alias (struct-field "s" ,name) "v"))))
       (define message (format "~s ~s" n names))
       (check-equal? (fields-of result) (append names (list c)) message)
-      (check-equal? (field-cells result c) (field-cells df n) message)
-      (check-equal? (series->list (ref (select result (alias (struct-field "s" n) "v")) "v"))
-                    (for/list ([missing? (in-list (nulls-of df))]) (if missing? N 0))
-                    message)))
+      (check-equal? (field-column result c) (field-column df n) message)
+      (match-define (list (list _ _ replaced)) (field-column result n))
+      (check-equal? replaced (map (lambda (missing?) (if missing? N 0)) (nulls-of df)) message)))
 
   (test-case "new fields follow in order, a replacement keeps it, and a null struct stays null"
     (for ([df (in-list struct-columns)])
       (define names (fields-of df))
-      (define c1 (fresh "c1" names))
-      (define c2 (fresh "c2" names))
-      (check-equal? (fields-of (select df (struct-with-fields "s" (alias (lit 1) c2)
-                                                              (alias (lit 1) c1))))
+      (define c1 (unused "c1" names))
+      (define c2 (unused "c2" names))
+      (check-equal? (fields-of (select-of df `(struct-with-fields "s" (alias (lit 1) ,c2)
+                                                                  (alias (lit 1) ,c1))))
                     (append names (list c2 c1)))
       (for ([n (in-list names)])
         (match-define (cons 'struct fields)
-          (dtype (ref (select df (struct-with-fields "s" (alias (lit "v") n))) "s")))
+          (~> (select-of df `(struct-with-fields "s" (alias (lit "v") ,n))) (ref "s") dtype))
         (check-equal? (map car fields) names)
         (check-equal? (assoc n fields) (list n 'string)))
       (for ([copy (in-list (struct-copies df))])
-        (check-equal? (nulls-of (select copy (struct-with-fields "s" (alias (lit 1) c1))))
+        (check-equal? (nulls-of (select-of copy `(struct-with-fields "s" (alias (lit 1) ,c1))))
                       (nulls-of copy)))))
 
   (test-case "field and the name- functions print as Polars prints them"
-    (check-equal? (expr->string (field "x")) "pl.field([\"x\"])")
-    (define with-z (struct-with-fields "p" (alias (field "x") "z")))
-    (check-equal? (expr->string with-z) "col(\"p\").struct.eval([pl.field([\"x\"]).alias(\"z\")]")
-    (check-equal? (expr->string (name-prefix-fields "p" "a_")) "col(\"p\").name.prefix_fields()")
-    (check-equal? (meta-output-name with-z) "p")
-    (check-equal? (meta-root-names (run '(struct-with-fields "p" (+ (col "w") (field "x")))))
-                  '("p" "w")))
+    (for ([row (in-list
+                '([(expr->string (field "x")) "pl.field([\"x\"])"]
+                  [(expr->string (struct-with-fields "p" (alias (field "x") "z")))
+                   "col(\"p\").struct.eval([pl.field([\"x\"]).alias(\"z\")]"]
+                  [(expr->string (name-prefix-fields "p" "a_")) "col(\"p\").name.prefix_fields()"]
+                  [(meta-output-name (struct-with-fields "p" (alias (field "x") "z"))) "p"]
+                  [(meta-root-names (struct-with-fields "p" (+ (col "w") (field "x"))))
+                   ("p" "w")]))])
+      (match-define (list form expected) row)
+      (check-equal? (run form) expected (format "~s" form))))
 
   (test-case "polars' field shadows racket's, and clashes with racket/class required beside it"
     (define namespace (make-base-namespace))

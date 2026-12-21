@@ -2551,24 +2551,25 @@ stations
                                            ...)
                        Expr-ptr?]
               @defproc[(field [name (or/c string? (listof string?))] ...+) Expr-ptr?])]{
-  The struct with fields added or replaced (@tt{.struct.with_fields}). A
-  @racket[spec] is what @racket[with-columns] takes on a lazy frame: an
-  expression gives the field of its output name, so Python's @tt{z=expr} is
-  @racket[(alias expr "z")]; a string is a column of the frame, lifted with
-  @racket[col]; a list is spliced. @racket[(field name)] is a field of the
-  struct being edited as it was before the edit (@tt{pl.field}), so every
-  @racket[spec] reads the original fields. A replaced field keeps its place,
-  new fields follow in order, and a null struct stays null. Several names give
-  one expression per field; a name is only a name, so @racket["*"] and a
-  @tt{^...$} string name fields so called. In a nested
-  @racket[struct-with-fields], @racket[field] reads the innermost struct; it
-  raises anywhere else.
+  The struct with fields added or replaced (@tt{.struct.with_fields}). An
+  expression @racket[spec] gives the field of its output name, so Python's
+  @tt{z=expr} is @racket[(alias expr "z")]; a string is a frame column, lifted
+  with @racket[col]; a list is spliced. A replaced field keeps its place, new
+  fields follow, and a null struct stays null.
+
+  @racket[field] is a field of the struct being edited, as it was before the
+  edit (@tt{pl.field}). Its names, spliced, are at least one; each is literal,
+  so @racket["*"] names a field called @tt{*}. In a nested
+  @racket[struct-with-fields] it reads the innermost struct; elsewhere it
+  raises.
 
   @examples[#:eval ev
 (select people (struct-with-fields "person"
                                    (alias (+ (field "age") 1) "next")
                                    (alias (field "name") "label")))
 (select people (struct-with-fields "person" (alias (field "age") "was") (* (field "age") 2)))
+(select people (struct-with-fields "person" (cast (field "age" "name") 'str)))
+(select (with-columns people (alias (lit 1) "id")) (struct-with-fields "person" "id"))
 (eval:error (select people (struct-with-fields "person" (field "height"))))
 (eval:error (select people (field "age")))]}
 
@@ -2592,16 +2593,18 @@ also live in @racketmodname[racket/base] (@racket[min], @racket[max],
 @racket[sort], @racket[filter], @racket[list-tail], @racket[>], @racket[<],
 @racket[>=], @racket[<=], @racket[=]) and in @racketmodname[racket/list]
 (@racket[first], @racket[last], @racket[count], @racket[group-by]);
-@racketmodname[xml] and @tt{scribble/core} also provide @racket[element],
-@tt{math/array} provides @racket[list->array], and @racketmodname[racket/class]
-provides @racket[field], a class clause, so polars' has no fallback. Under
-@hash-lang[] @racketmodname[racket], @racket[(require polars)] shadows it, so a
-class body in that module needs @racket[(except-in polars field)] or a prefix. Under
+@racketmodname[xml] and @tt{scribble/core} also provide @racket[element], and
+@tt{math/array} provides @racket[list->array]. Under
 @hash-lang[] @racketmodname[racket/base] this is seamless — these names are
 either not bound (so polars simply provides them) or bound only by the module
 @emph{language} (which an explicit @racket[require] silently shadows), and the
 polars versions intentionally fall back to the numeric/list behaviour for
 non-frame arguments.
+
+@racketmodname[racket/class]'s @racket[field] is a class clause, which polars'
+cannot fall back to. Under @hash-lang[] @racketmodname[racket],
+@racket[(require polars)] shadows it silently, and a class body there needs
+@racket[(except-in polars field)].
 
 A conflict arises only when another module providing the same name is
 @emph{also} required explicitly — most commonly @racketmodname[racket/list].

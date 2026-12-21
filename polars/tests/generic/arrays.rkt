@@ -8,20 +8,19 @@
                     append-map check-duplicates drop filter-map filter-not range remove-duplicates
                     take)
            (only-in racket/set list->seteq)
-           (only-in racket/string string-contains? string-join)
+           (only-in racket/string string-join)
            (only-in racket/vector vector-sort)
            (only-in polars
                     = alias arr->list col dataframe dataframe? expr->string filter height join
                     list->array mod otherwise
                     polars-null? ref
                     select series->list slice then vstack with-columns [when p-when])
-           (only-in polars/tests/generic/frame-table columns-of recorded-columns)
+           (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/arr-namespace-table
                     arr-functions cases fixtures recorded run wrong-dtype-text)
            (only-in polars/tests/generic/nested-gen generated-cases leaf-pool)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
-           (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of
-                    who-prefix))
+           (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of))
 
   (define N (run 'N))
 
@@ -30,12 +29,7 @@
   (define frame-names
     (filter-map (match-lambda [(cons name _) (and (dataframe? (run name)) name)]) fixtures))
 
-  (define (check-refused form who carried)
-    (check-exn (lambda (e)
-                 (and (regexp-match? (who-prefix who) (exn-message e))
-                      (string-contains? (exn-message e) carried)))
-               (lambda () (run form))
-               (format "~s" form)))
+  (define check-refused (refusal-checker run))
 
   (define (lazily form)
     (define (lazy-frames form)

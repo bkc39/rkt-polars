@@ -106,6 +106,8 @@
     [with-fields-aggregate-broadcasts
      (select points (struct-with-fields "p" (alias (sum (field "x")) "s")))]
     [with-fields-names-cast (select points (struct-with-fields "p" (cast (field "x" "y") 'str)))]
+    [with-fields-names-list-cast
+     (select points (struct-with-fields "p" (cast (field '("x" "y")) 'str)))]
     [with-fields-named-as-column (select points (struct-with-fields "p" (alias (field "x") "p")))]
     [with-fields-nested-add
      (select deep (struct-with-fields "p" (struct-with-fields (field "q")
@@ -136,6 +138,11 @@
     [with-fields-nested-scope-raises
      (select deep (struct-with-fields "p" (struct-with-fields (field "q") (alias (field "q") "s"))))
      "field `q` does not exist on struct with fields [\"r\"]"]
+    [with-fields-nested-prefix-raises
+     (select deep (struct-with-fields
+                   "p" (name-prefix-fields (struct-with-fields (field "q") (alias (field "r") "rr"))
+                                           "a_")))
+     "field not found: r"]
     [with-fields-on-flat-raises (select flat (struct-with-fields "v" (alias (lit 1) "k")))
                                 "struct.with_fields operation not supported for dtype `i64`"]
     [with-fields-missing-column-raises (select points (struct-with-fields "zz" (field "x")))

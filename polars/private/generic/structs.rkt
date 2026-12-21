@@ -13,7 +13,8 @@
          (only-in polars/private/foreign series-name)
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? dtype series?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op spliced)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op spliced
+                  spliced-of? spliced/c)
          (only-in polars/private/generic/nested unnest))
 
 (provide (contract-out
@@ -36,9 +37,7 @@
 (define (field-specs? specs)
   (match specs
     [(list (? exact-integer? index)) (<= int64-min index int64-max)]
-    [_ (match (spliced specs)
-         [(list (or (? string?) (? regexp?)) ..1) #t]
-         [_ #f])]))
+    [_ ((spliced-of? (lambda (spec) (or (string? spec) (regexp? spec)))) specs)]))
 
 (define field-specs/c
   (let ([pattern-projection (get/build-late-neg-projection column-pattern/c)])
@@ -61,14 +60,10 @@
                        (and/c (listof string?) (lambda (names) (not (check-duplicates names))))))
 
 (define field-name-specs/c
-  (flat-named-contract 'field-name-specs/c
-                       (lambda (specs) (match (spliced specs) [(list (? string?) ..1) #t] [_ #f]))))
-
-(define with-fields-spec/c
-  (flat-named-contract 'with-fields-spec/c (or/c string? Expr-ptr?)))
+  (flat-named-contract 'field-name-specs/c (spliced-of? string?)))
 
 (define with-fields-specs/c
-  (listof (or/c with-fields-spec/c (listof with-fields-spec/c))))
+  (spliced/c (flat-named-contract 'with-fields-spec/c (or/c string? Expr-ptr?))))
 
 (define-column-op (struct-field e . specs)
   (match specs
@@ -95,8 +90,7 @@
   (expr-field/who 'field (spliced names)))
 
 (define-column-op (struct-with-fields e . specs)
-  (expr-struct-with-fields/who who e (for/list ([spec (in-list (spliced specs))])
-                                       (->col-expr who spec))))
+  (expr-struct-with-fields/who who e (map (lambda (spec) (->col-expr who spec)) (spliced specs))))
 
 (define-column-op (name-prefix-fields e prefix)
   (expr-name-prefix-fields/who who e prefix))

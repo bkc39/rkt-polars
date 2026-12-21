@@ -17,13 +17,12 @@
                     filter first group-by implode is-null last lazy len list-eval list-tail max
                     meta-output-name meta-root-names min mod n-unique polars-null polars-null?
                     ref select series series->list slice sort sum vstack with-columns)
-           (only-in polars/tests/generic/frame-table columns-of recorded-columns)
+           (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/list-namespace-table
                     cases fixtures list-functions recorded run wrong-dtype-text)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases leaf-pool)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
-           (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of
-                    who-prefix))
+           (only-in polars/tests/test-helpers contains-all? contract-violation-of message-of))
 
   (define N polars-null)
 
@@ -31,12 +30,7 @@
 
   (define fixture-names (map car fixtures))
 
-  (define (check-refused form who carried)
-    (check-exn (lambda (e)
-                 (and (regexp-match? (who-prefix who) (exn-message e))
-                      (string-contains? (exn-message e) carried)))
-               (lambda () (run form))
-               (format "~s" form)))
+  (define check-refused (refusal-checker run))
 
   (test-case "the table and Python's record name the same cases, once each"
     (check-false (check-duplicates (map car cases)))
