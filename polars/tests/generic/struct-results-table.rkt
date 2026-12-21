@@ -30,7 +30,7 @@
     [zero-fields (dataframe [x (list (hash) N (hash)) #:dtype '(struct)])]
     [keyed (dataframe [g '(1 1 1 2)] [x '(1 1 2 3)])]
     [groups (dataframe [g '(1 2 1 2)] [x '(5 5 5 6)])]
-    [count-named (dataframe [count '(1 1 2)])]
+    [count-named (dataframe ["count" '(1 1 2)])]
     [value-named (dataframe [value '(1 1 2)])]
     [sliced (slice (dataframe [x '(1 1 2 2 2)]) 1 3)]
     [stacked (vstack (dataframe [x '(1 1)]) (dataframe [x '(1 2)]))]

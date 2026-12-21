@@ -15,8 +15,8 @@ pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
 (#407). `rle`, `extract_groups` and `list_to_struct` carry `rle`/`rle-id`,
-`str-extract-groups` and `list->struct` (#420), +N B on the x86_64
-`dist-linux` build (CI's release builds of the two commits; TODO fill N).
+`str-extract-groups` and `list->struct` (#420), +59,904 B on the x86_64
+`dist-linux` build (80,210,936 B against 80,151,032 B, CI's release builds).
 Every IO feature of the crate is on (#176): `csv`, `parquet`,
 `json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
 zlib and zstd input) and the cloud sources

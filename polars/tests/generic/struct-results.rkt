@@ -88,14 +88,14 @@
   (define (cells df [name "s"])
     (series->list (ref df name)))
 
-  (define (tally values)
-    (for/fold ([counts (hash)]) ([v (in-list values)])
+  (define (tally vs)
+    (for/fold ([counts (hash)]) ([v (in-list vs)])
       (hash-update counts v add1 0)))
 
   (define (counted df . options)
     (define out (unnest (select df (apply-keywords value-counts options "s")) "s"))
-    (match-define (list (list _ _ values) (list _ _ counts)) (columns-of out))
-    (values out (map cons values counts)))
+    (match-define (list (list _ _ vs) (list _ _ counts)) (columns-of out))
+    (values out (map cons vs counts)))
 
   (define (dtypes-of df)
     (map (match-lambda [(list _ d _) d]) (columns-of df)))
@@ -161,8 +161,8 @@
         (check-pred dataframe? got)
         (check-equal? (map car (columns-of got)) (map car (columns-of want)))
         (define (rows-of frame)
-          (match-define (list (list _ _ values) (list _ _ counts)) (columns-of frame))
-          (rows->tally (map cons values counts)))
+          (match-define (list (list _ _ vs) (list _ _ counts)) (columns-of frame))
+          (rows->tally (map cons vs counts)))
         (check-equal? (rows-of got) (rows-of want) (format "~s ~s" options (cells df))))))
 
   (define (keyed-frames seed)
@@ -186,8 +186,8 @@
                       (tally (group-values df key))
                       (format "~s ~s" key (cells df "x"))))))
 
-  (define (runs-of values)
-    (match values
+  (define (runs-of vs)
+    (match vs
       ['() '()]
       [(cons v more)
        (match (runs-of more)
@@ -200,11 +200,11 @@
 
   (test-case "rle's runs expand back to the column, and rle-id numbers them"
     (for ([df (in-list frames)])
-      (define values (cells df))
-      (define message (format "~s" values))
+      (define vs (cells df))
+      (define message (format "~s" vs))
       (define rows (rle-rows df))
-      (check-equal? rows (runs-of values) message)
-      (check-equal? (append* (map (match-lambda [(cons v n) (make-list n v)]) rows)) values message)
+      (check-equal? rows (runs-of vs) message)
+      (check-equal? (append* (map (match-lambda [(cons v n) (make-list n v)]) rows)) vs message)
       (check-equal? (dtype (ref (select df (rle "s")) "s"))
                     `(struct ("len" uint32) ("value" ,(dtype (ref df "s"))))
                     message)
@@ -307,7 +307,7 @@
                           ["(a{100000}){100000}" "exceeds size limit"]))])
       (match-define (list pattern text) row)
       (check-exn (lambda (e)
-                   (and (exn:fail:contract? e)
+                   (and (exn:fail? e)
                         (regexp-match? (who-prefix 'str-extract-groups) (exn-message e))
                         (contains-all? (exn-message e) (list text))))
                  (lambda () (str-extract-groups "s" pattern))
@@ -442,7 +442,7 @@
        '()
        '((series->list (ref (select (dataframe [c '("a" "b" "a")]) (value-counts "c" #:sort #t))
                             "c"))
-         (with-handlers ([exn:fail:contract? (lambda (e) 'raised)])
+         (with-handlers ([exn:fail? (lambda (e) 'raised)])
            (str-extract-groups "s" "("))
          (series->list (ref (select (dataframe [n (list '(1 2) '(3))])
                                     (list->struct "n" #:fields '("a")))
