@@ -77,7 +77,7 @@
   (expr-str-extract (->col-expr 'str-extract x) (->expr/who 'str-extract pat)
                     #:group-index group-index))
 (define (str-extract-groups x pattern)
-  (error 'str-extract-groups "unimplemented"))
+  (expr-str-extract-groups/who 'str-extract-groups (->col-expr 'str-extract-groups x) pattern))
 
 ;; byte / char length; substring by (offset length); first / last n chars.
 ;; These are the .str-namespaced analogues of the row-level slice / head / tail.

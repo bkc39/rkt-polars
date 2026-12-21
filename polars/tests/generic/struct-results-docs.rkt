@@ -45,7 +45,7 @@
                    (("color" string ("blue" "red" "green")) ("n" uint32 (3 2 1)))]
                   [(select runs (rle "v"))
                    (("v" (struct ("len" uint32) ("value" int64))
-                         ,(runs-of '(2 1 1 1 1 2) `(1 2 1 ,N 1 3))))]
+                         ,(runs-of '(2 1 1 1 1 2) (list 1 2 1 N 1 3))))]
                   [(~> runs (select (rle "v")) (unnest "v"))
                    (("len" uint32 (2 1 1 1 1 2)) ("value" int64 (1 2 1 ,N 1 3)))]
                   [(with-columns runs (alias (rle-id "v") "run"))
@@ -67,7 +67,22 @@
                   [(select weather (list->struct "temps" #:fields (lambda (i) (format "t~a" i))
                                                  #:upper-bound 2))
                    (("temps" (struct ("t0" int64) ("t1" int64))
-                             ,(groups-of '("t0" "t1") `((3 7) (21 25) (,N ,N)))))]))])
+                             ,(groups-of '("t0" "t1") `((3 7) (21 25) (,N ,N)))))]
+                  [(~> runs
+                       (with-columns (alias (rle-id "v") "run"))
+                       (group-by "run")
+                       (agg (alias (first "v") "v") (alias (count "v") "n"))
+                       (sort "run"))
+                   (("run" uint32 (0 1 2 3 4 5)) ("v" int64 (1 2 1 ,N 1 3))
+                    ("n" uint32 (2 1 1 0 1 2)))]
+                  [(~> votes
+                       (select (str-extract-groups "url"
+                                                   "candidate=(?<candidate>\\w+)&ref=(?<ref>\\w+)"))
+                       (unnest "url"))
+                   (("candidate" string ("messi" "weghorst" ,N ,N))
+                    ("ref" string ("python" "polars" ,N ,N)))]
+                  [(select weather "city" (list->struct "temps" #:fields '("first" "second")))
+                   (("city" string ("Oslo" "Rome" "Bern")) ,@first-second)]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))

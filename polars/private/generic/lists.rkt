@@ -1,6 +1,8 @@
 #lang racket/base
 
 (require (prefix-in base: (only-in racket/base list-tail))
+         (only-in racket/list check-duplicates)
+         (only-in racket/match match)
          (only-in racket/contract/base
                   -> ->* ->i any/c contract-out flat-named-contract or/c rename-contract
                   unsupplied-arg?)
@@ -74,5 +76,15 @@
 (define-column-op (list->array e width)
   (expr-list-to-array/who who e width))
 
+(define (struct-field-names fields upper-bound)
+  (cond
+    [(list? fields) fields]
+    [(procedure? fields)
+     (define names (for/list ([i (in-range upper-bound)]) (fields i)))
+     (match (check-duplicates names)
+       [#f names]
+       [twice (raise-arguments-error 'list->struct "#:fields gave a name twice" "name" twice)])]
+    [else (for/list ([i (in-range upper-bound)]) (format "field_~a" i))]))
+
 (define-column-op (list->struct e #:fields [fields #f] #:upper-bound [upper-bound #f])
-  (error who "unimplemented"))
+  (expr-list-to-struct/who who e (struct-field-names fields upper-bound)))
