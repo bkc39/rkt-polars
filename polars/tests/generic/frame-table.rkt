@@ -4,16 +4,15 @@
          (only-in racket/file file->value)
          (only-in racket/list append-map remove-duplicates splitf-at)
          (only-in racket/match == match match-define match-lambda)
-         (only-in racket/path path-has-extension?)
          (only-in racket/runtime-path define-runtime-path)
          (only-in rackunit check-exn)
          (only-in polars column-names dataframe? dtype ref series->list series-name)
          (only-in polars/tests/generic/nested-fixtures record-value)
          (only-in polars/tests/test-helpers
-                  contract-refused-by raised-by read-manual read-source))
+                  contract-refused-by raised-by read-manual))
 
 (provide columns-of contract-refusal-checker make-runner manual-definitions manual-examples
-         manual-runner read-record recorded-columns refusal-checker source-forms)
+         manual-runner read-record recorded-columns refusal-checker)
 
 (define-runtime-path reference-path "../../scribblings/reference.scrbl")
 
@@ -58,12 +57,6 @@
       (current-namespace)))
   (lambda (form) (eval form namespace)))
 
-(define (source-forms path)
-  (if (path-has-extension? path #".scrbl")
-      (read-manual path)
-      (match (read-source path)
-        [(list 'module _ _ (list '#%module-begin forms ...)) forms])))
-
 (define (definitions-in form)
   (match form
     [(list 'define (? symbol? name) value) (list (list name value))]
@@ -74,7 +67,7 @@
     [_ '()]))
 
 (define (manual-definitions path [names #f])
-  (define definitions (definitions-in (source-forms path)))
+  (define definitions (definitions-in (read-manual path)))
   (if names
       (filter (match-lambda [(list name _) (memq name names)]) definitions)
       definitions))
@@ -85,7 +78,7 @@
     [forms (map (match-lambda [(list 'eval:error form) form] [form form]) forms)]))
 
 (define (manual-examples path)
-  (let examples ([form (source-forms path)])
+  (let examples ([form (read-manual path)])
     (match form
       [(cons 'examples body) (example-body body)]
       [(list parts ...) (append-map examples parts)]

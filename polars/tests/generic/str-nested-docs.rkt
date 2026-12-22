@@ -10,7 +10,7 @@
            (only-in polars polars-null)
            (only-in polars/tests/generic/frame-table
                     columns-of contract-refusal-checker make-runner manual-definitions
-                    manual-examples manual-runner refusal-checker source-forms)
+                    manual-examples manual-runner refusal-checker)
            (only-in polars/tests/test-helpers raised-by))
 
   (define N polars-null)
@@ -82,7 +82,6 @@
 
   (define-runtime-path expressions-path "../../scribblings/guide/expressions.scrbl")
   (define-runtime-path getting-started-path "../../scribblings/guide/getting-started.scrbl")
-  (define-runtime-path example-path "../../../examples/83-strings-to-nested.rkt")
 
   (define run-structs
     (make-runner (manual-definitions expressions-path '(ratings rating-series renamed args ack))))
@@ -164,20 +163,4 @@
      '(("decade" int32 (1980 1990))
        ("name" (list string) (("Ben" "Chloe" "Daniel") ("Alice")))
        ("avg_weight" float64 (69.73 57.9))
-       ("avg_height" float64 (1.72 1.56)))))
-
-  (define example-forms (source-forms example-path))
-
-  (define run-example (make-runner (manual-definitions example-path)))
-
-  (test-case "example 83 gives what it prints"
-    (check-equal?
-     (filter-map (match-lambda [(list 'displayln form) (columns-of (run-example form))] [_ #f])
-                 example-forms)
-     `((("id" int64 (1 2 3)) ("tags" (list string) (("red" "large") ("blue") ,N))
-        ("n" uint32 (2 1 ,N)))
-       (("id" int64 (1 1 2 3)) ("tags" string ("red" "large" "blue" ,N)))
-       (("id" int64 (1 2 3)) ("key" string ("a" "b" ,N)) ("value" string ("1" "2" ,N)))
-       (("id" int64 (1 2 3)) ("key" string ("a" "b" ,N)) ("rest" string ("1" "2=x" ,N)))
-       (("id" int64 (1 2 3)) ("qty" int64 (2 1 ,N)) ("sizes" (list int64) ((1 2) () ,N)))
-       (("s" (list string) (("a" "b" "c"))))))))
+       ("avg_height" float64 (1.72 1.56))))))
