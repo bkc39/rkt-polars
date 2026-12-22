@@ -11,7 +11,8 @@
          polars/private/foreign
          polars/private/expr
          (only-in polars/private/c-integer int64/c nonnegative-int64/c size/c)
-         (only-in polars/private/dtype-spelling dtype-spec->text normalize-dtype)
+         (only-in polars/private/dtype-spelling
+                  canonical-element cast-spelling? dtype-spec->text)
          (only-in polars/private/dtype-text dtype-elements)
          (only-in polars/private/expr-core time-unit/c)
          (only-in polars/private/expr-str parse-datetime)
@@ -31,12 +32,12 @@
 
 (define (json-decodable-element? d)
   (match d
-    [(or 'binary 'binary-offset (cons 'array _)) #f]
+    [(or 'binary 'binary-offset) #f]
     [(list 'datetime _ (? string? zone)) (and (member zone utc-zone-names) #t)]
     [_ (andmap json-decodable-element? (dtype-elements d))]))
 
 (define (json-decodable-dtype? d)
-  (or (eq? d 'duration) (and (dtype-spec? d) (json-decodable-element? (normalize-dtype d)))))
+  (and (cast-spelling? d) (json-decodable-element? (canonical-element d))))
 
 (define json-decode-dtype/c (flat-named-contract 'json-decode-dtype/c json-decodable-dtype?))
 

@@ -10,9 +10,9 @@
                   zoned-datetime-dtype?)
          (only-in polars/private/dtype-text dtype->text map-dtype-elements))
 
-(provide cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype? nested-dtype-spec?
-         nested-dtype-spec/c normalize-dtype
-         (contract-out [dtype-spec->text (-> (or/c dtype-spec? 'duration) string?)]))
+(provide canonical-element cast-spelling? cast-target/c dtype-aliases dtype-spec? flat-dtype-spec?
+         nested-dtype? nested-dtype-spec? nested-dtype-spec/c normalize-dtype text-cast?
+         (contract-out [dtype-spec->text (-> cast-spelling/c string?)]))
 
 (define dtype-aliases
   (for/fold ([aliases dtype-short-names])
@@ -59,9 +59,20 @@
   (flat-named-contract 'nested-dtype-spec/c
                        (lambda (v) (or (not (nested-dtype? v)) (nested-dtype-spec? v)))))
 
-(define cast-spelling/c (or/c dtype-spec? 'binary 'duration))
+(define (decimal-spec? v)
+  (match v
+    [(list 'decimal (? exact-integer? precision) (? exact-integer? scale))
+     (and (<= 1 precision 38) (<= 0 scale precision))]
+    [_ #f]))
+
+(define decimal-spec/c (flat-named-contract 'decimal-spec/c decimal-spec?))
+
+(define cast-spelling/c (or/c dtype-spec? decimal-spec/c 'binary 'duration))
 
 (define cast-spelling? (flat-contract-predicate cast-spelling/c))
+
+(define (text-cast? v)
+  (or (nested-dtype-spec? v) (decimal-spec? v)))
 
 (define cast-target/c (and/c datetime-zone/c cast-spelling/c))
 
