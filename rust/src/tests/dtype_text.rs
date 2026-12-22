@@ -431,6 +431,21 @@ fn a_strict_cast_of_nested_arrays_keeps_a_null_row() {
     }
 }
 
+#[test]
+fn a_flat_column_cast_to_a_list_keeps_only_its_own_null_rows() {
+    let texts = Series::new("s".into(), &[Some("1.5"), None, Some("x")]);
+    for leaf in [DataType::Float64, DataType::Decimal(5, 1), DataType::Date] {
+        let out = texts.cast(&DataType::List(Box::new(leaf.clone()))).unwrap();
+        let out = out.list().unwrap();
+        assert_eq!(out.inner_dtype(), &leaf);
+        let rows: Vec<Option<usize>> = (0..3)
+            .map(|i| out.get_as_series(i).map(|row| row.len()))
+            .collect();
+        assert_eq!(rows, [Some(1), None, Some(1)], "{leaf:?}");
+        assert_eq!(out.get_as_series(2).unwrap().null_count(), 1, "{leaf:?}");
+    }
+}
+
 fn null_frame() -> DataFrame {
     DataFrame::new_infer_height(vec![Series::new_null("n".into(), 2).into()])
         .unwrap()
