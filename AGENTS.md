@@ -694,8 +694,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `polars/native-libs/BUILDING.md`.
 - **An export never changes its signature under the same symbol.** A new
   signature gets a new symbol (`dataframe_read_csv` became
-  `dataframe_read_csv_with_options`, then `dataframe_read_csv_v2`, then
-  `dataframe_read_csv_v3`), so a stale library fails at load, when
+  `dataframe_read_csv_with_options`, then `dataframe_read_csv_v2`, `_v3` and
+  `dataframe_read_csv_v4`), so a stale library fails at load, when
   `define-compat` cannot resolve the symbol (`libcompat lacks the export
   for <binding>`, through `#:default-make-fail`), instead of misreading its
   arguments.
@@ -769,10 +769,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   literal, which keeps `(/ u8 3)` UInt8.
 - `read-csv` and `scan-csv`:
   - `read-csv` returns what `(collect (scan-csv ...))` returns for the same
-    keywords, as Python's `read_csv` does: `dataframe_read_csv_v3` reads a
-    glob pattern, or a regular file given `#:n-rows` or `#:comment-prefix`,
-    by scan and collect, and any other single file with 0.55's eager
-    `CsvReader`, about three times faster on nycflights. A path that is not
+    keywords, as Python's `read_csv` does: `dataframe_read_csv_v4` reads a
+    glob pattern, or a regular file given `#:n-rows`, `#:comment-prefix` or
+    an empty `#:columns` (which the eager reader calls malformed), by scan
+    and collect, and any other single file with 0.55's eager `CsvReader`,
+    about three times faster on nycflights. A path that is not
     a regular file (a named pipe, a device) reads eagerly whatever the
     keywords, since the scan memory-maps a single file, so what follows
     holds for regular files. Given `n_rows`, the eager reader stops spawning
@@ -860,11 +861,22 @@ it. Racket side: `define-compat` with `#:c-id`.
     quote, as Python 1.42.1 does.
   - `#:columns` is `read-csv`'s alone, as `columns` is Python's
     `read_csv`'s; the scan entry point applies it too, so the test covers it.
+  - `read-csv` and `read-parquet` share one `#:columns` (#215): `columns/c`
+    and `columns->arguments` (`io-contracts.rkt`), then `ColumnsArg` and
+    `ColumnSelection` (`lazyframe/selection.rs`), which also give both the
+    same error texts. `#f` is every column and `'()` none, where Python's
+    `read_csv` reads every column for `[]`. As in Python, CSV keeps the
+    file's order and always the row index, which positions do not count;
+    Parquet keeps the order given and treats the row index as a column.
+    Names go through `Expr::Column`, never `col`, which reads `*` and
+    `^...$` as patterns. A pipe's header cannot be read twice, so a pipe
+    parses every column and then selects.
   - Every keyword that names a column names it as `#:new-columns` leaves it,
     as Python's `scan_csv` does; Python's `read_csv` selects and applies a
     `null_values` mapping by the file's names and renames afterwards.
-    `#:new-columns` reads the header, translates every by-name keyword back
-    to the file's names, reads, and renames (`df.set_column_names` eagerly,
+    `#:new-columns` reads the header, finds `#:columns` in the renamed one,
+    translates every other by-name keyword back to the file's names, reads,
+    and renames (`df.set_column_names` eagerly,
     `LazyFrame::rename` in a scan), with any row index added after the
     rename. So a per-column null marker counts during type inference, and
     the eager and scan paths stay independent for the parity test. A row
@@ -875,7 +887,7 @@ it. Racket side: `define-compat` with `#:c-id`.
     offsets unchecked and wraps past `u32::MAX`, and the streaming row-index
     node panics.
   - The separator guard is the one read/scan difference: when
-    `#:separator`, `#:new-columns` and `#:columns` are not given, a
+    `#:separator` and `#:columns` are `#f` and `#:new-columns` is empty, a
     one-column result (a row index aside) whose header splits on a tab, `;`
     or `|` (and whose first row agrees) raises.
   - The eager readers glob like the scans, CSV, Parquet and NDJSON (#44);

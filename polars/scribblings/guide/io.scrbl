@@ -126,9 +126,9 @@ rows to read:
 (read-csv "parts/part-1.csv" #:has-header #f #:skip-rows 1 #:n-rows 1)
 ]
 
-@bold{Columns.} @racket[#:columns] reads some columns, by name or position;
-@racket[#:new-columns] renames the first ones; @racket[#:row-index-name]
-adds a row number.
+@bold{Columns.} @racket[#:columns] reads some columns, by name or position
+(negative from the end); @racket[#:new-columns] renames the first ones;
+@racket[#:row-index-name] adds a row number.
 
 @examples[#:eval ev #:label #f
 (read-csv "flights.tsv" #:separator #\tab #:null-values "NA"
