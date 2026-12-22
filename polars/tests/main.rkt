@@ -285,6 +285,7 @@
       (namespace-require 'racket/contract/base)
       (namespace-require 'polars)
       (namespace-require '(only polars/ffi series-cast series-new-null))
+      (namespace-require '(only polars/private/dtype-spelling decimal-spec/c))
       (current-namespace)))
 
   (define (series-cast-failure? e)
@@ -304,7 +305,9 @@
     '(binary duration datetime f64 float64 categorical null nope
       (datetime milliseconds) (duration nanoseconds) (datetime microseconds "UTC") (enum a b)
       (datetime seconds) (duration milliseconds "UTC") (datetime microseconds "Nope/Zone")
-      (datetime microseconds "a\u0000b")))
+      (datetime microseconds "a\u0000b")
+      (decimal 10 2) (decimal 38 38) (decimal 39 0) (decimal 5 6) (decimal 0 0) (decimal 5) decimal
+      (list (decimal 10 2)) (list (decimal 5 6))))
 
   (test-case "a refused dtype is series-cast's contract violation, a polars failure is not"
     (check-false (series-cast-takes? 'nope))

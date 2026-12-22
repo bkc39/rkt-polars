@@ -210,6 +210,14 @@ struct CsvRequest {
     selection: Option<ColumnSelection>,
 }
 
+impl CsvRequest {
+    fn reads_no_columns(&self) -> bool {
+        self.selection
+            .as_ref()
+            .is_some_and(ColumnSelection::is_empty)
+    }
+}
+
 fn comment_prefix(prefix: PlSmallStr) -> CommentPrefix {
     match prefix.as_bytes() {
         [byte] if byte.is_ascii() => CommentPrefix::Single(*byte),
@@ -513,6 +521,20 @@ fn renamed_scan(
     })
 }
 
+/// Polars checks these names as it reads a column, so a read of none would
+/// miss one the file lacks.
+fn require_null_columns(
+    header: &Schema,
+    request: &CsvRequest,
+) -> PolarsResult<()> {
+    let Some(NullValues::Named(pairs)) = &request.null_values else {
+        return Ok(());
+    };
+    pairs
+        .iter()
+        .try_for_each(|(name, _)| header.try_index_of(name).map(drop))
+}
+
 fn csv_scan(
     path: &str,
     options: &CompatCsvOptions,
@@ -530,11 +552,13 @@ fn csv_scan(
     let lf = if request.new_columns.is_empty() {
         let lf = lazy_reader(path, options, read_options(options, request))
             .finish()?;
-        if request.overrides.is_some() {
-            require_override_columns(
-                &header_names(path, options, request)?,
-                request,
-            )?;
+        let reads_none = request.reads_no_columns();
+        if request.overrides.is_some() || reads_none {
+            let header = header_names(path, options, request)?;
+            require_override_columns(&header, request)?;
+            if reads_none {
+                require_null_columns(&header, request)?;
+            }
         }
         offset_rows(lf, &request.row_index)
     } else {
@@ -633,10 +657,7 @@ fn csv_read(
     // the scan memory-maps a single file, which a pipe or a device refuses.
     let scanned_options = options.has_n_rows
         || request.comment_prefix.is_some()
-        || request
-            .selection
-            .as_ref()
-            .is_some_and(ColumnSelection::is_empty);
+        || request.reads_no_columns();
     let regular = std::fs::metadata(path).is_ok_and(|m| m.is_file());
     if is_pattern(path, options.glob) || (scanned_options && regular) {
         return csv_scan(path, options, request)?.collect();

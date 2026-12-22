@@ -56,12 +56,28 @@
   (check-equal? (column-names (read-csv abc #:columns '("c" "a"))) '("a" "c"))
   (check-equal? (column-names (read-csv abc #:columns '(2 0))) '("a" "c"))
   (check-true (frame=? (read-csv abc #:columns '("c" "a")) (read-csv abc-pattern #:columns '(2 0))))
-  (check-true (frame=? (read-csv abc #:columns '()) (read-csv abc)))
-  (check-regexp-match #rx"^read-csv: failed to read csv from [^:]*abc.csv: not found: unable to find column \"zzz\""
-                      (message-of (lambda () (read-csv abc #:columns '("zzz")))))
   (for ([path (list abc abc-pattern)])
-    (check-regexp-match #rx"projection index: 7 is out of bounds for csv schema with length: 3$"
-                        (message-of (lambda () (read-csv path #:columns '(7))))))
+    (check-true (frame=? (read-csv path #:columns #f) (read-csv path)))
+    (check-equal? (shape (read-csv path #:columns '())) '(0 0))
+    (check-equal? (shape (read-csv path #:columns '() #:n-rows 1)) '(0 0))
+    (check-regexp-match
+     #rx"unable to find column \"zz\""
+     (message-of (lambda () (read-csv path #:columns '() #:null-values '(("zz" . "3"))))))
+    (define numbered
+      (read-csv path #:columns '() #:row-index-name "i" #:row-index-offset 5))
+    (check-equal? (column-names numbered) '("i"))
+    (check-equal? (column numbered "i") '(5 6 7))
+    (for ([k (in-range 3)] [name '("a" "b" "c")])
+      (check-equal? (column-names (read-csv path #:columns (list k))) (list name))
+      (check-equal? (column-names (read-csv path #:columns (list (- k 3)))) (list name)))
+    (check-equal? (column-names (read-csv path #:columns '(-1 0))) '("a" "c"))
+    (for ([(columns reason)
+           (in-dict '((("a" "zzz" "yyy") . "columns not in the file: \"zzz\", \"yyy\"")
+                      ((7) . "column index 7 is out of range for 3 columns")
+                      ((-4) . "column index -4 is out of range for 3 columns")
+                      ((2 -1) . "column \"c\" is selected more than once")))])
+      (check-equal? (cause-of (message-of (lambda () (read-csv path #:columns columns))))
+                    reason)))
   (check-equal? (column-names (read-csv abc #:columns '("b") #:row-index-name "i")) '("i" "b"))
   (check-equal? (column-names (read-csv abc #:columns '(1) #:row-index-name "i")) '("i" "b"))
 
@@ -255,9 +271,15 @@
                 '((1 2 "UA" 1545) (2 4 "UA" 1714) (3 2 "AA" 1141)))
   (check-equal? (column-names (read-csv flights #:separator #\tab #:columns '(9 10) #:n-rows 2))
                 '("carrier" "flight"))
-  (check-regexp-match #rx"projection index: 42 is out of bounds for csv schema with length: 19$"
-                      (message-of (lambda () (read-csv flights #:separator #\tab
-                                                       #:columns '(42)))))
+  (check-equal? (cause-of (message-of (lambda () (read-csv flights #:separator #\tab
+                                                           #:columns '(42)))))
+                "column index 42 is out of range for 19 columns")
+  (check-equal? (rows-of (read-csv flights #:separator #\tab #:columns '(0 -1) #:n-rows 2))
+                '((2013 "2013-01-01 05:00:00") (2013 "2013-01-01 05:00:00")))
+  (check-equal? (shape (read-csv part-1 #:columns '())) '(0 0))
+  (define part-1-rows (read-csv part-1 #:columns '() #:row-index-name "row"))
+  (check-equal? (column-names part-1-rows) '("row"))
+  (check-equal? (rows-of part-1-rows) '((0) (1)))
   (check-regexp-match #rx"4 new column names for a file of 3 columns$"
                       (message-of (lambda () (read-csv part-1 #:new-columns '("a" "b" "c" "d")))))
   (check-regexp-match #rx"cannot add row_index with name 'origin'"
@@ -294,7 +316,8 @@
                   ext)
     (check-equal? (column-names (collect (scan-csv path #:new-columns '("from"))))
                   '("from" "dest" "dep_delay")
-                  ext))
+                  ext)
+    (check-equal? (shape (read-csv path #:columns '())) '(0 0) ext))
   (check-regexp-match #rx"^read-csv: failed to read csv from [^:]*zlib-looking.csv: .*corrupt deflate stream"
                       (message-of (lambda () (read-csv zlib-looking))))
   (check-regexp-match #rx"corrupt deflate stream" (scan-message zlib-looking))
@@ -314,6 +337,10 @@
   (define semicolons (scratch-file csv-dir "semicolons.csv" "a;b\n1;2\n"))
   (check-regexp-match #rx"reads as one column" (message-of (lambda () (read-csv semicolons))))
   (check-equal? (rows-of (read-csv semicolons #:columns '("a;b"))) '(("1;2")))
+  (check-regexp-match #rx"reads as one column"
+                      (message-of (lambda () (read-csv semicolons #:columns #f))))
+  (check-equal? (shape (read-csv semicolons #:columns '())) '(0 0))
+  (check-equal? (column-names (read-csv semicolons #:columns '(-1))) '("a;b"))
 
   (define (read-message kw value)
     (message-of (lambda () (apply-keywords contracted:read-csv (list (cons kw value)) abc))))
@@ -323,9 +350,9 @@
                (lambda () (apply-keywords contracted:read-csv (list (cons kw value)) abc))
                (format "~a" kw)))
   (check-exn (contract-violation-of 'read-csv)
-             (lambda () (contracted:read-csv abc #:columns (list (add1 size-max)))))
-  (check-regexp-match #rx"^read-csv: failed to read csv from [^:]*abc.csv: projection index: 18446744073709551615 is out of bounds for csv schema with length: 3$"
-                      (read-message '#:columns (list size-max)))
+             (lambda () (contracted:read-csv abc #:columns (list size-max))))
+  (check-regexp-match #rx"^read-csv: failed to read csv from [^:]*abc.csv: column index 9223372036854775807 is out of range for 3 columns$"
+                      (read-message '#:columns (list (sub1 (expt 2 63)))))
   (check-regexp-match #rx"^read-csv: failed to read csv from [^:]*abc.csv: no data: specified skip_lines is larger than total number of lines\\.$"
                       (read-message '#:skip-lines size-max))
   (check-regexp-match #rx"^read-csv: failed to read csv from [^:]*abc.csv: no data: empty CSV$"

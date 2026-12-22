@@ -17,6 +17,7 @@ from rktd import write_frame_table
 I64 = pl.Int64
 L64 = pl.List(I64)
 A64 = pl.Array(I64, 2)
+XY = pl.Struct({"x": I64, "y": I64})
 
 
 def series(name, values, dtype=None):
@@ -56,6 +57,27 @@ QUOTIENT_FRAME = pl.DataFrame([DIVIDENDS, DIVISORS])
 LISTS = pl.DataFrame([L1, L2, INTS])
 ARRAYS = pl.DataFrame([A1, A2])
 PAIR_FRAME = pl.DataFrame([PAIRS])
+
+
+PARTS = pl.DataFrame([
+    series("g", ["x", "x", "y", "y"]),
+    series("i", [{"x": -7, "y": 9}, {"x": 7, "y": 0}, None, {"x": None, "y": 5}], XY),
+    series("j", [{"x": 2, "y": 4}, {"x": 0, "y": 0}, {"x": 3, "y": 2}, {"x": 4, "y": 2}], XY),
+    series("one", [{"x": 2}, {"x": 0}, {"x": 3}, {"x": 4}], pl.Struct({"x": I64})),
+    series("n", [2, 0, 3, None], I64),
+    series("none", [None] * 4, XY),
+])
+BYTES = pl.DataFrame([series("b", [{"x": 7, "y": 200}], pl.Struct({"x": pl.UInt8, "y": pl.UInt8}))])
+HALVES = pl.DataFrame([series("f", [{"x": 7.0}, {"x": 1.0}], pl.Struct({"x": pl.Float32})),
+                       series("h", [{"x": 9.0}, {"x": 3.0}], pl.Struct({"x": pl.Float32}))])
+NESTED = pl.DataFrame([series("s", [{"p": {"x": -7}, "q": 3}]), series("t", [{"p": {"x": 2}, "q": 2}])])
+NAMES = pl.DataFrame([series("s", [{"a": 1, "b": 10}]), series("t", [{"b": 2, "c": 5}])])
+MIXED = pl.DataFrame([series("b", [{"x": True}]), series("w", [{"x": "3"}]), series("l", [{"x": [1, 2]}]),
+                      series("k", [{"x": 2}])])
+
+
+def grouped(*exprs):
+    return lambda: PARTS.group_by("g", maintain_order=True).agg(*exprs)
 
 
 def select(frame, *exprs):
@@ -122,6 +144,46 @@ TABLE = [
     ("array-i8-mul-wide-raises", lambda: ARRAY_I8_WIDE * 1000),
     ("list-add-string-raises", select(LISTS, pl.col("l1") + "x")),
     ("lit-short-raises", select(PAIR_FRAME, pl.col("l") + pl.lit([10]))),
+    ("struct-div-struct-expr", select(QUOTIENT_FRAME, pl.col("s") / pl.col("t"))),
+    ("struct-div-int-expr", select(PARTS, pl.col("i") / 2)),
+    ("struct-div-zero-expr", select(PARTS, pl.col("i") / 0)),
+    ("struct-div-real-expr", select(QUOTIENT_FRAME, pl.col("s") / 2.5)),
+    ("struct-div-column-expr", select(PARTS, pl.col("i") / pl.col("n"))),
+    ("struct-div-one-field-expr", select(PARTS, pl.col("i") / pl.col("one"))),
+    ("column-div-one-field-expr", select(PARTS, pl.col("n") / pl.col("one"))),
+    ("struct-div-nulls-expr", select(PARTS, pl.col("i") / pl.col("j"))),
+    ("struct-div-first-expr", select(PARTS, pl.col("i") / pl.col("j").first())),
+    ("first-div-struct-expr", select(PARTS, pl.col("i").first() / pl.col("j"))),
+    ("first-div-first-expr", select(PARTS, pl.col("i").first() / pl.col("j").first())),
+    ("struct-div-lit-expr", select(PARTS, pl.col("i") / pl.lit({"x": 2, "y": 4}))),
+    ("lit-div-lit-expr", select(PARTS, pl.lit({"x": 7}) / pl.lit({"x": 2}))),
+    ("struct-div-div-expr", select(PARTS, pl.col("i") / pl.col("j") / pl.col("j"))),
+    ("struct-sum-div-expr", select(PARTS, (pl.col("i") + pl.col("j")) / pl.col("j"))),
+    ("built-struct-div-expr", select(PARTS, pl.struct("n") / pl.struct(pl.col("n") + 1))),
+    ("quotient-field-expr", select(PARTS, (pl.col("i") / pl.col("j")).struct.field("y"))),
+    ("struct-div-over", select(PARTS, (pl.col("i") / pl.col("j").first()).over("g"))),
+    ("struct-div-agg", grouped((pl.col("i") / pl.col("j")).alias("rows"),
+                               (pl.col("i") / pl.col("j").first()).alias("first"),
+                               (pl.col("i").first() / pl.col("j").first()).alias("firsts"),
+                               (pl.col("i") / 2).alias("halves"))),
+    ("struct-u8-div-expr", select(BYTES, pl.col("b") / pl.col("b"))),
+    ("struct-f32-div-expr", select(HALVES, pl.col("f") / pl.col("h"))),
+    ("struct-div-by-position", lambda: NAMES["s"] / NAMES["t"]),
+    ("struct-div-by-position-expr", select(NAMES, pl.col("s") / pl.col("t"))),
+    ("struct-div-null-expr", select(PARTS, pl.col("i") / None)),
+    ("struct-div-all-null-expr", select(PARTS, pl.col("i") / pl.col("none"))),
+    ("all-null-div-struct-expr", select(PARTS, pl.col("none") / pl.col("j"))),
+    ("struct-div-no-rows-expr", select(PARTS.head(0), pl.col("i") / pl.col("j"))),
+    ("struct-nested-div-expr", select(NESTED, pl.col("s") / pl.col("t"))),
+    ("struct-div-all-null", lambda: PARTS["none"] / PARTS["j"]),
+    ("struct-div-no-rows", lambda: PARTS["i"].head(0) / PARTS["j"].head(0)),
+    ("struct-div-bool-raises", select(MIXED, pl.col("k") / pl.col("b"))),
+    ("struct-string-div-raises", select(MIXED, pl.col("w") / pl.col("k"))),
+    ("struct-list-div-raises", select(MIXED, pl.col("l") / 2)),
+    ("struct-nested-div-int-raises", select(NESTED, pl.col("s") / 2)),
+    ("struct-div-widths-raises", select(PARTS, pl.col("one") / pl.col("i"))),
+    ("int-div-struct-raises", select(PARTS, 2 / pl.col("i"))),
+    ("int-div-one-field-raises", select(PARTS, 2 / pl.col("one"))),
 ]
 
 write_frame_table("nested-operators-expected", TABLE)

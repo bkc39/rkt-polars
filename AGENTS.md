@@ -8,9 +8,9 @@ library. Racket calls a Rust `cdylib`, `libcompat` (`rust/`, polars crate
 Linux arm64 and macOS arm64 ship as the native packages `polars-x86_64-linux`,
 `polars-aarch64-linux` (#377) and `polars-aarch64-macosx` (#254), so users
 need no Rust toolchain. The
-`dtype-decimal` feature is on for Decimal columns, which are read (from
-Parquet), not built, and because 0.55.2's `sign` does not compile without
-it (#106; upstream gates that arm on the feature since
+`dtype-decimal` feature is on for Decimal columns, which come from Parquet,
+a cast or `str-json-decode`, not from `series`, and because 0.55.2's `sign`
+does not compile without it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
@@ -137,7 +137,14 @@ an unbalanced bracket or quote, no value, or a raw NUL byte (fork 080ab4b)
 raises "row i is not a single JSON value", `i` counting the rows of the
 column the expression is given (after a filter, the rows kept); other text
 that is not one value, such as `1 2`, raises simd_json's own message, whose
-`character N` counts into the joined `[r0,r1,...]` buffer. Its polars-expr
+`character N` counts into the joined `[r0,r1,...]` buffer. For #444,
+`Expr / Expr` (`RustDivide`) of two structs is true division (polars-plan's
+`schema.rs`, polars-expr's `binary.rs`), where upstream floors integer
+fields; `TrueDivide`, which Python's `/` builds, is upstream's. For #446,
+polars-compute's `f64_to_dec128` (F-D1) checks the scaled value against the
+precision: upstream, and Python 1.42.1, check the unscaled one, so a float
+between 10^(p-s) and 10^p decoded to a decimal outside its precision, and a
+non-strict cast of it raised for the whole column instead of giving null. Its polars-expr
 and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
@@ -691,8 +698,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `polars/native-libs/BUILDING.md`.
 - **An export never changes its signature under the same symbol.** A new
   signature gets a new symbol (`dataframe_read_csv` became
-  `dataframe_read_csv_with_options`, then `dataframe_read_csv_v2`, then
-  `dataframe_read_csv_v3`), so a stale library fails at load, when
+  `dataframe_read_csv_with_options`, then `dataframe_read_csv_v2`, `_v3` and
+  `dataframe_read_csv_v4`), so a stale library fails at load, when
   `define-compat` cannot resolve the symbol (`libcompat lacks the export
   for <binding>`, through `#:default-make-fail`), instead of misreading its
   arguments.
@@ -766,10 +773,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   literal, which keeps `(/ u8 3)` UInt8.
 - `read-csv` and `scan-csv`:
   - `read-csv` returns what `(collect (scan-csv ...))` returns for the same
-    keywords, as Python's `read_csv` does: `dataframe_read_csv_v3` reads a
-    glob pattern, or a regular file given `#:n-rows` or `#:comment-prefix`,
-    by scan and collect, and any other single file with 0.55's eager
-    `CsvReader`, about three times faster on nycflights. A path that is not
+    keywords, as Python's `read_csv` does: `dataframe_read_csv_v4` reads a
+    glob pattern, or a regular file given `#:n-rows`, `#:comment-prefix` or
+    an empty `#:columns` (which the eager reader calls malformed), by scan
+    and collect, and any other single file with 0.55's eager `CsvReader`,
+    about three times faster on nycflights. A path that is not
     a regular file (a named pipe, a device) reads eagerly whatever the
     keywords, since the scan memory-maps a single file, so what follows
     holds for regular files. Given `n_rows`, the eager reader stops spawning
@@ -857,11 +865,22 @@ it. Racket side: `define-compat` with `#:c-id`.
     quote, as Python 1.42.1 does.
   - `#:columns` is `read-csv`'s alone, as `columns` is Python's
     `read_csv`'s; the scan entry point applies it too, so the test covers it.
+  - `read-csv` and `read-parquet` share one `#:columns` (#215): `columns/c`
+    and `columns->arguments` (`io-contracts.rkt`), then `ColumnsArg` and
+    `ColumnSelection` (`lazyframe/selection.rs`), which also give both the
+    same error texts. `#f` is every column and `'()` none, where Python's
+    `read_csv` reads every column for `[]`. As in Python, CSV keeps the
+    file's order and always the row index, which positions do not count;
+    Parquet keeps the order given and treats the row index as a column.
+    Names go through `Expr::Column`, never `col`, which reads `*` and
+    `^...$` as patterns. A pipe's header cannot be read twice, so a pipe
+    parses every column and then selects.
   - Every keyword that names a column names it as `#:new-columns` leaves it,
     as Python's `scan_csv` does; Python's `read_csv` selects and applies a
     `null_values` mapping by the file's names and renames afterwards.
-    `#:new-columns` reads the header, translates every by-name keyword back
-    to the file's names, reads, and renames (`df.set_column_names` eagerly,
+    `#:new-columns` reads the header, finds `#:columns` in the renamed one,
+    translates every other by-name keyword back to the file's names, reads,
+    and renames (`df.set_column_names` eagerly,
     `LazyFrame::rename` in a scan), with any row index added after the
     rename. So a per-column null marker counts during type inference, and
     the eager and scan paths stay independent for the parity test. A row
@@ -872,7 +891,7 @@ it. Racket side: `define-compat` with `#:c-id`.
     offsets unchecked and wraps past `u32::MAX`, and the streaming row-index
     node panics.
   - The separator guard is the one read/scan difference: when
-    `#:separator`, `#:new-columns` and `#:columns` are not given, a
+    `#:separator` and `#:columns` are `#f` and `#:new-columns` is empty, a
     one-column result (a row index aside) whose header splits on a tab, `;`
     or `|` (and whose first row agrees) raises.
   - The eager readers glob like the scans, CSV, Parquet and NDJSON (#44);
@@ -1361,8 +1380,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   distinct ones). The message names no categories, since polars' reason
   carries none.
 - A Decimal is `'(decimal precision scale)`, which `CompatDType` carries in
-  `array_width` and `time_unit`; its values read as exact rationals. It has no
-  `#:dtype` or cast-target spelling.
+  `array_width` and `time_unit`; its values read as exact rationals. It is
+  spelled as a cast target, a nested leaf and a `str-json-decode` dtype
+  (`decimal-spec/c`: precision 1 to 38, scale 0 to the precision; #446);
+  `series #:dtype` does not build one. A cast to it goes through the dtype
+  text (`text-cast?`). It rounds half to even, a string from its digits and a
+  float once scaled as a double, so from a precision of 25 up a float at
+  10^(p-s) can land just inside the precision instead of overflowing, as in
+  Python (`decimal-casts.rkt`).
 - A nested dtype (#408) is spelled `(list T)`, `(array T width)` or
   `(struct [name T] ...)`, a name a symbol or a string, distinct once a
   symbol is read as its string, and `T` any flat spelling, `'binary`,
@@ -1443,15 +1468,21 @@ it. Racket side: `define-compat` with `#:c-id`.
   `(list uint8)`), where Python 1.42.1 widens it to Int32 or Float64 in the
   nested case only; the parity rows `u8-add-1` and `f32-div-real` are
   recorded deviations (`deviations` in `nested-operators-table.rkt`).
-- A Struct series combines with a Struct series, by position. Its eager `/`
-  casts both to Float64 fields first (`series-true-div`), as Python's true
-  division does. Polars' struct `a / b` floors an integer field and the
-  operands are gone by the time `floor_if_integer` sees the quotient, so in
-  an expression `quotient_field` refuses `/` of a struct with an
-  integer-like field. Eagerly a plain value beside a Struct series is
-  refused, `polars-null` too, as Python's eager operator raises; in an
-  expression it goes to Polars, which casts it to each field's dtype
-  (`{a: -7} + 1.5` is `{a: -6}`), as Python's does.
+- A Struct series combines with a Struct series, by position. `/` is
+  true division, every leaf of the quotient a Float64. Eagerly
+  `series-true-div` casts both to a struct of Float64 leaves; in an
+  expression the fork's `RustDivide` does the same (#444), and
+  `get_struct_div_dtype` declares it at plan time and refuses a field that is
+  not a number or a Struct. Both cast to a struct dtype, never to Float64,
+  since polars casts an all-null or empty struct to a flat Float64 column:
+  Python 1.42.1 raises on an all-null operand and collects a Float64 column
+  from no rows (`deviations` in `nested-operators-table.rkt`). Nested structs
+  divide too, where Python's expression raises and its eager operator
+  divides. Eagerly a plain value beside a Struct series is refused,
+  `polars-null` too, as Python's eager operator raises; in an expression it
+  goes to Polars, which casts it to the first field's dtype
+  (`process_struct_numeric_arithmetic`; `{a: -7} + 1.5` is `{a: -6}`), as
+  Python's does.
 - `lit` of a list, vector or immutable hash builds that one row as `series`
   does (fields in `string<?` order, where Python keeps a dict's) and a
   scalar literal of it (`expr_lit_scalar`, Python's `lit` path), which
@@ -1569,18 +1600,23 @@ it. Racket side: `define-compat` with `#:c-id`.
   ignores it. The struct of `str-split-exact` and `str-splitn` is never null:
   a null row gives null fields. A literal `#:inclusive` split of `""` is `()`
   where a regex one is `("")`, as in Python (`split-regex-inclusive`). A
-  number that does not fit `str-json-decode`'s integer dtype is null. Array
-  and binary dtypes are refused by `json-decode-dtype/c`, where Python panics,
-  and a count `n` above 1024 by `field-count/c`, as is `list->struct`'s
+  number that does not fit `str-json-decode`'s integer dtype is null. An Array
+  at any depth is decoded as a List and strictly cast (#446), so a row of
+  another length raises and a scalar is an array of width 1; Python panics on
+  it, and the record's `jd-array` cases are its `json_decode` to lists and
+  `cast`. A Decimal that does not fit raises, a float too (F-D1, the fork
+  paragraph), where Python gives a value outside the precision
+  (`jd-decimal-float-overflow`). A binary dtype is refused by
+  `json-decode-dtype/c`, where Python panics, and a count `n` above 1024 by
+  `field-count/c`, as is `list->struct`'s
   `#:upper-bound`: Polars sets aside a column
   of the frame's height per field before it splits. A row that is not one
   JSON value raises (F-J1, the fork paragraph), where Python moves values
   between rows (`jd-blank-row`, `jd-comma-row`, `jd-torn-rows` record
   Python's columns), as does a raw NUL byte, after which Python drops the
-  rest of the row (`jd-nul-in-number-raises` and its two neighbours). A
-  Decimal dtype is refused too, since `series` and `cast` do not spell one
-  (`jd-decimal` records Python's column), and so is a datetime zone other
-  than `"UTC"` and the spellings Polars reads as it (`"utc"`, `"+00:00"`,
+  rest of the row (`jd-nul-in-number-raises` and its two neighbours). Also
+  refused is a datetime zone other than `"UTC"` and the spellings Polars
+  reads as it (`"utc"`, `"+00:00"`,
   `"00:00"`): Polars decodes no other zone, and Python raises "timezone offset
   must be of the form" when the plan runs, even on an empty column
   (`jd-named-zone-raises`). A bare `'duration` is microseconds, as

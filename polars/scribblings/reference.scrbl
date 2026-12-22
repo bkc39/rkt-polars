@@ -116,8 +116,9 @@ signature below spells out.
       @racket['(enum ....)] dtype the columns of exactly that Enum
       (@secref["ref-categorical"]). Given a @tech{nested dtype},
       @racket[dtype-spec?] holds and @racket[col] selects the columns of
-      exactly that dtype (@secref["ref-nested"]); @racket['binary] and
-      @racket['duration] are spellings only as a nested dtype's leaves.}
+      exactly that dtype (@secref["ref-nested"]); @racket['binary],
+      @racket['duration] and @racket['(decimal precision scale)] are
+      spellings only as a nested dtype's leaves.}
     @item{A regexp is every column whose name matches
       (@tt{pl.col("^sepal_.*$")}), keeping the regexp's Racket meaning:
       @racket[(col rx)] selects exactly the names
@@ -424,11 +425,14 @@ total
   @racket[*] of an integer the leaf dtype cannot hold raises unless every
   result fits, as beside a flat series.
 
-  A Struct series combines with another, field by position, and @racket[/]
-  divides as Python's does, every field cast to @racket['float64]; in an
-  expression, @racket[/] of a Struct with a non-float field raises. A plain
-  value beside a Struct series raises; in an expression it goes to Polars,
-  which casts it to each field's dtype, as in Python.
+  A Struct series or column combines with another, field by position.
+  @racket[/] is true division, as Python's is: every field of the quotient is
+  @racket['float64], whatever the operands' fields. In an expression a field
+  that is neither a number nor a Struct makes @racket[/] raise, and so does a
+  Struct field without a Struct field to divide it. A plain value
+  beside a Struct series raises; in an expression a number goes to Polars,
+  which casts it to the first field's dtype before it combines with each
+  field, as in Python: beside an integer first field, 2.5 is 2.
 
   @examples[#:eval ev #:label #f
 (- 5)
@@ -465,7 +469,11 @@ total
 (eval:error (+ (series '((1 2))) (series '((1)))))
 (~> (dataframe [u '((250)) #:dtype '(list u8)])
     (select (+ (col "u") (cast (lit 1) 'int32))))
-(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))]}
+(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))
+(~> (dataframe [s (list (hash "a" -7 "b" 9))] [t (list (hash "a" 2 "b" 0))])
+    (select (/ (col "s") (col "t"))))
+(eval:error (~> (dataframe [s (list (hash "a" "x"))])
+                (select (/ (col "s") 2))))]}
 
 @defproc[(filter [d dataframe?] [predicate any/c]) dataframe?]{
   Keeps the rows of @racket[d] matching @racket[predicate], which may be a
@@ -615,7 +623,7 @@ total
 (eval:error (select arrays (concat-list "a" "n")))]}
 
 @defproc[(cast [x (or/c Expr-ptr? series? string?)]
-               [dtype (or/c dtype-spec? 'binary 'duration)])
+               [dtype (or/c dtype-spec? decimal-spec/c 'binary 'duration)])
          (or/c Expr-ptr? series?)]{
   Changes dtype. On an expression (or a column name, lifted with
   @racket[col]) it builds a cast expression, matching @tt{.cast}; on a series
@@ -623,7 +631,8 @@ total
   spellings as @racket[series-cast], short (@racket['f64], @racket['i32],
   @racket['str]) or canonical (@racket['float64], @racket['int32],
   @racket['string]), as @racket[series]' @racket[#:dtype] does
-  (@racket[dtype-spec?]), plus @racket['binary] and @racket['duration]. Any other value is a contract violation. A
+  (@racket[dtype-spec?]), plus @racket['binary], @racket['duration] and
+  @racket['(decimal precision scale)]. Any other value is a contract violation. A
   value that does not convert becomes null, except
   in a cast to an Enum, which raises as Python's default @tt{strict=True}
   does. On a series the error counts the column's values outside the
@@ -655,6 +664,13 @@ total
   clock instead. A zone polars does not know raises, with the nearest name
   it does.
 
+  @racket['(decimal precision scale)] has a precision from 1 to 38 and a
+  scale from 0 to the precision. A value rounds to the scale, half to even,
+  a string from its digits and a float once scaled as a double: 1.255 gives
+  1.26 from a string and 1.25 from a float. One that needs more digits than
+  the precision becomes null. A boolean or a temporal value does not cast to
+  a Decimal and raises.
+
   A cast can make a date or datetime outside the years -262143 to 262142,
   or a zoned one whose local clock is outside them, which @racket[series]
   and @racket[lit] refuse. @racket[ref], the
@@ -676,6 +692,11 @@ total
     (with-columns (cast "v" 'float64)))
 (cast (series '("UA" "AA" "UA")) 'categorical)
 (cast (series '(1 2 3)) 'f64)
+(define prices (series '("1.25" "1.255" "soon" "123456789.12")))
+(cast prices '(decimal 10 2))
+(series->list (cast prices '(decimal 10 2)))
+(cast (series '((1 2) (3))) '(list (decimal 6 1)))
+(eval:error (cast prices '(decimal 5 6)))
 (define-enum carriers UA AA)
 (eval:error (cast (series '("UA" "B6")) carriers))
 (eval:error (select (dataframe [c '("UA" "B6")]) (cast "c" carriers)))
@@ -1005,15 +1026,23 @@ by-quarter
 
   @racket[new-columns] renames the file's first columns, header or
   @racket["column_1"]-style names alike; more names than the file has
-  columns, or a name that ends up twice, is an error. @racket[columns] reads
-  only the named columns, or those at the given zero-based positions, in the
-  file's order; the empty list reads them all. @racket[row-index-name] adds
-  a first column, @racket['uint32], numbering the rows from
-  @racket[row-index-offset]; a name the file already uses is an error, and so
-  is a row number past @racket[#xFFFFFFFF]. Every keyword that names a
+  columns, or a name that ends up twice, is an error.
+  @racket[row-index-name] adds a first column, @racket['uint32], numbering
+  the rows from @racket[row-index-offset]; a name the file already uses is an
+  error, and so is a row number past @racket[#xFFFFFFFF]. Every keyword that names a
   column --- @racket[columns], @racket[schema-overrides], a per-column
   @racket[null-values] --- names it as @racket[new-columns] leaves it, and a
   marker so named also counts when the column's type is inferred.
+
+  @racket[columns], a @racket[columns/c], is @racket[#f] for every column, or
+  a list of distinct names or of distinct positions (@racket[column-index/c],
+  zero-based, negative from the end). @racket[read-csv] returns them in the
+  file's order, after any row index column, which positions do not count.
+  @racket['()] reads no columns: the frame is empty, or holds the row index
+  alone, and no field is parsed, so malformed quoting is not reported. Python's @tt{read_csv} reads every column for @tt{[]}, and refuses a
+  negative index. A name is matched literally. A name the file lacks, a
+  position out of range or a column picked twice, as by @racket['(2 -1)], is
+  an error.
 
   A gzip, zlib or zstd file is decompressed as it is read, judged by its
   first four bytes, so a plain file that starts like a zlib stream (a header
@@ -1025,15 +1054,17 @@ by-quarter
   For a regular file the result is @racket[(collect (scan-csv path ....))]
   with the same keywords but @racket[#:columns], which @racket[scan-csv]
   lacks: @racket[select] from the plan instead. A single file read without
-  @racket[n-rows] or @racket[comment-prefix] is read eagerly rather than
-  through a plan, which is faster. A path that is not a regular file, such
-  as a named pipe, is read eagerly whatever the keywords, since a plan maps
-  its file into memory. With @racket[comment-prefix], a regular file with a quote in
-  a comment line reads, where Python's @tt{read_csv} fails on it. One check
-  is @racket[read-csv]'s own. When @racket[separator] is
-  @racket[#f], @racket[new-columns] and @racket[columns] are empty and the
-  file reads as one column, a row index aside, whose header splits on a tab, @litchar{;} or
-  @litchar{|}, @racket[read-csv] raises an error naming the separator to
+  @racket[n-rows], @racket[comment-prefix] or an empty @racket[columns] is
+  read eagerly rather than through a plan, which is faster. A path that is
+  not a regular file, such as a named pipe, is read eagerly whatever the
+  keywords, since a plan maps its file into memory; with @racket[columns],
+  every column of it is parsed before the others are dropped. With
+  @racket[comment-prefix], a regular file with a quote in a comment line
+  reads, where Python's @tt{read_csv} fails on it. One check is
+  @racket[read-csv]'s own. When @racket[separator] is @racket[#f],
+  @racket[new-columns] is empty, @racket[columns] is @racket[#f] and the
+  file reads as one column, a row index aside, whose header splits on a tab,
+  @litchar{;} or @litchar{|}, @racket[read-csv] raises an error naming the separator to
   pass --- unless the first row is not a string, or splits into a different
   number of fields. Passing a @racket[separator], even @racket[#\,], turns
   the check off.
@@ -1138,7 +1169,10 @@ by-quarter
           #:columns '("carrier" "flight" "dep_delay")
           #:row-index-name "row" #:row-index-offset 1 #:n-rows 3)
 (read-csv "flights.tsv" #:separator #\tab #:columns '(9 10) #:n-rows 2)
+(read-csv "flights.tsv" #:separator #\tab #:columns '(0 -1) #:n-rows 2)
 (eval:error (read-csv "flights.tsv" #:separator #\tab #:columns '(42)))
+(shape (read-csv "parts/part-1.csv" #:columns '()))
+(read-csv "parts/part-1.csv" #:columns '() #:row-index-name "row")
 (read-csv "parts/part-1.csv" #:has-header #f #:skip-rows 1
           #:new-columns '("from" "to" "delay"))
 (eval:error (read-csv "parts/part-1.csv" #:new-columns '("a" "b" "c" "d")))
@@ -1311,9 +1345,11 @@ stations
   is skipped by an extension pattern such as @litchar{dir/*.parquet}, read
   by a bare @litchar{dir/*}, and makes a read of the directory fail.
 
-  @racket[columns] picks columns by name, or by position from 0 (negative
-  counts from the end), in the order given; a name the file lacks, a position out of
-  range or a column picked twice is an error. A name is matched literally.
+  @racket[columns], a @racket[columns/c] as in @racket[read-csv], picks
+  columns in the order given; @racket['()] picks none. A row index or file
+  path column counts as a column: a position counts it, and it is dropped
+  unless picked. A name the file lacks, a position out of range or a column
+  picked twice is an error. A name is matched literally.
   @racket[n-rows] caps the rows read. @racket[row-index-name] adds a first
   column numbering the rows from @racket[row-index-offset]; a row number
   past @racket[#xFFFFFFFF] is an error.
@@ -1354,6 +1390,7 @@ stations
 (read-parquet "flights.parquet" #:columns '("carrier" "dep_delay") #:n-rows 3)
 (read-parquet "flights.parquet" #:columns '(0 1 -1) #:n-rows 2
               #:row-index-name "row" #:row-index-offset 1)
+(shape (read-parquet "produce.parquet" #:columns '()))
 (column-names (read-parquet "produce.parquet" #:include-file-paths "file"))
 (shape (read-parquet "flights.parquet" #:parallel 'row-groups #:use-statistics #f
                      #:low-memory #t #:rechunk #t))
@@ -2290,8 +2327,12 @@ stations
   drops the text after the NUL; @tt{i} counts the rows the expression is given, so after a
   @racket[filter] the rows kept, and in @racket[agg] over a plain column the frame's rows.
   Other malformed text raises the parser's message, whose offset counts into the rows joined
-  as @tt{[r0,r1,...]}. @racket[dtype] has no Array and no binary leaf (Python panics), and a
-  datetime's zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
+  as @tt{[r0,r1,...]}. An Array is decoded as a List and cast (Python panics, so there it is
+  @tt{json_decode(pl.List(…)).cast(…)}): a row of another length raises when the plan runs, and
+  a scalar is an array of width 1. A Decimal reads a JSON integer or string exactly, rounded
+  to the scale as @racket[cast] rounds, and any other number through a double, and raises for a
+  value that does not fit. @racket[dtype] has no binary leaf (Python panics), and a datetime's
+  zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
   @racket["+00:00"], @racket["00:00"]): Polars decodes no other zone, and Python raises when
   the plan runs. Python's @tt{Series.str.json_decode} infers the dtype; a series receiver
   with inference comes with #431.
@@ -2307,7 +2348,12 @@ stations
 (eval:error (~> (dataframe [g '(1 2 2)] [j '("1,2" "3" "4,5")])
                 (filter (= (col "g") 2))
                 (select (str-json-decode "j" 'i64))))
-(eval:error (str-json-decode "j" '(array i64 2)))
+(select (dataframe [j '("[1,2]" "null" "[3,null]")]) (str-json-decode "j" '(array i64 2)))
+(select (dataframe [j '("{\"price\":\"19.99\",\"size\":[2,3]}")])
+        (str-json-decode "j" '(struct [price (decimal 10 2)] [size (array i64 2)])))
+(eval:error (select (dataframe [j '("[1,2]" "[1]")]) (str-json-decode "j" '(array i64 2))))
+(eval:error (select (dataframe [j '("1234.5")]) (str-json-decode "j" '(decimal 5 2))))
+(eval:error (str-json-decode "j" 'binary))
 (eval:error (str-json-decode "j" '(datetime microseconds "Europe/London")))]}
 
 @deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? Expr-ptr? string?)]
@@ -3263,9 +3309,12 @@ last one is dropped, so each conversion fetches the strings afresh.
   (eval:error (series '(info fatal) #:dtype log-levels))]}
 
 A @racket['(decimal precision scale)] column holds exact decimals, which
-@racket[ref] and the conversions read as exact rationals. Decimal columns
-come from Parquet; @racket[cast] reads them into other dtypes. API gap: no
-@racket[#:dtype] or @racket[cast] to a Decimal.
+@racket[ref] and the conversions read as exact rationals. It comes from
+Parquet, from @racket[cast], or from @racket[str-json-decode];
+@racket[series] does not build one, so cast a column of strings.
+
+@examples[#:eval ev #:label #f
+(for/sum ([price (cast (series '("0.10" "0.20")) '(decimal 4 2))]) price)]
 
 @examples[#:eval ev #:label #f
 (define logs
@@ -3292,13 +3341,14 @@ A cast or a selection names one by its spelling; @racket[dtype] returns the
 canonical datum, with string field names and canonical leaves.
 
 @racketgrammar*[
-  #:literals (list array struct binary duration)
+  #:literals (list array struct binary duration decimal)
   [nested-dtype (list dtype) (array dtype width) (struct [name dtype] ...)]
-  [dtype flat-dtype binary duration nested-dtype]
+  [dtype flat-dtype binary duration (decimal precision scale) nested-dtype]
   [name symbol string]]
 
-Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value and
-@racket[width] a natural number. Field names, after a symbol is read as its
+Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value,
+@racket[width] a natural number, and @racket[precision] and @racket[scale]
+as for @racket[cast]. Field names, after a symbol is read as its
 string, must be distinct. A cast of a list column to an @racket[array]
 fails unless every row has @racket[width] elements; a struct cast matches
 fields by name, so a field the source lacks is null. @racket[series] and the
@@ -3471,7 +3521,7 @@ renders it with no separate display call.
                                    (code:line #:dtype dtype-expr)])
          #:contracts ([values-expr (or/c list? vector? Series-ptr? sequence?)]
                       [name-expr (or/c symbol? utf-8-name/c)]
-                      [dtype-expr (or/c #f dtype-spec? 'binary 'duration)]
+                      [dtype-expr (or/c #f dtype-spec? decimal-spec/c 'binary 'duration)]
                       [part-expr (or/c Series-ptr? (listof Series-ptr?))])]{
   Builds a dataframe, one column per @racket[column], left to right, each
   built before the next clause is evaluated. A clause of the first form is a column named by its @racket[#:name], which it must have;
@@ -4051,7 +4101,9 @@ temps
       (ref "v")))
 (eval:error (series-quantile grouped 0.5))]}
 
-@defproc[(series-cast [s Series-ptr?] [dtype (or/c dtype-spec? 'binary 'duration)]) Series-ptr?]{
+@defproc[(series-cast [s Series-ptr?]
+                      [dtype (or/c dtype-spec? decimal-spec/c 'binary 'duration)])
+         Series-ptr?]{
   Returns a copy of @racket[s] converted to @racket[dtype], given as a canonical
   dtype symbol (@racket['int8] through @racket['int64], @racket['uint8] through
   @racket['uint64], @racket['float32], @racket['float64], @racket['boolean],
@@ -4067,8 +4119,8 @@ temps
   @racket['milliseconds]. Bare @racket['datetime] and @racket['duration]
   default to microseconds. A zoned datetime is
   @racket['(datetime unit "Zone/Name")], with an explicit unit, whose zone
-  is a @racket[time-zone-name/c]. A @tech{nested dtype} is taken as
-  @racket[cast] takes it. Any other @racket[dtype] is a contract
+  is a @racket[time-zone-name/c]. @racket['(decimal precision scale)] and a
+  @tech{nested dtype} are taken as @racket[cast] takes them. Any other @racket[dtype] is a contract
   violation. Raises an error when Polars cannot perform the cast, as for a
   zone it does not know. The fluent @racket[cast] wraps this for the
   generic layer.

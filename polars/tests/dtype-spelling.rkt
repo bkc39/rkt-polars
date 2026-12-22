@@ -29,13 +29,18 @@
   (define cast-target? (flat-contract-predicate cast-target/c))
   (for ([dtype (in-list '(f64 float64 i32 str bool binary null duration date time categorical
                           datetime (datetime milliseconds) (datetime microseconds #f)
-                          (duration nanoseconds) (enum a b) (datetime microseconds "Nope/Zone")))])
+                          (duration nanoseconds) (enum a b) (datetime microseconds "Nope/Zone")
+                          (decimal 10 2) (decimal 1 0) (decimal 38 38) (list (decimal 10 2))
+                          (struct [a (array (decimal 38 0) 2)])))])
     (check-true (cast-target? dtype) (format "~s" dtype)))
-  (for ([dtype (in-list '(f65 float decimal (decimal 10 2) (enum a a) "f64"
+  (for ([dtype (in-list '(f65 float decimal (decimal 0 0) (decimal 39 0) (decimal 5 6) (decimal 5 -1)
+                          (decimal 5.0 2) (decimal 5) (decimal 5 2 1) (enum a a) "f64"
                           (datetime microseconds todo-timezone) nope (duration milliseconds "UTC")
                           (duration ms x y z) (datetime microseconds "a\u0000b")))])
     (check-false (cast-target? dtype) (format "~s" dtype)))
 
+  (check-false (dtype-spec? '(decimal 10 2)))
+  (check-true (dtype-spec? '(list (decimal 10 2))))
   (check-true (dtype-spec? '(list int32)))
   (check-true (cast-target? '(list int32)))
   (check-false (flat-dtype-spec? '(list int32)))
@@ -48,7 +53,8 @@
                       (struct [a i64] ["a" str]) (struct (a)) (struct [5 i64]) (list) (list i64 i64)
                       (list (datetime microseconds ""))
                       (struct [a (list (datetime microseconds "a\u0000b"))])
-                      (list (enum a a)) (list (decimal 10 2)) (list binary-offset) (list unknown)
+                      (list (enum a a)) (list (decimal 5 6)) (list decimal)
+                      (list binary-offset) (list unknown)
                       (struct ["a" i64 i64]) (array i64 18446744073709551616) (list . i64)))])
     (check-false (dtype-spec? v) (format "~s" v))
     (check-false (cast-target? v) (format "~s" v))
@@ -72,11 +78,15 @@
     (check-equal? (normalize-dtype (normalize-dtype spelling)) canonical (format "~s" spelling))
     (check-true (dtype-spec? canonical) (format "~s" canonical)))
 
-  (test-case "dtype-spec->text spells a flat or nested spec, or a bare duration, canonically"
+  (test-case "dtype-spec->text spells every cast target canonically"
     (for ([row (in-list '([i64 "int64"]
                           [datetime "(datetime microseconds #f)"]
                           [duration "(duration microseconds)"]
                           [(list duration) "(list (duration microseconds))"]
+                          [binary "binary"]
+                          [(decimal 10 2) "(decimal 10 2)"]
+                          [(struct [a (list (decimal 38 0))])
+                           "(struct (\"a\" (list (decimal 38 0))))"]
                           [(datetime milliseconds) "(datetime milliseconds #f)"]
                           [(datetime nanoseconds "UTC") "(datetime nanoseconds \"UTC\")"]
                           [(enum a b) "(enum \"a\" \"b\")"]

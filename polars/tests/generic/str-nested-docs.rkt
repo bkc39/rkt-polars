@@ -56,7 +56,15 @@
                   [(select (dataframe [j '("1" "[2,3]")]) (str-json-decode "j" '(list i64)))
                    (("j" (list int64) ((1) (2 3))))]
                   [(select (dataframe [j '("1" "true" "\"x\"")]) (str-json-decode "j" 'str))
-                   (("j" string ("1" "true" "x")))]))])
+                   (("j" string ("1" "true" "x")))]
+                  [(select (dataframe [j '("[1,2]" "null" "[3,null]")])
+                           (str-json-decode "j" '(array i64 2)))
+                   (("j" (array int64 2) (#(1 2) ,N #(3 ,N))))]
+                  [(select (dataframe [j '("{\"price\":\"19.99\",\"size\":[2,3]}")])
+                           (str-json-decode "j" '(struct [price (decimal 10 2)]
+                                                         [size (array i64 2)])))
+                   (("j" (struct ("price" (decimal 10 2)) ("size" (array int64 2)))
+                         (,(hash "price" 1999/100 "size" #(2 3)))))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))
@@ -64,12 +72,16 @@
   (test-case "the reference's errors name the caller, or the verb that ran the plan"
     (for ([row (in-list '([(str-split "s" 1) "(or/c string? Expr-ptr?)"]
                           [(str-split-exact "s" "_" -1) "field-count/c"]
-                          [(str-json-decode "j" '(array i64 2)) "json-decode-dtype/c"]
+                          [(str-json-decode "j" 'binary) "json-decode-dtype/c"]
                           [(str-json-decode "j" '(datetime microseconds "Europe/London"))
                            "json-decode-dtype/c"]))])
       (apply check-contract-refused row))
     (check-refused '(select (dataframe [j '("{\"a\":")]) (str-json-decode "j" '(struct [a i64])))
-                   'select "error deserializing JSON"))
+                   'select "error deserializing JSON")
+    (check-refused '(select (dataframe [j '("[1,2]" "[1]")]) (str-json-decode "j" '(array i64 2)))
+                   'select "not all elements have the specified width 2")
+    (check-refused '(select (dataframe [j '("1234.5")]) (str-json-decode "j" '(decimal 5 2)))
+                   'select "error deserializing value"))
 
   (test-case "the reference's row index counts the rows the expression is given"
     (define (filtered verbs)
