@@ -427,7 +427,8 @@ total
   A Struct series or column combines with another, field by position.
   @racket[/] is true division, as Python's is: every field of the quotient is
   @racket['float64], whatever the operands' fields. In an expression a field
-  that is neither a number nor a Struct makes @racket[/] raise. A plain value
+  that is neither a number nor a Struct makes @racket[/] raise, and so does a
+  Struct field without a Struct field to divide it. A plain value
   beside a Struct series raises; in an expression a number goes to Polars,
   which casts it to the first field's dtype before it combines with each
   field, as in Python: beside an integer first field, 2.5 is 2.
