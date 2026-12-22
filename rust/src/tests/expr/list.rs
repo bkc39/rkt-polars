@@ -481,7 +481,11 @@ fn list_agg_of_a_literal_gives_a_value_per_list() {
                 .iter()
                 .map(|row| row.map(|_| 5))
                 .collect();
+            let mut plan = plan_of(vec![column.clone()]).select([agg.clone()]);
+            let declared = plan.collect_schema().unwrap();
+            assert_eq!(plan.collect().unwrap().schema(), &declared, "{agg}");
             let out = selected(vec![column], agg.clone());
+            let out = out.cast(&DataType::Int64).unwrap();
             assert_eq!(i64_values(&out), want, "{agg}");
         }
     }
@@ -499,7 +503,7 @@ fn array_eval_and_agg_take_a_literal() {
     ])
     .cast(&pairs)
     .unwrap();
-    let five = || lit(5i64);
+    let five = || lit(5i64).cast(DataType::Int64);
     let agg = selected(vec![rows.clone()], col("v").arr().agg(five()));
     assert_eq!(i64_values(&agg), [Some(5), None, Some(5)]);
     let evaluated = selected(vec![rows], col("v").arr().eval(five(), true));
