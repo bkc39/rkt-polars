@@ -116,8 +116,9 @@ signature below spells out.
       @racket['(enum ....)] dtype the columns of exactly that Enum
       (@secref["ref-categorical"]). Given a @tech{nested dtype},
       @racket[dtype-spec?] holds and @racket[col] selects the columns of
-      exactly that dtype (@secref["ref-nested"]); @racket['binary] and
-      @racket['duration] are spellings only as a nested dtype's leaves.}
+      exactly that dtype (@secref["ref-nested"]); @racket['binary],
+      @racket['duration] and @racket['(decimal precision scale)] are
+      spellings only as a nested dtype's leaves.}
     @item{A regexp is every column whose name matches
       (@tt{pl.col("^sepal_.*$")}), keeping the regexp's Racket meaning:
       @racket[(col rx)] selects exactly the names
@@ -622,7 +623,7 @@ total
 (eval:error (select arrays (concat-list "a" "n")))]}
 
 @defproc[(cast [x (or/c Expr-ptr? series? string?)]
-               [dtype (or/c dtype-spec? 'binary 'duration)])
+               [dtype (or/c dtype-spec? decimal-spec/c 'binary 'duration)])
          (or/c Expr-ptr? series?)]{
   Changes dtype. On an expression (or a column name, lifted with
   @racket[col]) it builds a cast expression, matching @tt{.cast}; on a series
@@ -630,7 +631,8 @@ total
   spellings as @racket[series-cast], short (@racket['f64], @racket['i32],
   @racket['str]) or canonical (@racket['float64], @racket['int32],
   @racket['string]), as @racket[series]' @racket[#:dtype] does
-  (@racket[dtype-spec?]), plus @racket['binary] and @racket['duration]. Any other value is a contract violation. A
+  (@racket[dtype-spec?]), plus @racket['binary], @racket['duration] and
+  @racket['(decimal precision scale)]. Any other value is a contract violation. A
   value that does not convert becomes null, except
   in a cast to an Enum, which raises as Python's default @tt{strict=True}
   does. On a series the error counts the column's values outside the
@@ -662,6 +664,13 @@ total
   clock instead. A zone polars does not know raises, with the nearest name
   it does.
 
+  @racket['(decimal precision scale)] has a precision from 1 to 38 and a
+  scale from 0 to the precision. A value rounds to the scale, half to even,
+  a string from its digits and a float once scaled as a double: 1.255 gives
+  1.26 from a string and 1.25 from a float. One that needs more digits than
+  the precision becomes null. A boolean or a temporal value does not cast to
+  a Decimal and raises.
+
   A cast can make a date or datetime outside the years -262143 to 262142,
   or a zoned one whose local clock is outside them, which @racket[series]
   and @racket[lit] refuse. @racket[ref], the
@@ -683,6 +692,11 @@ total
     (with-columns (cast "v" 'float64)))
 (cast (series '("UA" "AA" "UA")) 'categorical)
 (cast (series '(1 2 3)) 'f64)
+(define prices (series '("1.25" "1.255" "soon" "123456789.12")))
+(cast prices '(decimal 10 2))
+(series->list (cast prices '(decimal 10 2)))
+(cast (series '((1 2) (3))) '(list (decimal 6 1)))
+(eval:error (cast prices '(decimal 5 6)))
 (define-enum carriers UA AA)
 (eval:error (cast (series '("UA" "B6")) carriers))
 (eval:error (select (dataframe [c '("UA" "B6")]) (cast "c" carriers)))
@@ -2313,8 +2327,12 @@ stations
   drops the text after the NUL; @tt{i} counts the rows the expression is given, so after a
   @racket[filter] the rows kept, and in @racket[agg] over a plain column the frame's rows.
   Other malformed text raises the parser's message, whose offset counts into the rows joined
-  as @tt{[r0,r1,...]}. @racket[dtype] has no Array and no binary leaf (Python panics), and a
-  datetime's zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
+  as @tt{[r0,r1,...]}. An Array is decoded as a List and cast (Python panics, so there it is
+  @tt{json_decode(pl.List(…)).cast(…)}): a row of another length raises when the plan runs, and
+  a scalar is an array of width 1. A Decimal reads a JSON integer or string exactly, rounded
+  to the scale as @racket[cast] rounds, and any other number through a double, and raises for a
+  value that does not fit. @racket[dtype] has no binary leaf (Python panics), and a datetime's
+  zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
   @racket["+00:00"], @racket["00:00"]): Polars decodes no other zone, and Python raises when
   the plan runs. Python's @tt{Series.str.json_decode} infers the dtype; a series receiver
   with inference comes with #431.
@@ -2330,7 +2348,12 @@ stations
 (eval:error (~> (dataframe [g '(1 2 2)] [j '("1,2" "3" "4,5")])
                 (filter (= (col "g") 2))
                 (select (str-json-decode "j" 'i64))))
-(eval:error (str-json-decode "j" '(array i64 2)))
+(select (dataframe [j '("[1,2]" "null" "[3,null]")]) (str-json-decode "j" '(array i64 2)))
+(select (dataframe [j '("{\"price\":\"19.99\",\"size\":[2,3]}")])
+        (str-json-decode "j" '(struct [price (decimal 10 2)] [size (array i64 2)])))
+(eval:error (select (dataframe [j '("[1,2]" "[1]")]) (str-json-decode "j" '(array i64 2))))
+(eval:error (select (dataframe [j '("1234.5")]) (str-json-decode "j" '(decimal 5 2))))
+(eval:error (str-json-decode "j" 'binary))
 (eval:error (str-json-decode "j" '(datetime microseconds "Europe/London")))]}
 
 @deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? Expr-ptr? string?)]
@@ -3286,9 +3309,12 @@ last one is dropped, so each conversion fetches the strings afresh.
   (eval:error (series '(info fatal) #:dtype log-levels))]}
 
 A @racket['(decimal precision scale)] column holds exact decimals, which
-@racket[ref] and the conversions read as exact rationals. Decimal columns
-come from Parquet; @racket[cast] reads them into other dtypes. API gap: no
-@racket[#:dtype] or @racket[cast] to a Decimal.
+@racket[ref] and the conversions read as exact rationals. It comes from
+Parquet, from @racket[cast], or from @racket[str-json-decode];
+@racket[series] does not build one, so cast a column of strings.
+
+@examples[#:eval ev #:label #f
+(for/sum ([price (cast (series '("0.10" "0.20")) '(decimal 4 2))]) price)]
 
 @examples[#:eval ev #:label #f
 (define logs
@@ -3315,13 +3341,14 @@ A cast or a selection names one by its spelling; @racket[dtype] returns the
 canonical datum, with string field names and canonical leaves.
 
 @racketgrammar*[
-  #:literals (list array struct binary duration)
+  #:literals (list array struct binary duration decimal)
   [nested-dtype (list dtype) (array dtype width) (struct [name dtype] ...)]
-  [dtype flat-dtype binary duration nested-dtype]
+  [dtype flat-dtype binary duration (decimal precision scale) nested-dtype]
   [name symbol string]]
 
-Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value and
-@racket[width] a natural number. Field names, after a symbol is read as its
+Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value,
+@racket[width] a natural number, and @racket[precision] and @racket[scale]
+as for @racket[cast]. Field names, after a symbol is read as its
 string, must be distinct. A cast of a list column to an @racket[array]
 fails unless every row has @racket[width] elements; a struct cast matches
 fields by name, so a field the source lacks is null. @racket[series] and the
@@ -3494,7 +3521,7 @@ renders it with no separate display call.
                                    (code:line #:dtype dtype-expr)])
          #:contracts ([values-expr (or/c list? vector? Series-ptr? sequence?)]
                       [name-expr (or/c symbol? utf-8-name/c)]
-                      [dtype-expr (or/c #f dtype-spec? 'binary 'duration)]
+                      [dtype-expr (or/c #f dtype-spec? decimal-spec/c 'binary 'duration)]
                       [part-expr (or/c Series-ptr? (listof Series-ptr?))])]{
   Builds a dataframe, one column per @racket[column], left to right, each
   built before the next clause is evaluated. A clause of the first form is a column named by its @racket[#:name], which it must have;
@@ -4074,7 +4101,9 @@ temps
       (ref "v")))
 (eval:error (series-quantile grouped 0.5))]}
 
-@defproc[(series-cast [s Series-ptr?] [dtype (or/c dtype-spec? 'binary 'duration)]) Series-ptr?]{
+@defproc[(series-cast [s Series-ptr?]
+                      [dtype (or/c dtype-spec? decimal-spec/c 'binary 'duration)])
+         Series-ptr?]{
   Returns a copy of @racket[s] converted to @racket[dtype], given as a canonical
   dtype symbol (@racket['int8] through @racket['int64], @racket['uint8] through
   @racket['uint64], @racket['float32], @racket['float64], @racket['boolean],
@@ -4090,8 +4119,8 @@ temps
   @racket['milliseconds]. Bare @racket['datetime] and @racket['duration]
   default to microseconds. A zoned datetime is
   @racket['(datetime unit "Zone/Name")], with an explicit unit, whose zone
-  is a @racket[time-zone-name/c]. A @tech{nested dtype} is taken as
-  @racket[cast] takes it. Any other @racket[dtype] is a contract
+  is a @racket[time-zone-name/c]. @racket['(decimal precision scale)] and a
+  @tech{nested dtype} are taken as @racket[cast] takes them. Any other @racket[dtype] is a contract
   violation. Raises an error when Polars cannot perform the cast, as for a
   zone it does not know. The fluent @racket[cast] wraps this for the
   generic layer.

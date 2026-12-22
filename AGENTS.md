@@ -8,9 +8,9 @@ library. Racket calls a Rust `cdylib`, `libcompat` (`rust/`, polars crate
 Linux arm64 and macOS arm64 ship as the native packages `polars-x86_64-linux`,
 `polars-aarch64-linux` (#377) and `polars-aarch64-macosx` (#254), so users
 need no Rust toolchain. The
-`dtype-decimal` feature is on for Decimal columns, which are read (from
-Parquet), not built, and because 0.55.2's `sign` does not compile without
-it (#106; upstream gates that arm on the feature since
+`dtype-decimal` feature is on for Decimal columns, which come from Parquet,
+a cast or `str-json-decode`, not from `series`, and because 0.55.2's `sign`
+does not compile without it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
@@ -140,7 +140,11 @@ that is not one value, such as `1 2`, raises simd_json's own message, whose
 `character N` counts into the joined `[r0,r1,...]` buffer. For #444,
 `Expr / Expr` (`RustDivide`) of two structs is true division (polars-plan's
 `schema.rs`, polars-expr's `binary.rs`), where upstream floors integer
-fields; `TrueDivide`, which Python's `/` builds, is upstream's. Its polars-expr
+fields; `TrueDivide`, which Python's `/` builds, is upstream's. For #446,
+polars-compute's `f64_to_dec128` (F-D1) checks the scaled value against the
+precision: upstream, and Python 1.42.1, check the unscaled one, so a float
+between 10^(p-s) and 10^p decoded to a decimal outside its precision, and a
+non-strict cast of it raised for the whole column instead of giving null. Its polars-expr
 and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
@@ -1376,8 +1380,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   distinct ones). The message names no categories, since polars' reason
   carries none.
 - A Decimal is `'(decimal precision scale)`, which `CompatDType` carries in
-  `array_width` and `time_unit`; its values read as exact rationals. It has no
-  `#:dtype` or cast-target spelling.
+  `array_width` and `time_unit`; its values read as exact rationals. It is
+  spelled as a cast target, a nested leaf and a `str-json-decode` dtype
+  (`decimal-spec/c`: precision 1 to 38, scale 0 to the precision; #446);
+  `series #:dtype` does not build one. A cast to it goes through the dtype
+  text (`text-cast?`). It rounds half to even, a string from its digits and a
+  float once scaled as a double, so from a precision of 25 up a float at
+  10^(p-s) can land just inside the precision instead of overflowing, as in
+  Python (`decimal-casts.rkt`).
 - A nested dtype (#408) is spelled `(list T)`, `(array T width)` or
   `(struct [name T] ...)`, a name a symbol or a string, distinct once a
   symbol is read as its string, and `T` any flat spelling, `'binary`,
@@ -1590,18 +1600,23 @@ it. Racket side: `define-compat` with `#:c-id`.
   ignores it. The struct of `str-split-exact` and `str-splitn` is never null:
   a null row gives null fields. A literal `#:inclusive` split of `""` is `()`
   where a regex one is `("")`, as in Python (`split-regex-inclusive`). A
-  number that does not fit `str-json-decode`'s integer dtype is null. Array
-  and binary dtypes are refused by `json-decode-dtype/c`, where Python panics,
-  and a count `n` above 1024 by `field-count/c`, as is `list->struct`'s
+  number that does not fit `str-json-decode`'s integer dtype is null. An Array
+  at any depth is decoded as a List and strictly cast (#446), so a row of
+  another length raises and a scalar is an array of width 1; Python panics on
+  it, and the record's `jd-array` cases are its `json_decode` to lists and
+  `cast`. A Decimal that does not fit raises, a float too (F-D1, the fork
+  paragraph), where Python gives a value outside the precision
+  (`jd-decimal-float-overflow`). A binary dtype is refused by
+  `json-decode-dtype/c`, where Python panics, and a count `n` above 1024 by
+  `field-count/c`, as is `list->struct`'s
   `#:upper-bound`: Polars sets aside a column
   of the frame's height per field before it splits. A row that is not one
   JSON value raises (F-J1, the fork paragraph), where Python moves values
   between rows (`jd-blank-row`, `jd-comma-row`, `jd-torn-rows` record
   Python's columns), as does a raw NUL byte, after which Python drops the
-  rest of the row (`jd-nul-in-number-raises` and its two neighbours). A
-  Decimal dtype is refused too, since `series` and `cast` do not spell one
-  (`jd-decimal` records Python's column), and so is a datetime zone other
-  than `"UTC"` and the spellings Polars reads as it (`"utc"`, `"+00:00"`,
+  rest of the row (`jd-nul-in-number-raises` and its two neighbours). Also
+  refused is a datetime zone other than `"UTC"` and the spellings Polars
+  reads as it (`"utc"`, `"+00:00"`,
   `"00:00"`): Polars decodes no other zone, and Python raises "timezone offset
   must be of the form" when the plan runs, even on an empty column
   (`jd-named-zone-raises`). A bare `'duration` is microseconds, as
