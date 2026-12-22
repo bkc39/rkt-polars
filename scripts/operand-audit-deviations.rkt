@@ -4,6 +4,7 @@
          racket/match
          (only-in racket/list count)
          (only-in polars/tests/generic/operand-audit-classes flat-audit)
+         (only-in polars/tests/generic/operand-audit-nested-classes nested-audit)
          (only-in polars/tests/generic/operand-audit-record
                   audit-deviations audit-deviations-path audit-row-key audit-rows class-reasons
                   deviating-rows python-row-outcome recorder-verdict unaccepted-report
@@ -45,5 +46,5 @@
      (record! audit rows)
      #t]))
 
-(unless (andmap values (map recorded? (list flat-audit)))
+(unless (andmap values (map recorded? (list flat-audit nested-audit)))
   (exit 1))
