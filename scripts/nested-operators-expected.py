@@ -71,6 +71,7 @@ BYTES = pl.DataFrame([series("b", [{"x": 7, "y": 200}], pl.Struct({"x": pl.UInt8
 HALVES = pl.DataFrame([series("f", [{"x": 7.0}, {"x": 1.0}], pl.Struct({"x": pl.Float32})),
                        series("h", [{"x": 9.0}, {"x": 3.0}], pl.Struct({"x": pl.Float32}))])
 NESTED = pl.DataFrame([series("s", [{"p": {"x": -7}, "q": 3}]), series("t", [{"p": {"x": 2}, "q": 2}])])
+NAMES = pl.DataFrame([series("s", [{"a": 1, "b": 10}]), series("t", [{"b": 2, "c": 5}])])
 MIXED = pl.DataFrame([series("b", [{"x": True}]), series("w", [{"x": "3"}]), series("l", [{"x": [1, 2]}]),
                       series("k", [{"x": 2}])])
 
@@ -167,6 +168,8 @@ TABLE = [
                                (pl.col("i") / 2).alias("halves"))),
     ("struct-u8-div-expr", select(BYTES, pl.col("b") / pl.col("b"))),
     ("struct-f32-div-expr", select(HALVES, pl.col("f") / pl.col("h"))),
+    ("struct-div-by-position", lambda: NAMES["s"] / NAMES["t"]),
+    ("struct-div-by-position-expr", select(NAMES, pl.col("s") / pl.col("t"))),
     ("struct-div-null-expr", select(PARTS, pl.col("i") / None)),
     ("struct-div-all-null-expr", select(PARTS, pl.col("i") / pl.col("none"))),
     ("all-null-div-struct-expr", select(PARTS, pl.col("none") / pl.col("j"))),
@@ -177,6 +180,7 @@ TABLE = [
     ("struct-div-bool-raises", select(MIXED, pl.col("k") / pl.col("b"))),
     ("struct-string-div-raises", select(MIXED, pl.col("w") / pl.col("k"))),
     ("struct-list-div-raises", select(MIXED, pl.col("l") / 2)),
+    ("struct-nested-div-int-raises", select(NESTED, pl.col("s") / 2)),
     ("struct-div-widths-raises", select(PARTS, pl.col("one") / pl.col("i"))),
     ("int-div-struct-raises", select(PARTS, 2 / pl.col("i"))),
     ("int-div-one-field-raises", select(PARTS, 2 / pl.col("one"))),
