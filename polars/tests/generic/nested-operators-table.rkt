@@ -1,6 +1,8 @@
 #lang racket/base
 
 (require racket/runtime-path
+         (only-in racket/list make-list)
+         (only-in polars polars-null)
          (only-in polars/tests/generic/frame-table make-runner read-record))
 
 (provide cases deviations fixtures recorded run)
@@ -49,7 +51,24 @@
     [quotient-frame (dataframe [s (list (hash "a" -7 "b" 1.5) (hash "a" -7 "b" 1.5))]
                                [t (list (hash "a" 2 "b" 0.5) (hash "a" 0 "b" 0.0))])]
     [dividends (ref quotient-frame "s")]
-    [divisors (ref quotient-frame "t")]))
+    [divisors (ref quotient-frame "t")]
+    [int-parts (dataframe [g '("x" "x" "y" "y")]
+                          [i (list (hash "x" -7 "y" 9) (hash "x" 7 "y" 0) N (hash "x" N "y" 5))]
+                          [j (list (hash "x" 2 "y" 4) (hash "x" 0 "y" 0)
+                                   (hash "x" 3 "y" 2) (hash "x" 4 "y" 2))]
+                          [one (list (hash "x" 2) (hash "x" 0) (hash "x" 3) (hash "x" 4))]
+                          [n (list 2 0 3 N)]
+                          [none (list N N N N) #:dtype '(struct [x i64] [y i64])])]
+    [no-parts (filter int-parts (= (col "g") "z"))]
+    [byte-frame (dataframe [b (list (hash "x" 7 "y" 200)) #:dtype '(struct [x u8] [y u8])])]
+    [half-frame (dataframe [f (list (hash "x" 7.0) (hash "x" 1.0)) #:dtype '(struct [x f32])]
+                           [h (list (hash "x" 9.0) (hash "x" 3.0)) #:dtype '(struct [x f32])])]
+    [nested-frame (dataframe [s (list (hash "p" (hash "x" -7) "q" 3))]
+                             [t (list (hash "p" (hash "x" 2) "q" 2))])]
+    [mixed-frame (dataframe [b (list (hash "x" #t))]
+                            [w (list (hash "x" "3"))]
+                            [l (list (hash "x" '(1 2)))]
+                            [k (list (hash "x" 2))])]))
 
 (define cases
   '([list-add-list (+ l1 l2)]
@@ -110,14 +129,73 @@
     [u32-sub-wide-raises (- u32-wide 8589934592) "the result does not fit its dtype"]
     [array-i8-mul-wide-raises (* array-i8-wide 1000) "the result does not fit its dtype"]
     [list-add-string-raises (+ l1 "x") "add operation not supported for dtypes"]
-    [lit-short-raises (select pair-frame (+ (col "l") (lit '(10)))) "list lengths differed"]))
+    [lit-short-raises (select pair-frame (+ (col "l") (lit '(10)))) "list lengths differed"]
+    [struct-div-struct-expr (select quotient-frame (/ (col "s") (col "t")))]
+    [struct-div-int-expr (select int-parts (/ (col "i") 2))]
+    [struct-div-zero-expr (select int-parts (/ (col "i") 0))]
+    [struct-div-real-expr (select quotient-frame (/ (col "s") 2.5))]
+    [struct-div-column-expr (select int-parts (/ (col "i") (col "n")))]
+    [struct-div-one-field-expr (select int-parts (/ (col "i") (col "one")))]
+    [column-div-one-field-expr (select int-parts (/ (col "n") (col "one")))]
+    [struct-div-nulls-expr (select int-parts (/ (col "i") (col "j")))]
+    [struct-div-first-expr (select int-parts (/ (col "i") (first (col "j"))))]
+    [first-div-struct-expr (select int-parts (/ (first (col "i")) (col "j")))]
+    [first-div-first-expr (select int-parts (/ (first (col "i")) (first (col "j"))))]
+    [struct-div-lit-expr (select int-parts (/ (col "i") (hash "x" 2 "y" 4)))]
+    [lit-div-lit-expr (select int-parts (/ (lit (hash "x" 7)) (lit (hash "x" 2))))]
+    [struct-div-div-expr (select int-parts (/ (col "i") (col "j") (col "j")))]
+    [struct-sum-div-expr (select int-parts (/ (+ (col "i") (col "j")) (col "j")))]
+    [built-struct-div-expr
+     (select int-parts (/ (as-struct "n") (as-struct (+ (col "n") 1))))]
+    [quotient-field-expr (select int-parts (struct-field (/ (col "i") (col "j")) "y"))]
+    [struct-div-over (select int-parts (over (/ (col "i") (first (col "j"))) "g"))]
+    [struct-div-agg (sort (agg (group-by int-parts "g")
+                               (alias (/ (col "i") (col "j")) "rows")
+                               (alias (/ (col "i") (first (col "j"))) "first")
+                               (alias (/ (first (col "i")) (first (col "j"))) "firsts")
+                               (alias (/ (col "i") 2) "halves"))
+                          "g")]
+    [struct-u8-div-expr (select byte-frame (/ (col "b") (col "b")))]
+    [struct-f32-div-expr (select half-frame (/ (col "f") (col "h")))]
+    [struct-div-null-expr (select int-parts (/ (col "i") N))]
+    [struct-div-all-null-expr (select int-parts (/ (col "i") (col "none")))]
+    [all-null-div-struct-expr (select int-parts (/ (col "none") (col "j")))]
+    [struct-div-no-rows-expr (select no-parts (/ (col "i") (col "j")))]
+    [struct-nested-div-expr (select nested-frame (/ (col "s") (col "t")))]
+    [struct-div-all-null (/ (ref int-parts "none") (ref int-parts "j"))]
+    [struct-div-no-rows (/ (ref no-parts "i") (ref no-parts "j"))]
+    [struct-div-bool-raises (select mixed-frame (/ (col "k") (col "b"))) "non-numeric fields"]
+    [struct-string-div-raises (select mixed-frame (/ (col "w") (col "k"))) "non-numeric fields"]
+    [struct-list-div-raises (select mixed-frame (/ (col "l") 2)) "non-numeric fields"]
+    [struct-div-widths-raises
+     (select int-parts (/ (col "one") (col "i"))) "structs of different length"]
+    [int-div-struct-raises (select int-parts (/ 2 (col "i"))) "structs of different length"]
+    [int-div-one-field-raises
+     (select int-parts (/ 2 (col "one"))) "expected struct fields to have given length"]))
+
+(define xy '(struct ("x" float64) ("y" float64)))
+(define null-rows (make-list 4 polars-null))
+(define null-operand
+  "null rows, as Python's + and * of a null operand give, where Python 1.42.1 casts an all-null struct to a flat Float64 and raises")
+(define no-rows
+  "an empty Struct column, the dtype the plan declares, where Python 1.42.1 casts an empty struct to a flat Float64")
 
 (define deviations
-  '([u8-add-1
+  `([u8-add-1
      "a number beside a List or Array column keeps the leaf dtype, as beside a flat column, where Python 1.42.1 widens it to Int32"
      (("u" (list uint8) ((251))))]
     [f32-div-real
      "a number beside a List or Array column keeps the leaf dtype, as beside a flat column, where Python 1.42.1 widens it to Float64"
-     (("f" (list float32) ((0.4000000059604645 1.2000000476837158))))]))
+     (("f" (list float32) ((0.4000000059604645 1.2000000476837158))))]
+    [struct-div-null-expr ,null-operand (("i" ,xy ,null-rows))]
+    [struct-div-all-null-expr ,null-operand (("i" ,xy ,null-rows))]
+    [all-null-div-struct-expr ,null-operand (("none" ,xy ,null-rows))]
+    [struct-div-no-rows-expr ,no-rows (("i" ,xy ()))]
+    [struct-nested-div-expr
+     "a nested struct divides, as Python's eager operator does, where Python 1.42.1's expression raises"
+     (("s" (struct ("p" (struct ("x" float64))) ("q" float64))
+           (,(hash "p" (hash "x" -3.5) "q" 1.5))))]
+    [struct-div-all-null ,null-operand (("none" ,xy ,null-rows))]
+    [struct-div-no-rows ,no-rows (("i" ,xy ()))]))
 
 (define run (make-runner fixtures))
