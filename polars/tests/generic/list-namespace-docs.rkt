@@ -7,7 +7,7 @@
            (only-in polars polars-null)
            (only-in polars/tests/generic/frame-table
                     columns-of make-runner manual-definitions manual-runner)
-           (only-in polars/tests/test-helpers contract-violation-of who-prefix))
+           (only-in polars/tests/test-helpers contract-violation-of raised-by who-prefix))
 
   (define N polars-null)
 
@@ -204,6 +204,12 @@
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run-guide form)) expected))))
+
+  (test-case "a namespace function on a series gives a series, as the reference shows"
+    (check-equal? (columns-of (run '(list-len (series '((1 2) ()) #:name "v"))))
+                  '(("v" uint32 (2 0))))
+    (check-exn (raised-by 'list-len "expected List data type for list operation, got: Int64")
+               (lambda () (run '(list-len (series '(1 2)))))))
 
   (test-case "list-tail on a plain list drops elements, as the reference shows"
     (check-equal? (run '(list-tail '(1 2 3) 1)) '(2 3)))

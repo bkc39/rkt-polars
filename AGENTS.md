@@ -305,12 +305,15 @@ Three macros cover the nested namespaces. `define-reasoned-expr`
 variant from the module's `internal` submodule, so a namespace's module
 requires that submodule whole; `define-unary-exprs` binds several
 one-argument ones at once, as `expr_list_len` or `expr_arr_sum`.
-`define-column-op` (`generic/expr-util.rkt`) defines a `list-`, `arr-` or
-`struct-` function whose first argument is an expression or a column name: the
-body sees `e`, the argument as an expression, and `who`, the function's name.
-With `#:series on-series` it also takes a series, calling
-`(on-series who s build)` with the body as `build`, a procedure of `e`
-(`series-through-expr` runs it over the series as a one-column frame).
+`define-column-op` (`generic/expr-util.rkt`) defines a namespace function
+whose first argument is a series, an expression or a column name: the body
+sees `e`, the argument as an expression, and `who`, the function's name. On a
+series it calls `(on-series who s build)` with the body as `build`, a
+procedure of `e`; `on-series` is `#:series`'s, by default
+`series-through-expr`, which runs `build` over the series as a one-column
+frame. The contract alone decides whether a function takes a series:
+`column/c` does and `col-expr/c` does not. `define-column-unops` defines
+several one-argument ones at once.
 `define-nested-namespace` (`generic/nested-namespace.rkt`) defines and
 provides, under its prefix, the functions `list-` and `arr-` share, from the
 prefix's `expr-<prefix>-.../who` entries; `#:eval` and `#:eval-to-list` give
@@ -420,7 +423,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   `expr_rle`, `expr_rle_id`, `expr_str_extract_groups`,
   `expr_list_to_struct`), the string splits and JSON decode
   (`expr_str_split`, `expr_str_split_exact`, `expr_str_splitn`,
-  `expr_str_json_decode`),
+  `expr_str_json_decode`, and `series_str_json_decode`, which infers),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -1522,8 +1525,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`selector_arg`), since Polars resolves a selector union by recursion and a
   chain of 14,000 overflowed the stack.
 - The `list-` functions, `list-eval` and `element` (#412) give Python 1.42.1's
-  columns, on an expression or a column name; a series is refused (#431), as
-  the `str-` functions refuse one. A string names a column as a position or a
+  columns, on a series too (the namespace fact below). A string names a
+  column as a position or a
   count (`list-get`, `list-head`, `list-tail`, `list-slice`) and is a literal
   as a value (`list-contains`, `list-join`), as in Python. A negative or null
   literal length, and a float index, are contract violations, where Python
@@ -1557,9 +1560,23 @@ it. Racket side: `define-compat` with `#:c-id`.
   `'drop` past a list's end gives `()`, and of all-null rows its schema's
   dtype; and `list-join` broadcasts one row over several separators, where
   upstream keeps only the first.
-- The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns, on
-  an expression or a column name; `struct-fields` and `struct-unnest` also take
-  a series, and `struct-unnest` of one is `(unnest (dataframe s) name)`. A
+- Every `str-`, `dt-`, `list-`, `arr-` and `struct-` function takes a series
+  (#431), as Python's `Series.str` and the rest do, through
+  `series-through-expr`: the result keeps the series' name, one that reads as
+  a pattern too, where Python raises. A string argument names a column of a
+  frame that holds only the series, and a series as any other argument is a
+  contract violation, where Python lifts it. `struct-field` on a series takes
+  one name or index and gives the field's name; a pattern gives its first
+  field, as Python's does, and raises when no field matches.
+  `str-json-decode` on a series infers a missing dtype
+  (`series_str_json_decode`) from `#:infer-schema-length` rows, 100 by
+  default, so a float past row 100 is truncated in an integer column, as in
+  Python. `name-prefix-fields` and `name-suffix-fields` take no series. The
+  record is `series-receivers-expected.rktd`, and
+  `polars/tests/generic/series-receivers.rkt`'s table names every function of
+  the five namespaces: a new one needs a row.
+- The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns;
+  `struct-unnest` of a series is `(unnest (dataframe s) name)`. A
   string names an index or count column (`arr-get`, `arr-head`, `arr-tail`,
   `arr-slice`) and is a literal as a value (`arr-contains`, `arr-join`), as
   for lists. `#:as-array` on `arr-head`, `arr-tail` and `arr-slice` needs
@@ -1614,8 +1631,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   `list->struct` resolves its names in Racket, so a repeated name from the
   `#:fields` procedure raises at the call, not when the plan runs; on a series
   the three counts run over `all()`, so a name that reads as a pattern is its
-  name, and `rle`/`rle-id` work where Python raises; `str-extract-groups` and
-  `list->struct` take no series yet (#431).
+  name, and `rle`/`rle-id` work where Python raises.
 - `str-split`, `str-split-exact`, `str-splitn` and `str-json-decode` (#414)
   give Python 1.42.1's columns: reference entries and
   `str-nested-expected.rktd`. A string `by` is the separator itself, a
@@ -1643,7 +1659,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   `"00:00"`): Polars decodes no other zone, and Python raises "timezone offset
   must be of the form" when the plan runs, even on an empty column
   (`jd-named-zone-raises`). A bare `'duration` is microseconds, as
-  `pl.Duration` is. None takes a series yet (#431).
+  `pl.Duration` is.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

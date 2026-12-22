@@ -575,21 +575,16 @@ Python widens the field to String.
 
 @subsection[#:tag "structs-extracting"]{Extracting individual values of a Struct}
 
-API gap: @racket[struct-field] takes no series (#431), so the series is
-made a frame.
-
 @examples[#:eval ev #:label #f
-(select (dataframe rating-series) (struct-field "ratings" "Movie"))
+(struct-field rating-series "Movie")
 ]
 
 @subsection[#:tag "structs-renaming"]{Renaming the fields of a Struct}
 
 @examples[#:eval ev #:label #f
-(define renamed
-  (select (dataframe rating-series)
-          (struct-rename-fields "ratings" '("Film" "State" "Value"))))
+(define renamed (struct-rename-fields rating-series '("Film" "State" "Value")))
 renamed
-(unnest renamed "ratings")
+(unnest (dataframe renamed) "ratings")
 ]
 
 @subsection[#:tag "structs-use-cases"]{Practical use-cases of Struct columns}
