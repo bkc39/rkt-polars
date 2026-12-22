@@ -160,3 +160,20 @@ pub extern "C" fn expr_lit_series(s: *const Series) -> *mut Expr {
     let ss = unsafe { (*s).clone() };
     Box::into_raw(Box::new(lit(ss)))
 }
+
+/// A scalar literal of a one-row series' value, which broadcasts to the
+/// frame's height as Python's `pl.lit` of a list or dict does; a literal
+/// series does not.
+#[no_mangle]
+pub extern "C" fn expr_lit_scalar(s: *const Series) -> *mut Expr {
+    boxed_result(|| {
+        let s = unsafe { deref_arg(s, "series") }?;
+        polars_ensure!(
+            s.len() == 1,
+            ComputeError: "expr_lit_scalar takes a one-row series, got {} rows",
+            s.len()
+        );
+        let value = s.get(0)?.into_static();
+        Ok(lit(Scalar::new(s.dtype().clone(), value)))
+    })
+}

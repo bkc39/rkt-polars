@@ -163,9 +163,46 @@ fn quotient_field(_: &Schema, fields: &[Field]) -> PolarsResult<Field> {
         (DataType::Null, DataType::Null, _) | (_, _, DataType::Unknown(_)) => {
             DataType::Float64
         }
+        (_, _, dtype @ (DataType::List(_) | DataType::Array(..))) => {
+            true_quotient_dtype(&dtype)
+        }
+        (_, _, dtype @ DataType::Struct(_)) if floors_a_field(&dtype) => {
+            polars_bail!(
+                InvalidOperation:
+                "`/` on a struct with a non-float field divides only eagerly, \
+                 on two struct series (got {dtype})"
+            )
+        }
         (_, _, dtype) => dtype,
     };
     Ok(Field::new(quotient.name.clone(), dtype))
+}
+
+/// Polars declares a nested `a / b` with the operands' supertype leaf, but
+/// its nested division always yields float leaves.
+fn true_quotient_dtype(dtype: &DataType) -> DataType {
+    match dtype {
+        DataType::List(inner) => {
+            DataType::List(Box::new(true_quotient_dtype(inner)))
+        }
+        DataType::Array(inner, width) => {
+            DataType::Array(Box::new(true_quotient_dtype(inner)), *width)
+        }
+        dtype if dtype.is_float() => dtype.clone(),
+        _ => DataType::Float64,
+    }
+}
+
+/// Polars' struct `a / b` divides field by field with Rust's `/`, which
+/// floors an integer field, where Python's true division casts every field
+/// to Float64; the operands are gone by the time the quotient is.
+fn floors_a_field(dtype: &DataType) -> bool {
+    match dtype {
+        DataType::Struct(fields) => {
+            fields.iter().any(|field| floors_a_field(field.dtype()))
+        }
+        dtype => integer_like(dtype),
+    }
 }
 
 fn floor_integer_quotient(columns: &mut [Column]) -> PolarsResult<Column> {

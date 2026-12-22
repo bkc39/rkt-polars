@@ -14,7 +14,9 @@ it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
-(#407). `rle` carries `rle` and `rle-id`, `extract_groups`
+(#407); `list_arithmetic` and `array_arithmetic` carry the operators on List
+and Array columns (#416), +587,008 B on the x86_64 `dist-linux` build
+(80,797,944 B against #439's 80,210,936 B). `rle` carries `rle` and `rle-id`, `extract_groups`
 `str-extract-groups`, and `list_to_struct` `list->struct` (#420).
 Every IO feature of the crate is on (#176): `csv`, `parquet`,
 `json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
@@ -353,7 +355,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`series_new_list`, `series_new_array`, `series_new_struct`), the `_v2`
   constructors (`series_new_<dtype>_v2` and `series_new_opt_<dtype>_v2` over
   the ten numeric dtypes, `bool` and `ymdhms`, and `series_new_null_v2`),
-  `series_enum_categories_v2`, `expr_lit_temporal_v2`, the three that take
+  `series_enum_categories_v2`, `expr_lit_temporal_v2`, `expr_lit_scalar`,
+  the three that take
   a dtype's text (`series_cast_text`, `expr_cast_text`,
   `expr_dtype_col_text`), the nested copies and cell text
   (`series_copy_list`, `series_copy_struct`, `series_cell_text`), the nested
@@ -1386,7 +1389,45 @@ it. Racket side: `define-compat` with `#:c-id`.
   printer shows a nested cell as polars' own `AnyValue` text
   (`series_cell_text`), byte for byte Python's repr cell, so its leaves
   print as Python's (`true`, unescaped strings) where a flat cell prints as
-  Racket's. Reductions and scalar results that are nested still refuse.
+  Racket's. A nested series' `first` and `last` read the cell as the bulk
+  readers do, not as `ref` (#423); its `mean` is `polars-null`, as Python's
+  eager `mean` is None, and `sum`, `min`, `max`, `std` and `var` run the
+  expression and raise Polars' reason under the verb, without Python's eager
+  `sum` hint to call `concat_list`.
+- The operators on List and Array columns (#416) follow Python 1.42.1;
+  the parity table is `nested-operators-expected.rktd`. Two series pair rows
+  and leaves, a flat series broadcasts into each row, and a one-row series
+  over the rows; inner lengths must match (no one-element broadcast). A
+  plain value beside a List or Array series runs the expression form, as
+  Python's `//` does, where Python's eager operator refuses an int or a bool
+  (TypeError). `operand-action` classifies the value against the innermost
+  leaf dtype and keeps only the flat table's `refuse` and
+  `checked-expression`, so an eager integer past the leaf's range is checked
+  over the exploded leaves (`series-extremes`) and refused as beside the
+  flat series; the operand audit has no nested-operand rows yet (#443). A
+  Racket list beside a series stays refused, as Python refuses a list. `/`
+  is true division with float leaves, unlike the flat integer `/` (#65),
+  since flooring needs dtypes the plan does not know; `quotient_field`
+  declares the float leaves Polars' `a / b` produces, where it declares the
+  supertype leaf. A number beside a List or Array column keeps the leaf
+  dtype, as beside a flat column (`(+ (col "u") 1)` on `(list uint8)` is
+  `(list uint8)`), where Python 1.42.1 widens it to Int32 or Float64 in the
+  nested case only; the parity rows `u8-add-1` and `f32-div-real` are
+  recorded deviations (`deviations` in `nested-operators-table.rkt`).
+- A Struct series combines with a Struct series, by position. Its eager `/`
+  casts both to Float64 fields first (`series-true-div`), as Python's true
+  division does. Polars' struct `a / b` floors an integer field and the
+  operands are gone by the time `floor_if_integer` sees the quotient, so in
+  an expression `quotient_field` refuses `/` of a struct with an
+  integer-like field. Eagerly a plain value beside a Struct series is
+  refused, `polars-null` too, as Python's eager operator raises; in an
+  expression it goes to Polars, which casts it to each field's dtype
+  (`{a: -7} + 1.5` is `{a: -6}`), as Python's does.
+- `lit` of a list, vector or immutable hash builds that one row as `series`
+  does (fields in `string<?` order, where Python keeps a dict's) and a
+  scalar literal of it (`expr_lit_scalar`, Python's `lit` path), which
+  broadcasts where a literal series does not; `then`, `otherwise` and
+  `fill-null` still take flat values only.
 - `explode`, `unnest`, `implode`, `as-struct` and `concat-list` (#411) give
   Python 1.42.1's columns. `#:empty-as-null` decides whether an empty row
   becomes a null or no row, `#:keep-nulls` the same for a null row; both

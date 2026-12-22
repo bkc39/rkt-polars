@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (only-in polars/private/expr
-                  Expr-ptr? col dtype-spec? expr->string expr-drop lit multi-column-expr?)
+                  Expr-ptr? col dtype-spec? expr->string expr-drop multi-column-expr?)
          (only-in polars/private/foreign polars-null polars-null? series-name time-zone-name/c)
          polars/private/generic
          (only-in threading ~> ~>> lambda~> lambda~>>))

@@ -13,7 +13,7 @@
          polars/private/column-pattern
          (only-in polars/private/compat-ffi define-compat)
          (only-in polars/private/foreign
-                  ->compat-dtype DataFrame-ptr? Series-ptr? _CompatDType _rsstr
+                  ->compat-dtype DataFrame-ptr? Series-ptr? _CompatDType _Series-ptr _rsstr
                   _c-string call/foreign-error datetime-zone/c
                   dataframe-drop define-owned-cpointer-type enum-dtype? polars-null? series-drop
                   printed-or-placeholder sort-flags-mismatch sort-flags/c time-unit-symbol->code
@@ -171,6 +171,8 @@
 
 (define (expr-alias e name [who 'expr-alias])
   (call/foreign-error who (lambda () (expr-alias/raw e name))))
+
+(define-reasoned-expr (expr-lit-scalar s) (_fun _Series-ptr -> _Expr-ptr/null))
 
 (define-reasoned (expr-lit-temporal value dtype) #:who-variant expr-lit-temporal/who
   (define-compat expr-lit-temporal/raw

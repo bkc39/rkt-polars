@@ -5,11 +5,10 @@
          (only-in racket/list append-map remove-duplicates splitf-at)
          (only-in racket/match == match match-lambda)
          (only-in racket/runtime-path define-runtime-path)
-         (only-in racket/string string-contains?)
          (only-in rackunit check-exn)
          (only-in polars column-names dataframe? dtype ref series->list series-name)
          (only-in polars/tests/generic/nested-fixtures record-value)
-         (only-in polars/tests/test-helpers read-manual who-prefix))
+         (only-in polars/tests/test-helpers raised-by read-manual))
 
 (provide columns-of make-runner manual-definitions manual-runner read-record recorded-columns
          refusal-checker)
@@ -34,9 +33,7 @@
     [_ #f]))
 
 (define ((refusal-checker run) form who carried)
-  (check-exn (lambda (e)
-               (and (regexp-match? (who-prefix who) (exn-message e))
-                    (string-contains? (exn-message e) carried)))
+  (check-exn (raised-by who carried)
              (lambda () (run form))
              (format "~s" form)))
 

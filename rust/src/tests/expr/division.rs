@@ -1,4 +1,4 @@
-use super::test_util::take_box;
+use super::test_util::{int_lists, plan_of, take_box};
 use super::*;
 
 const TWO_TO_63: u64 = 1 << 63;
@@ -229,4 +229,103 @@ fn null_literal_quotient_takes_the_other_literals_typing() {
     assert_eq!(values(&grouped, "q"), (DataType::Int32, nulls));
     let df = selected(vec![div(null(), null()).alias("q")]);
     assert_eq!(values(&df, "q"), (DataType::Float64, vec![AnyValue::Null]));
+}
+
+fn float_lists(name: &str, rows: &[&[f64]]) -> Series {
+    let rows: Vec<Option<Series>> = rows
+        .iter()
+        .map(|cells| Some(Series::new(PlSmallStr::EMPTY, *cells)))
+        .collect();
+    Series::new(name.into(), rows)
+}
+
+fn pairs_of(dtype: DataType) -> DataType {
+    DataType::Array(Box::new(dtype), 2)
+}
+
+/// Each of `want` against the column of its name, in the collected data and
+/// in the plan's schema.
+fn assert_quotients(columns: Vec<Series>, exprs: Vec<Expr>, want: &[Series]) {
+    let mut plan = plan_of(columns).select(exprs);
+    let schema = plan.collect_schema().unwrap();
+    let df = plan.collect().unwrap();
+    for want in want {
+        let got = df.column(want.name()).unwrap().as_materialized_series();
+        assert_eq!(got.dtype(), want.dtype());
+        assert_eq!(schema.get(want.name()), Some(want.dtype()));
+        assert!(got.equals_missing(want), "{got:?} != {want:?}");
+    }
+}
+
+#[test]
+fn nested_quotient_declares_float_leaves() {
+    let l = int_lists("l", &[Some(&[1, 2]), Some(&[3])]);
+    let a = int_lists("a", &[Some(&[1, 2]), Some(&[3, 4])])
+        .cast(&pairs_of(DataType::Int64))
+        .unwrap();
+    let halves = float_lists("a", &[&[0.5, 1.0], &[1.5, 2.0]])
+        .cast(&pairs_of(DataType::Float64))
+        .unwrap();
+    assert_quotients(
+        vec![l, a],
+        vec![div(col("l"), lit(2)), div(col("a"), lit(2))],
+        &[float_lists("l", &[&[0.5, 1.0], &[1.5]]), halves],
+    );
+}
+
+#[test]
+fn nested_quotient_of_floats_keeps_leaf() {
+    assert_quotients(
+        vec![float_lists("f", &[&[1.0, 3.0], &[]])],
+        vec![div(col("f"), lit(2))],
+        &[float_lists("f", &[&[0.5, 1.5], &[]])],
+    );
+}
+
+fn struct_of(name: &str, fields: &[Series]) -> Series {
+    StructChunked::from_series(name.into(), fields[0].len(), fields.iter())
+        .unwrap()
+        .into_series()
+}
+
+#[test]
+fn struct_quotient_with_an_integer_field_is_refused() {
+    let s = struct_of(
+        "s",
+        &[
+            Series::new("a".into(), [-7i64]),
+            Series::new("b".into(), [1.5f64]),
+        ],
+    );
+    let err = plan_of(vec![s])
+        .select(vec![div(col("s"), col("s"))])
+        .collect()
+        .unwrap_err();
+    assert!(err.to_string().contains("non-float field"), "{err}");
+}
+
+#[test]
+fn struct_quotient_of_float_fields_divides() {
+    let s = struct_of(
+        "s",
+        &[
+            Series::new("a".into(), [-7.0f64]),
+            Series::new("b".into(), [1.5f64]),
+        ],
+    );
+    let t = struct_of(
+        "t",
+        &[
+            Series::new("a".into(), [2.0f64]),
+            Series::new("b".into(), [0.5f64]),
+        ],
+    );
+    let want = struct_of(
+        "s",
+        &[
+            Series::new("a".into(), [-3.5f64]),
+            Series::new("b".into(), [3.0f64]),
+        ],
+    );
+    assert_quotients(vec![s, t], vec![div(col("s"), col("t"))], &[want]);
 }

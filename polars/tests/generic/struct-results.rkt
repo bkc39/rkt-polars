@@ -20,7 +20,7 @@
                     spell-dtype)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
            (only-in polars/tests/test-helpers apply-keywords contains-all? contract-violation-of
-                    who-prefix))
+                    raised-by))
 
   (define N polars-null)
 
@@ -312,10 +312,7 @@
                           ["(?=a)" "regex parse error"]
                           ["(a{100000}){100000}" "exceeds size limit"]))])
       (match-define (list pattern text) row)
-      (check-exn (lambda (e)
-                   (and (exn:fail? e)
-                        (regexp-match? (who-prefix 'str-extract-groups) (exn-message e))
-                        (contains-all? (exn-message e) (list text))))
+      (check-exn (raised-by 'str-extract-groups text)
                  (lambda () (str-extract-groups "s" pattern))
                  pattern)))
 

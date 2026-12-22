@@ -19,7 +19,9 @@
                     expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
                     expr-struct-rename-fields/who expr-struct-with-fields/who expr-unique/who
                     expr-value-counts/who)
+           (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
+           (only-in polars series)
            (only-in polars/tests/test-helpers drops-during drops-once))
 
   (test-case "the list entry points release their results once, and nothing when refused"
@@ -118,4 +120,18 @@
         (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
     (define (refuse-pattern)
       (check-exn #rx"^test: .*unclosed group" (lambda () (expr-str-extract-groups/who 'test x "("))))
-    (check-equal? (drops-during expr-drop-count refuse-pattern) 0)))
+    (check-equal? (drops-during expr-drop-count refuse-pattern) 0))
+
+  (test-case "expr-lit-scalar releases a literal once, and nothing when refused"
+    (define one-row (series '((1 2))))
+    (define (build-and-drop)
+      (for ([_ (in-range 10000)])
+        (expr-drop (expr-lit-scalar/who 'test one-row))))
+    (check-equal? (drops-during expr-drop-count build-and-drop) 10000)
+    (check-equal? (drops-once expr-drop-count expr-drop
+                              (lambda () (expr-lit-scalar/who 'test one-row)))
+                  1)
+    (define (refuse-two-rows)
+      (check-exn #rx"^test: expr_lit_scalar takes a one-row series, got 2 rows$"
+                 (lambda () (expr-lit-scalar/who 'test (series '((1) (2)))))))
+    (check-equal? (drops-during expr-drop-count refuse-two-rows) 0)))
