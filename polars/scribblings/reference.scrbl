@@ -2257,10 +2257,10 @@ stations
 
 @deftogether[(@defproc[(str-split-exact [x col-expr/c]
                                         [by (or/c string? Expr-ptr?)]
-                                        [n split-count/c]
+                                        [n field-count/c]
                                         [#:inclusive inclusive boolean? #f])
                        Expr-ptr?]
-              @defproc[(str-splitn [x col-expr/c] [by (or/c string? Expr-ptr?)] [n split-count/c])
+              @defproc[(str-splitn [x col-expr/c] [by (or/c string? Expr-ptr?)] [n field-count/c])
                        Expr-ptr?])]{
   Each string split at @racket[by] into a Struct of String fields @racket["field_0"],
   @racket["field_1"], … (@tt{.str.split_exact}, @tt{.str.splitn}).
@@ -2681,14 +2681,15 @@ stations
 @defproc[(list->struct [x col-expr/c]
                        [#:fields fields
                         (or/c #f (listof string?) (-> exact-nonnegative-integer? string?)) #f]
-                       [#:upper-bound upper-bound (or/c #f size/c) #f])
+                       [#:upper-bound upper-bound (or/c #f field-count/c) #f])
          Expr-ptr?]{
   A List column as a Struct (@tt{.list.to_struct}): field @racket[i] holds element
   @racket[i] of each list, null where the list is shorter or null, and later elements are
   dropped. The dtype must be known before the data, so the fields are either
   @racket[fields], distinct names, or @racket[upper-bound] of them, named
   @racket[(fields i)] for each index from 0, called once each, in order, at the call, or
-  @racket["field_0"], @racket["field_1"], … without @racket[fields]. A null list gives a
+  @racket["field_0"], @racket["field_1"], … without @racket[fields]. @racket[upper-bound] is
+  at most 1024, since Polars allocates every field first. A null list gives a
   struct of nulls, not a null struct, as in Python. Python's @tt{n_field_strategy} is
   deprecated and has no keyword. A series receiver comes with #431.
 

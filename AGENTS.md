@@ -1571,7 +1571,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   where a regex one is `("")`, as in Python (`split-regex-inclusive`). A
   number that does not fit `str-json-decode`'s integer dtype is null. Array
   and binary dtypes are refused by `json-decode-dtype/c`, where Python panics,
-  and a count `n` above 1024 by `split-count/c`: Polars sets aside a column
+  and a count `n` above 1024 by `field-count/c`, as is `list->struct`'s
+  `#:upper-bound`: Polars sets aside a column
   of the frame's height per field before it splits. A row that is not one
   JSON value raises (F-J1, the fork paragraph), where Python moves values
   between rows (`jd-blank-row`, `jd-comma-row`, `jd-torn-rows` record

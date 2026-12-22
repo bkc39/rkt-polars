@@ -63,7 +63,7 @@
 
   (test-case "the reference's errors name the caller, or the verb that ran the plan"
     (for ([row (in-list '([(str-split "s" 1) "(or/c string? Expr-ptr?)"]
-                          [(str-split-exact "s" "_" -1) "split-count/c"]
+                          [(str-split-exact "s" "_" -1) "field-count/c"]
                           [(str-json-decode "j" '(array i64 2)) "json-decode-dtype/c"]
                           [(str-json-decode "j" '(datetime microseconds "Europe/London"))
                            "json-decode-dtype/c"]))])
