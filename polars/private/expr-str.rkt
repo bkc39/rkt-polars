@@ -88,6 +88,18 @@
 (define-reasoned-expr (expr-str-extract-groups e pattern)
   (_fun _Expr-ptr _str -> _Expr-ptr/null))
 
+(define-reasoned-expr (expr-str-split e by inclusive literal strict)
+  (_fun _Expr-ptr _Expr-ptr _stdbool _stdbool _stdbool -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-str-split-exact e by n inclusive)
+  (_fun _Expr-ptr _Expr-ptr _size _stdbool -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-str-splitn e by n)
+  (_fun _Expr-ptr _Expr-ptr _size -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-str-json-decode e dtype-text)
+  (_fun _Expr-ptr _str -> _Expr-ptr/null))
+
 (define-compat expr-str-strip-chars/raw
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr)
   #:c-id expr_str_strip_chars

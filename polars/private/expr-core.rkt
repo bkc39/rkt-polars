@@ -20,7 +20,7 @@
                   write-owned zoned-datetime-dtype?)
          (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/dtype-spelling
-                  dtype-spec? nested-dtype->text nested-dtype-spec? normalize-dtype)
+                  dtype-spec? dtype-spec->text nested-dtype-spec? normalize-dtype)
          (only-in polars/private/resource _str _str-list)
          (only-in polars/private/series zoned-temporal-encoder)
          (only-in polars/private/temporal temporal-value-dtype)
@@ -275,7 +275,7 @@
   (match dtype
     [(? nested-dtype-spec?)
      (call/foreign-error who
-                         (lambda () (expr-dtype-col-text/raw (nested-dtype->text dtype)))
+                         (lambda () (expr-dtype-col-text/raw (dtype-spec->text dtype)))
                          "cannot select ~v" dtype)]
     [(? enum-dtype?)
      (call/foreign-error who

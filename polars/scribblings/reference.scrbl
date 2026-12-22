@@ -2231,6 +2231,85 @@ stations
 (~> votes (select (str-extract-groups "url" "candidate=(\\w+)&ref=(\\w+)")) (unnest "url"))
 (eval:error (str-extract-groups "url" "candidate=("))]}
 
+@defproc[(str-split [x col-expr/c]
+                    [by (or/c string? Expr-ptr?)]
+                    [#:inclusive inclusive boolean? #f]
+                    [#:literal literal boolean? #t]
+                    [#:strict strict boolean? #t])
+         Expr-ptr?]{
+  Each string split at every occurrence of @racket[by] (@tt{.str.split}), as a List of
+  strings; a null row, or a null separator, gives a null list. A string @racket[by] is the
+  separator itself; a column of separators is @racket[(col "by")]. The empty separator gives
+  the characters, and none for the empty string. With @racket[#:inclusive #t] each part keeps
+  the separator that ends it, and a trailing empty part is dropped, so the empty string gives
+  an empty list, or @racket[("")] under @racket[#:literal #f]. With @racket[#:literal #f],
+  @racket[by] is a regular expression in the Rust regex crate's syntax, compiled when the plan
+  runs: an invalid one raises, or, under @racket[#:strict #f], gives null rows;
+  @racket[#:strict] needs @racket[#:literal #f]. A series receiver comes with #431.
+
+  @examples[#:eval ev
+(define lines (dataframe ["s" (list "a b c" "" polars-null " a ")] ["by" '(" " "," " " "a")]))
+(select lines (str-split "s" " ") (alias (str-split "s" " " #:inclusive #t) "inclusive"))
+(select lines (alias (str-split "s" "") "chars") (alias (str-split "s" (col "by")) "by-column"))
+(select lines (str-split "s" "\\s+" #:literal #f)
+        (alias (str-split "s" "\\s+" #:literal #f #:inclusive #t) "inclusive"))
+(eval:error (str-split "s" 1))]}
+
+@deftogether[(@defproc[(str-split-exact [x col-expr/c]
+                                        [by (or/c string? Expr-ptr?)]
+                                        [n split-count/c]
+                                        [#:inclusive inclusive boolean? #f])
+                       Expr-ptr?]
+              @defproc[(str-splitn [x col-expr/c] [by (or/c string? Expr-ptr?)] [n split-count/c])
+                       Expr-ptr?])]{
+  Each string split at @racket[by] into a Struct of String fields @racket["field_0"],
+  @racket["field_1"], … (@tt{.str.split_exact}, @tt{.str.splitn}).
+  @racket[str-split-exact] gives the first @racket[n]@racket[+]1 parts of
+  @racket[(str-split x by #:inclusive inclusive)]; @racket[str-splitn] gives @racket[n] fields,
+  the last holding the rest of the string. A missing part is a null field, and a null row gives
+  a struct of null fields, never a null struct. @racket[(str-splitn x by 0)] has no fields.
+  @racket[unnest] turns the fields into columns, and @racket[struct-rename-fields] names them.
+  @racket[n] is at most 1024, since Polars allocates every field before it splits.
+
+  @examples[#:eval ev
+(define pairs (dataframe ["s" (list "a_1" "b" polars-null "c_2_x")]))
+(select pairs (str-split-exact "s" "_" 1))
+(~> pairs (select (str-split-exact "s" "_" 1)) (unnest "s"))
+(~> pairs (select (str-splitn "s" "_" 2)) (unnest "s"))
+(eval:error (str-split-exact "s" "_" -1))]}
+
+@defproc[(str-json-decode [x col-expr/c] [dtype json-decode-dtype/c]) Expr-ptr?]{
+  Each string parsed as one JSON value of @racket[dtype] (@tt{.str.json_decode}), which
+  @racket[series] and @racket[cast] spell. A null row, or the text @tt{null}, gives null; an
+  object's fields are matched by name, a missing one is null and an extra one is dropped. A
+  number that does not fit an integer @racket[dtype] gives null, and a float is truncated to
+  an integer one, as in Python. A scalar where a List is asked is a one-element list, and a
+  number or boolean where a String is asked is its text. Text that is not JSON raises when the
+  plan runs. A row that holds more or less than one value, or a raw NUL byte, raises
+  @tt{row i is not a single JSON value}, where Python 1.42.1 moves values between rows or
+  drops the text after the NUL; @tt{i} counts the rows the expression is given, so after a
+  @racket[filter] the rows kept, and in @racket[agg] over a plain column the frame's rows.
+  Other malformed text raises the parser's message, whose offset counts into the rows joined
+  as @tt{[r0,r1,...]}. @racket[dtype] has no Array and no binary leaf (Python panics), and a
+  datetime's zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
+  @racket["+00:00"], @racket["00:00"]): Polars decodes no other zone, and Python raises when
+  the plan runs. Python's @tt{Series.str.json_decode} infers the dtype; a series receiver
+  with inference comes with #431.
+
+  @examples[#:eval ev
+(define payloads
+  (dataframe [j (list "{\"a\":1,\"b\":true}" polars-null "{\"a\":2,\"b\":false,\"c\":0}")]))
+(select payloads (str-json-decode "j" '(struct [a i64] [b bool])))
+(select (dataframe [j '("[1,2]" "[]" "null")]) (str-json-decode "j" '(list i64)))
+(select (dataframe [j '("1" "[2,3]")]) (str-json-decode "j" '(list i64)))
+(select (dataframe [j '("1" "true" "\"x\"")]) (str-json-decode "j" 'str))
+(eval:error (select (dataframe [j '("{\"a\":")]) (str-json-decode "j" '(struct [a i64]))))
+(eval:error (~> (dataframe [g '(1 2 2)] [j '("1,2" "3" "4,5")])
+                (filter (= (col "g") 2))
+                (select (str-json-decode "j" 'i64))))
+(eval:error (str-json-decode "j" '(array i64 2)))
+(eval:error (str-json-decode "j" '(datetime microseconds "Europe/London")))]}
+
 @deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? Expr-ptr? string?)]
                                              [zone time-zone-name/c])
                        (or/c series? Expr-ptr?)]

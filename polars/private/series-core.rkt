@@ -8,7 +8,7 @@
                   enum-dtype? time-unit-symbol->code zoned-datetime-dtype?)
          (only-in polars/private/compat-ffi _c-string _c-string/null _rsstr define-compat)
          (only-in polars/private/dtype-spelling
-                  cast-target/c nested-dtype->text nested-dtype-spec?)
+                  cast-target/c dtype-spec->text nested-dtype-spec?)
          (only-in polars/private/dtype-text text->dtype)
          (only-in polars/private/owned Series-ptr? _Series-ptr _Series-ptr/null)
          (only-in polars/private/reason call/foreign-error call/polars-reason)
@@ -132,7 +132,7 @@
 
 (define (series-cast-nested who s dtype)
   (call/foreign-error who
-                      (lambda () (series-cast-text/raw s (nested-dtype->text dtype)))
+                      (lambda () (series-cast-text/raw s (dtype-spec->text dtype)))
                       "cannot cast to ~s" dtype))
 
 (define (series-cast-to who s dtype)

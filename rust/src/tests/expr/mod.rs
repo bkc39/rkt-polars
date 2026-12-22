@@ -9,6 +9,7 @@ mod meta;
 mod nested;
 mod selectors;
 mod sort;
+mod string_split;
 mod struct_results;
 mod structs;
 mod temporal;

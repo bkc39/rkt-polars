@@ -82,12 +82,9 @@
   (define-runtime-path guide-path "../../scribblings/guide/expressions.scrbl")
 
   (define run-guide
-    (make-runner
-     (filter (match-lambda [(list name _) (memq name '(weather result result2 families ages
-                                                                weather-by-day rank-pct
-                                                                favourites))])
-             (manual-definitions guide-path))
-     #:require '(gregor)))
+    (make-runner (manual-definitions guide-path '(weather-text weather result result2 families ages
+                                                   weather-by-day rank-pct favourites))
+                 #:require '(gregor)))
 
   (test-case "the guide's lists section gives what Python's lists_and_arrays.py does"
     (for ([row (in-list

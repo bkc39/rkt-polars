@@ -112,8 +112,7 @@ no @tt{pl.len()} (count a column instead).
 
 @examples[#:eval ev #:label #f
 (~> df
-    (with-columns decade
-                  (str-extract "name" "^(\\S+)"))
+    (with-columns decade (~> "name" (str-split " ") list-first))
     (select (exclude (all) "birthdate"))
     (group-by "decade")
     (agg (col "name")
@@ -121,9 +120,8 @@ no @tt{pl.len()} (count a column instead).
          (~> (col "height") mean (round #:decimals 2) (alias "avg_height"))))
 ]
 
-API gaps: upstream's @tt{str.split(" ").list.first()} needs @tt{str.split}
-(#414), so a regex @racket[str-extract] takes the first word; no
-@tt{name.prefix}.
+API gaps: no @tt{maintain_order} (#116), so row order differs from Python's;
+no @tt{name.prefix} (#51).
 
 @section[#:tag "gs-combining"]{Combining dataframes}
 

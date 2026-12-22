@@ -38,6 +38,7 @@
  str-strip-chars str-strip-prefix str-strip-suffix str-replace str-replace-all
  str-len-bytes str-len-chars str-head str-tail str-slice
  str-find str-find-literal str-count-matches str-extract str-extract-groups
+ str-split str-split-exact str-splitn str-json-decode
  str->date str->time str->datetime
  list-len list-sum list-mean list-min list-max list-n-unique
  list-get list-first list-last list-head list-tail list-slice

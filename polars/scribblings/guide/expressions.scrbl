@@ -262,18 +262,19 @@ namespace has.
 @subsection[#:tag "lists-creating"]{Programmatically creating lists}
 
 Weather stations record a temperature, or an error code when a reading
-fails. API gap: no @tt{str.split} yet (#414), so the readings are built as
-lists rather than split from strings.
+fails. @racket[str-split] turns each string of readings into a list.
 
 @examples[#:eval ev #:label #f
-(define weather
+(define weather-text
   (dataframe
    [station (for/list ([i (in-range 1 6)]) (format "Station ~a" i))]
-   [temperatures '(("20" "5" "5" "E1" "7" "13" "19" "9" "6" "20")
-                   ("18" "8" "16" "11" "23" "E2" "8" "E2" "E2" "E2" "90" "70" "40")
-                   ("19" "24" "E9" "16" "6" "12" "10" "22")
-                   ("E2" "E0" "15" "7" "8" "10" "E1" "24" "17" "13" "6")
-                   ("14" "8" "E0" "16" "22" "24" "E1"))]))
+   [temperatures '("20 5 5 E1 7 13 19 9 6 20"
+                   "18 8 16 11 23 E2 8 E2 E2 E2 90 70 40"
+                   "19 24 E9 16 6 12 10 22"
+                   "E2 E0 15 7 8 10 E1 24 17 13 6"
+                   "14 8 E0 16 22 24 E1")]))
+weather-text
+(define weather (with-columns weather-text (str-split "temperatures" " ")))
 weather
 (explode weather "temperatures" #:empty-as-null #f)
 ]
@@ -514,6 +515,125 @@ restarts once the last categorical column is gone. API gap: no
 (define cat-bears (series '(Polar Panda Brown Brown Polar) #:dtype 'categorical))
 (define cat2-series (series '(Panda Brown Brown Polar Polar) #:dtype 'categorical))
 (ref (vstack (dataframe cat-bears) (dataframe cat2-series)) 0)
+]
+
+@section[#:tag "expressions-structs"]{Structs}
+
+A Struct column holds a record per row: named fields, each of its own data
+type. A Struct cell reads back as an immutable hash, where Python gives a
+dict.
+
+@examples[#:eval ev #:label #f
+(define ratings
+  (dataframe
+   [Movie '("Cars" "IT" "ET" "Cars" "Up" "IT" "Cars" "ET" "Up" "Cars")]
+   [Theatre '("NE" "ME" "IL" "ND" "NE" "SD" "NE" "IL" "IL" "NE")]
+   [Avg_Rating '(4.5 4.4 4.6 4.3 4.8 4.7 4.5 4.9 4.7 4.6)]
+   [Count '(30 27 26 29 31 28 28 26 33 28)]))
+ratings
+]
+
+@subsection[#:tag "structs-encountering"]{Encountering the data type Struct}
+
+@racket[value-counts] gives a Struct per distinct value: the value and its
+count.
+
+@examples[#:eval ev #:label #f
+(select ratings (value-counts "Theatre" #:sort #t))
+]
+
+@racket[unnest] turns the fields into columns. An expression gives one
+column, so a result of several columns comes as a Struct.
+
+@examples[#:eval ev #:label #f
+(~> ratings (select (value-counts "Theatre" #:sort #t)) (unnest "Theatre"))
+]
+
+@subsection[#:tag "structs-inferring"]{Inferring the data type Struct from dictionaries}
+
+A hash has no order, so without @racket[#:dtype] the fields are sorted by
+name; Python takes the first dict's order.
+
+@examples[#:eval ev #:label #f
+(define rating-series
+  (series (list (hash "Movie" "Cars" "Theatre" "NE" "Avg_Rating" 4.5)
+                (hash "Movie" "Toy Story" "Theatre" "ME" "Avg_Rating" 4.9))
+          #:name "ratings"
+          #:dtype '(struct [Movie str] [Theatre str] [Avg_Rating f64])))
+rating-series
+]
+
+A key a hash lacks is a null field. API gap: @racket[series] has no
+@tt{strict}, so a String @racket["4.7"] beside a Float64 is refused where
+Python widens the field to String.
+
+@examples[#:eval ev #:label #f
+(series (list (hash "Movie" "Cars" "Theatre" "NE" "Avg_Rating" 4.5)
+              (hash "Mov" "Toy Story" "Theatre" "ME" "Avg_Rating" 4.9)
+              (hash "Movie" "Snow White" "Theatre" "IL" "Avg_Rating" 4.7))
+        #:name "ratings")
+(eval:error (series (list (hash "Avg_Rating" 4.5) (hash "Avg_Rating" "4.7")) #:name "ratings"))
+]
+
+@subsection[#:tag "structs-extracting"]{Extracting individual values of a Struct}
+
+API gap: @racket[struct-field] takes no series (#431), so the series is
+made a frame.
+
+@examples[#:eval ev #:label #f
+(select (dataframe rating-series) (struct-field "ratings" "Movie"))
+]
+
+@subsection[#:tag "structs-renaming"]{Renaming the fields of a Struct}
+
+@examples[#:eval ev #:label #f
+(define renamed
+  (select (dataframe rating-series)
+          (struct-rename-fields "ratings" '("Film" "State" "Value"))))
+renamed
+(unnest renamed "ratings")
+]
+
+@subsection[#:tag "structs-use-cases"]{Practical use-cases of Struct columns}
+
+@subsubsection[#:tag "structs-duplicates"]{Identifying duplicate rows}
+
+@racket[as-struct] makes one column of several, so @racket[is-duplicated]
+finds the rows whose movie and theatre recur; @racket[is-unique] finds the
+others.
+
+@examples[#:eval ev #:label #f
+(filter ratings (is-duplicated (as-struct "Movie" "Theatre")))
+]
+
+@subsubsection[#:tag "structs-ranking"]{Multi-column ranking}
+
+A Struct ranks by its first field, then the next.
+
+@examples[#:eval ev #:label #f
+(~> ratings
+    (with-columns (~> (as-struct "Count" "Avg_Rating")
+                      (rank #:method 'dense #:descending #t)
+                      (over "Movie" "Theatre")
+                      (alias "Rank")))
+    (filter (is-duplicated (as-struct "Movie" "Theatre"))))
+]
+
+@subsection[#:tag "structs-multi-column"]{Using multiple columns in a single expression}
+
+API gap: no @tt{map_elements}. A loop over the Struct's cells runs a Racket
+function on each row's fields.
+
+@examples[#:eval ev #:label #f
+(define (ack m n)
+  (cond [(zero? m) (add1 n)]
+        [(zero? n) (ack (sub1 m) 1)]
+        [else (ack (sub1 m) (ack m (sub1 n)))]))
+(define args (dataframe [m '(0 0 0 1 1 1 2)] [n '(2 3 4 1 2 3 1)]))
+(hstack args
+        (series (for/list ([mn (in-series (~> args (select (as-struct "m" "n")) (ref "m")))])
+                  (ack (hash-ref mn "m") (hash-ref mn "n")))
+                #:name "ack"))
 ]
 
 @section[#:tag "expressions-window"]{Window functions}

@@ -11,7 +11,7 @@
          (only-in polars/private/foreign
                   ->compat-dtype _CompatDType _c-string _rsstr _rsstr-list call/foreign-error
                   datetime-zone/c enum-dtype? time-unit-symbol->code zoned-datetime-dtype?)
-         (only-in polars/private/dtype-spelling nested-dtype->text nested-dtype-spec?)
+         (only-in polars/private/dtype-spelling dtype-spec->text nested-dtype-spec?)
          (only-in polars/private/resource _str _str-list)
          (for-syntax racket/base racket/syntax))
 
@@ -265,7 +265,7 @@
   (cond
     [(nested-dtype-spec? dtype)
      (call/foreign-error who
-                         (lambda () (expr-cast-text/raw e (nested-dtype->text dtype)))
+                         (lambda () (expr-cast-text/raw e (dtype-spec->text dtype)))
                          "cannot cast to ~s" dtype)]
     [(enum-dtype? dtype)
      (call/foreign-error who
