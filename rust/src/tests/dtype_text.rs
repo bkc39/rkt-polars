@@ -389,6 +389,48 @@ fn a_cast_that_changes_the_container_casts_the_leaves() {
     }
 }
 
+/// Upstream's strict check reads the elements an Array keeps below a null row
+/// as failures.
+#[test]
+fn a_strict_cast_of_nested_arrays_keeps_a_null_row() {
+    let list = |inner| DataType::List(Box::new(inner));
+    let pair = |inner| DataType::Array(Box::new(inner), 2);
+    let row = Series::new("".into(), &[1i64, 2]).implode().unwrap();
+    let mut rows = row.clone().into_series();
+    rows.append(&row.into_series()).unwrap();
+    let ints = DataType::Int64;
+    let floats = DataType::Float64;
+    let sources = [
+        list(list(ints.clone())),
+        list(pair(ints.clone())),
+        pair(list(ints.clone())),
+        pair(pair(ints)),
+    ];
+    let targets = [
+        list(list(floats.clone())),
+        list(pair(floats.clone())),
+        pair(list(floats.clone())),
+        pair(pair(floats)),
+    ];
+    for cells in [[Some(rows.clone()), None], [None, Some(rows)]] {
+        let nested = Series::new("s".into(), &cells);
+        for source in &sources {
+            let from = nested.strict_cast(source).unwrap();
+            for target in &targets {
+                let out = from.strict_cast(target);
+                let out = out.unwrap_or_else(|e| {
+                    panic!("{source:?} to {target:?}: {e}")
+                });
+                assert_eq!(out.dtype(), target);
+                assert_eq!(out.null_count(), 1);
+                let shown = out.strict_cast(&targets[0]).unwrap();
+                let want = nested.strict_cast(&targets[0]).unwrap();
+                assert!(shown.equals_missing(&want), "{source:?}");
+            }
+        }
+    }
+}
+
 fn null_frame() -> DataFrame {
     DataFrame::new_infer_height(vec![Series::new_null("n".into(), 2).into()])
         .unwrap()
