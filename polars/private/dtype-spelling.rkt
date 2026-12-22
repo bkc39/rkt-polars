@@ -10,8 +10,9 @@
                   zoned-datetime-dtype?)
          (only-in polars/private/dtype-text dtype->text map-dtype-elements))
 
-(provide canonical-element cast-spelling? cast-target/c dtype-aliases dtype-spec? flat-dtype-spec?
-         nested-dtype? nested-dtype-spec? nested-dtype-spec/c normalize-dtype text-cast?
+(provide canonical-element cast-spelling? cast-target/c decimal-spec/c dtype-aliases dtype-spec?
+         flat-dtype-spec? nested-dtype? nested-dtype-spec? nested-dtype-spec/c normalize-dtype
+         text-cast?
          (contract-out [dtype-spec->text (-> cast-spelling/c string?)]))
 
 (define dtype-aliases

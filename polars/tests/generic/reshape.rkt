@@ -145,7 +145,7 @@
   (check-equal? (series-cells (p/ (cast (series '(1 2 4)) 'f64))) '(1.0 0.5 0.25))
   (let ([d (with-columns frame (contracted:cast "score" 'f32))])
     (check-equal? (dtype (ref d #:columns "score")) 'float32))
-  (check-exn #rx"^cast: contract violation\n  expected: \\(or/c dtype-spec\\? \\(quote binary\\)"
+  (check-exn #rx"^cast: contract violation\n  expected: \\(or/c dtype-spec\\? decimal-spec/c \\(quote binary\\)"
              (lambda () (contracted:cast (series '(1 2 3)) 'f65)))
   (check-exn #rx"^cast: contract violation\n  expected: \\(or/c Expr-ptr\\? series\\? string\\?\\)"
              (lambda () (contracted:cast 5 'f64)))
