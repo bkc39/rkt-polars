@@ -2439,6 +2439,33 @@ stations
         (alias (list-n-unique "temps") "distinct"))
 (eval:error (select weather (list-len "city")))]}
 
+@deftogether[(@defproc[(list-median [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-std [x col-expr/c] [#:ddof ddof uint8/c 1]) Expr-ptr?]
+              @defproc[(list-var [x col-expr/c] [#:ddof ddof uint8/c 1]) Expr-ptr?])]{
+  The median, standard deviation or variance of each list
+  (@tt{.list.median}, @tt{.list.std}, @tt{.list.var}). Nulls are skipped, and
+  a list with none left gives null, as does one of @racket[ddof] values or
+  fewer for the last two.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-median "temps") "median")
+        (alias (list-std "temps") "std")
+        (alias (list-var "temps" #:ddof 0) "var"))
+(eval:error (list-std "temps" #:ddof -1))]}
+
+@deftogether[(@defproc[(list-arg-min [x col-expr/c]) Expr-ptr?]
+              @defproc[(list-arg-max [x col-expr/c]) Expr-ptr?])]{
+  The index of each list's least or greatest element (@tt{.list.arg_min},
+  @tt{.list.arg_max}), the first of equal ones, for @racket[list-get]; null
+  when it has none. Among nested lists a null counts as the least.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-arg-min "temps") "min")
+        (alias (list-arg-max "temps") "max"))
+(eval:error (select weather (list-arg-min "city")))]}
+
 @deftogether[(@defproc[(list-get [x col-expr/c]
                                  [index (or/c int64/c col-expr/c)]
                                  [#:null-on-oob null-on-oob boolean? #f])
@@ -2538,6 +2565,29 @@ stations
         (alias (list-n-unique "tags") "n"))
 (eval:error (select weather (list-sort "city")))]}
 
+@deftogether[(@defproc[(list-shift [x col-expr/c] [n (or/c int64/c col-expr/c) 1])
+                       Expr-ptr?]
+              @defproc[(list-diff [x col-expr/c]
+                                  [#:n n int64/c 1]
+                                  [#:null-behavior null-behavior (or/c 'ignore 'drop) 'ignore])
+                       Expr-ptr?])]{
+  @racket[list-shift] moves each list's elements @racket[n] places towards
+  its end, or its start when negative, and fills with nulls
+  (@tt{.list.shift}); a string names a column of shifts, and a null one makes
+  its row null. @racket[list-diff] subtracts from each element the one
+  @racket[n] before it (@tt{.list.diff}); the @racket[n] without one are
+  null, or absent with @racket[#:null-behavior 'drop]. Differences of dates
+  and datetimes are durations.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-shift "temps") "shifted")
+        (alias (list-shift "temps" -1) "back"))
+(select weather
+        (alias (list-diff "temps") "diff")
+        (alias (list-diff "temps" #:null-behavior 'drop) "dropped"))
+(eval:error (list-shift "temps" 1.5))]}
+
 @defproc[(list-join [x col-expr/c]
                     [separator (or/c string? Expr-ptr?)]
                     [#:ignore-nulls ignore-nulls boolean? #t])
@@ -2570,6 +2620,28 @@ stations
 (select weather (list-eval "temps" (filter (element) (> (element) 5))))
 (eval:error (select weather (element)))
 (eval:error (select weather (list-eval "temps" (col "city"))))]}
+
+@deftogether[(@defproc[(list-agg [x col-expr/c] [evaluation Expr-ptr?]) Expr-ptr?]
+              @defproc[(list-filter [x col-expr/c] [predicate Expr-ptr?]) Expr-ptr?]
+              @defproc[(list-item [x col-expr/c] [#:allow-empty allow-empty boolean? #f])
+                       Expr-ptr?])]{
+  @racket[list-agg] runs @racket[evaluation] over each list's elements,
+  @racket[(element)], and gives its value (@tt{.list.agg}), where
+  @racket[list-eval] gives a list of it. An @racket[evaluation] that is not
+  one value gives a list. @racket[list-filter] keeps the elements for which
+  @racket[predicate] is true (@tt{.list.filter}); it is
+  @racket[(list-eval x (filter (element) predicate))]. @racket[list-item] is
+  the only element of each list (@tt{.list.item}): a longer list raises when
+  the plan runs, and so does an empty one unless @racket[#:allow-empty #t]
+  makes it null.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-agg "temps" (- (max (element)) (min (element)))) "range")
+        (alias (list-filter "temps" (> (element) 5)) "warm"))
+(select weather (~> "temps" (list-filter (> (element) 21)) (list-item #:allow-empty #t)))
+(eval:error (select weather (list-item "temps")))
+(eval:error (select weather (list-filter "temps" (element))))]}
 
 @deftogether[(@defproc[(arr-len [x col-expr/c]) Expr-ptr?]
               @defproc[(arr-sum [x col-expr/c]) Expr-ptr?]
@@ -3368,7 +3440,7 @@ dtype but a struct with no fields; NDJSON keeps lists and structs and reads
 an Array back as a List. Values read back as in @secref["ref-series-convert"].
 @racket[as-struct], @racket[concat-list] and @racket[implode] build one from
 flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
-from @racket[list-len] to @racket[list-eval] work on the lists of a List
+from @racket[list-len] to @racket[list-item] work on the lists of a List
 column, those from @racket[arr-len] to @racket[arr->list] on the arrays of an
 Array column, and those from @racket[struct-field] to
 @racket[name-suffix-fields] on the fields of a Struct column. The arithmetic

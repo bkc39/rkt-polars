@@ -144,10 +144,17 @@ fields; `TrueDivide`, which Python's `/` builds, is upstream's. For #446,
 polars-compute's `f64_to_dec128` (F-D1) checks the scaled value against the
 precision: upstream, and Python 1.42.1, check the unscaled one, so a float
 between 10^(p-s) and 10^p decoded to a decimal outside its precision, and a
-non-strict cast of it raised for the whole column instead of giving null. Its polars-expr
-and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
-flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
-`polars/native-libs/BUILDING.md` has the mechanics.
+non-strict cast of it raised for the whole column instead of giving null. For
+#431, `list.agg` (and `arr.agg`) of a literal gives one value per list
+(F-A1, polars-expr's `eval.rs`), where upstream gives one per element or
+panics; `deposit` puts null rows back in a Null (F-A2) and a Struct (F-A3)
+column, where upstream panics; `diff` with `'drop` past a series' end drops
+every element (F-A4), where upstream raises; and `list.diff` gives the dtype
+its schema names for an all-null, empty or Decimal column (F-A5). Its
+polars-expr and polars-parquet also carry upstream fixes (the `SortExpr` and
+`write-parquet` facts). The `polars-fork` flake check holds `Cargo.toml` and
+`Cargo.lock` to the one rev, and `polars/native-libs/BUILDING.md` has the
+mechanics.
 
 The published package is the **`polars/` subdirectory** (the catalog source is
 this repo with `?path=polars`). Package metadata lives in `polars/info.rkt`,
@@ -397,7 +404,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   verbs (`lazyframe_explode`, `lazyframe_unnest`, `expr_explode`,
   `expr_implode`, `expr_as_struct`, `expr_concat_list`, `series_explode`,
   `series_implode`), the list namespace (`expr_element`,
-  `expr_list_{eval,agg,len,sum,mean,min,max,get,slice,tail,contains,sort,join}`)
+  `expr_list_{eval,agg,item,len,sum,mean,min,max,median,std,var,arg_min,arg_max}`,
+  `expr_list_{get,slice,tail,shift,diff,contains,sort,join}`)
   and the element reductions it is composed with (`expr_unique`,
   `expr_bool_any`, `expr_bool_all`), the array namespace
   (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
@@ -1525,14 +1533,24 @@ it. Racket side: `define-compat` with `#:c-id`.
   `list-head` are `get` and `slice`. `list-sum` of Int8, Int16, UInt8 or
   UInt16 elements is Int64, and `list-n-unique` counts null as a value. Polars
   evaluates a nested `list-eval` by recursion: about 250 levels overflow the
-  stack and end the process, as in Python. `list-agg` and the rest of Python's
-  namespace are #431. Our fork fixes four of Polars' faults (#430), and the
+  stack and end the process, as in Python. `list-filter` is `list.eval` of a
+  filter, as Python's is, so its errors say `list.eval`, and `list-item` is
+  `list.agg` of `item`. An integer literal in `list-agg` is Int32, as in
+  Python. `list-arg-min` over nested lists counts a null inner list as the
+  least, `list-std` of dates is null Float64 though the lazy schema names a
+  temporal dtype, and `list-diff` of a UInt64 above 2^63-1 is null, all as in
+  Python. `list-agg` of `(std (element) #:ddof 0)` over a list of one null is
+  0.0, as in Python, where `list-std` gives null. Our fork fixes Polars'
+  faults here (#430, #431: F-A1 to F-A5, the fork paragraph), and the
   parity table, `list-namespace-expected.rktd`, asserts the right result where
   Python's differs: `list-min` and `list-max` compare categories by name, not
   code; `list-contains` of a list or struct beside a null row gives null, and
   of a null one-row item under `#:nulls-equal #f` gives all null, where
   upstream panics; `list-get` at -2^63 is out of bounds, where upstream
-  panics; and `list-join` broadcasts one row over several separators, where
+  panics; `list-agg` of a literal, and of an aggregate over Null or Struct
+  elements beside a null row, gives a value per list; `list-diff` with
+  `'drop` past a list's end gives `()`, and of all-null rows its schema's
+  dtype; and `list-join` broadcasts one row over several separators, where
   upstream keeps only the first.
 - The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns, on
   an expression or a column name; `struct-fields` and `struct-unnest` also take

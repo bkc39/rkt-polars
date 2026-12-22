@@ -74,7 +74,38 @@
                   [(select weather (list-eval "temps" (rank (element) #:descending #t)))
                    (("temps" (list float64) ((2.0 1.0 ,N) (2.0 1.0) ())))]
                   [(select weather (list-eval "temps" (filter (element) (> (element) 5))))
-                   (("temps" (list int64) ((7) (21 25) ())))]))])
+                   (("temps" (list int64) ((7) (21 25) ())))]
+                  [(select weather
+                           (alias (list-median "temps") "median")
+                           (alias (list-std "temps") "std")
+                           (alias (list-var "temps" #:ddof 0) "var"))
+                   (("median" float64 (5.0 23.0 ,N))
+                    ("std" float64 (2.8284271247461903 2.8284271247461903 ,N))
+                    ("var" float64 (4.0 4.0 ,N)))]
+                  [(select weather
+                           (alias (list-arg-min "temps") "min")
+                           (alias (list-arg-max "temps") "max"))
+                   (("min" uint32 (0 0 ,N))
+                    ("max" uint32 (1 1 ,N)))]
+                  [(select weather
+                           (alias (list-shift "temps") "shifted")
+                           (alias (list-shift "temps" -1) "back"))
+                   (("shifted" (list int64) ((,N 3 7) (,N 21) ()))
+                    ("back" (list int64) ((7 ,N ,N) (25 ,N) ())))]
+                  [(select weather
+                           (alias (list-diff "temps") "diff")
+                           (alias (list-diff "temps" #:null-behavior 'drop) "dropped"))
+                   (("diff" (list int64) ((,N 4 ,N) (,N 4) ()))
+                    ("dropped" (list int64) ((4 ,N) (4) ())))]
+                  [(select weather
+                           (alias (list-agg "temps" (- (max (element)) (min (element)))) "range")
+                           (alias (list-filter "temps" (> (element) 5)) "warm"))
+                   (("range" int64 (4 4 ,N))
+                    ("warm" (list int64) ((7) (21 25) ())))]
+                  [(select weather (~> "temps"
+                                       (list-filter (> (element) 21))
+                                       (list-item #:allow-empty #t)))
+                   (("temps" int64 (,N 25 ,N)))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))
@@ -82,7 +113,7 @@
   (define-runtime-path guide-path "../../scribblings/guide/expressions.scrbl")
 
   (define run-guide
-    (make-runner (manual-definitions guide-path '(weather-text weather result result2 families ages
+    (make-runner (manual-definitions guide-path '(weather-text weather result result2 families
                                                    weather-by-day rank-pct favourites))
                  #:require '(gregor)))
 
@@ -139,8 +170,12 @@
                                                        #:descending #t)
                                               (struct-field "name")))
                                (alias "names_by_age"))
-                           (alias (list-min ages) "min_age")
-                           (alias (list-max ages) "max_age"))
+                           (~> "children"
+                               (list-agg (min (struct-field (element) "age")))
+                               (alias "min_age"))
+                           (~> "children"
+                               (list-agg (max (struct-field (element) "age")))
+                               (alias "max_age")))
                    (("names_by_age" (list string)
                                     (("Averill" "Anne") ("Brandon" "Branson" "Brooke") ("Camila")
                                      ("Dina" "Doyle" "Dennis")))
@@ -180,7 +215,13 @@
                         (list-sort "city")
                         (list-join "temps" "-")
                         (element)
-                        (list-eval "temps" (col "city"))))])
+                        (list-eval "temps" (col "city"))
+                        (list-arg-min "city")
+                        (list-item "temps")
+                        (list-filter "temps" (element))))])
       (check-exn (regexp (who-prefix 'select)) (lambda () (run `(select weather ,e)))
                  (format "~s" e)))
-    (check-exn (contract-violation-of 'list-head) (lambda () (run '(list-head "temps" -1))))))
+    (for ([form (in-list '((list-head "temps" -1)
+                           (list-std "temps" #:ddof -1)
+                           (list-shift "temps" 1.5)))])
+      (check-exn (contract-violation-of (car form)) (lambda () (run form)) (format "~s" form)))))
