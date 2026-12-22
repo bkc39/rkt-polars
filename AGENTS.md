@@ -1227,7 +1227,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   `scripts/operand-audit-deviations.rkt` records ours, for each row where it
   differs, in `polars/tests/generic/operand-deviations.rktd`, under the first
   class of `polars/tests/generic/operand-audit-classes.rkt` that holds;
-  `operand-audit-table.rkt` beside it reads both records, and the library
+  `operand-audit-table.rkt` beside it reads both records,
+  `operand-audit-record.rkt` holds what this audit and the nested one share
+  (the record format, the checks and the recorder's verdict), and the library
   requires none of them. Each class is a predicate on the row, Python's
   outcome (with its expression and `//` forms) and ours, which says what
   kind of outcome the class admits; the record, not the predicate, says
@@ -1247,6 +1249,27 @@ it. Racket side: `define-compat` with `#:c-id`.
   forged-outcome row in the test that the predicate refuses). On a row not
   recorded, fix ours, or rerun with `--accept` and review the diff of the
   recorded rows and the class counts it prints.
+- The rows with a List, Array or Struct operand (#443) are a second audit with
+  records of its own, so a change to one leaves the other's alone:
+  `scripts/operand-audit-nested-expected.py` writes Python's outcomes to
+  `operand-audit-nested.rktd`, the same recorder ours to
+  `operand-deviations-nested.rktd` (one run, and one `--accept`, does both
+  audits), and `operand-audit-nested.rkt`, `-nested-table.rkt` and
+  `-nested-classes.rkt` read, run and classify them. Its fixtures have three
+  rows with lists of unequal length, or one row, which broadcasts. Beside the
+  flat audit's `series`, `right` and `left`, a side can be `columns` (two
+  columns in `select`, a one-row fixture read by `first`), `column-right` or
+  `column-left` (a column and a literal), since struct operands behave
+  differently in an expression. The operands are chosen, not a full product:
+  the script's `PAIRS`, `MASK_PAIRS` and label lists say which. A row's `leaves`
+  form is Python's `list.eval` or `arr.eval` of the operator, the flat
+  column's outcome over the leaves, and the `leaf-dtype` and `leaf-wraps`
+  classes admit only that. A class named `fault-<issue>` holds rows ours gets
+  wrong; fixing the issue empties it, so rerun with `--accept` and delete it.
+  `+`, `-`, `*` and `mod` of two `(list null)` series, or of a
+  `(list boolean)` one and `polars-null`, panic inside Polars in Python and
+  in ours, which raises the panic as its reason; the test holds our panics to
+  exactly Python's rows.
 - Eager reductions on a series return what Python 1.42.1's do (owner's
   decision, 2026-10-16; before it the typed paths gave `#f`): `polars-null`
   where the reduction is undefined (`mean`, `min`, `max`, `std`, `var` of an
@@ -1478,8 +1501,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   leaf dtype and keeps only the flat table's `refuse` and
   `checked-expression`, so an eager integer past the leaf's range is checked
   over the exploded leaves (`series-extremes`) and refused as beside the
-  flat series; the operand audit has no nested-operand rows yet (#443). A
-  Racket list beside a series stays refused, as Python refuses a list. `/`
+  flat series; the nested operand audit (#443) holds every row to Python's
+  outcome or a recorded one. A Racket list or hash beside a series stays
+  refused, as Python refuses one under every operator but `=` and `!=`. `/`
   is true division with float leaves, unlike the flat integer `/` (#65),
   since flooring needs dtypes the plan does not know; `quotient_field`
   declares the float leaves Polars' `a / b` produces, where it declares the
@@ -1823,7 +1847,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`tests/foreign.rkt`, `tests/expr.rkt`), but `compat-dtype.rkt` and
   `reason.rkt`, which have their own. Three have no library counterpart:
   `generic/csv-options.rkt`, `generic/verb-errors.rkt` and
-  `generic/operand-audit.rkt`; `scribblings/utils.rkt` tests the manual's
+  `generic/operand-audit.rkt` (with `generic/operand-audit-nested.rkt`); `scribblings/utils.rkt` tests the manual's
   helpers in `polars/scribblings/utils.rkt`. No module under `polars/private/` has a `test`
   submodule: the `no-inline-tests` gate (`scripts/no-inline-tests.sh`, a flake
   check and CI's Lint job) fails on one; it is a grep, which a form split
@@ -1840,8 +1864,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   provides those, only what a test uses; never `require/expose`. The test-only
   helpers, which test no module, live there too: `test-helpers.rkt`,
   `gc-pressure.rkt`, `generic/test-fixtures.rkt` (its `test` submodule holds
-  the reader checks), `generic/operand-audit-table.rkt` and
-  `generic/operand-audit-classes.rkt`. The `test` blocks of one file
+  the reader checks), `generic/operand-audit-record.rkt` and the
+  `-table.rkt` and `-classes.rkt` of each operand audit. The `test` blocks of one file
   **merge**: a definition name used in one block collides with the same name
   in another. Rust tests live in `rust/src/tests/`.
 - `raco test -e --timeout 600 -c polars` (Racket), `raco test -y -e user-guide` (the
