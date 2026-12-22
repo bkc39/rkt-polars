@@ -4,8 +4,8 @@
   (require rackunit
            (only-in racket/contract/base contract-name)
            (only-in polars/private/io-contracts
-                    column-index/c column-name/c distinct-names? distinct? given positive-size/c
-                    row-index/c size-max size/c))
+                    column-index/c column-name/c columns->arguments columns/c distinct-names?
+                    distinct? given positive-size/c row-index/c size-max size/c))
 
   (check-true (row-index/c 0))
   (check-true (row-index/c (sub1 (expt 2 32))))
@@ -20,6 +20,14 @@
   (check-true (column-name/c "a\u0000b"))
   (check-false (column-name/c 'a))
   (check-false (column-name/c #"a"))
+  (for ([columns (list #f '() '("a") '(0 -1) (list (- (expt 2 63))))])
+    (check-true (columns/c columns) (format "~s" columns)))
+  (for ([columns (list '("a" "a") '(0 0) '("a" 0) "a" 0 '(1.0) (list (expt 2 63)) '(a))])
+    (check-false (columns/c columns) (format "~s" columns)))
+  (check-equal? (contract-name columns/c) 'columns/c)
+  (for ([columns '(#f () ("a") (0 -1))]
+        [arguments '((0 () ()) (1 () ()) (1 ("a") ()) (2 () (0 -1)))])
+    (check-equal? (call-with-values (lambda () (columns->arguments columns)) list) arguments))
   (check-true (distinct? '(1 2 3)))
   (check-false (distinct? '("a" "b" "a")))
   (check-true (distinct-names? '(("a" . 1) ("b" . 1))))

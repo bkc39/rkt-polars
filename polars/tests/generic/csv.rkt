@@ -78,8 +78,8 @@
       ((#:quote-char . #\') (#:eol-char . #\'))
       ((#:skip-rows . 1) (#:skip-lines . 1))))
   (define bad-columns
-    '((#:columns . ("a" "a")) (#:columns . (0 0)) (#:columns . ("a" 0)) (#:columns . (-1))
-      (#:columns . "a")))
+    `((#:columns . ("a" "a")) (#:columns . (0 0)) (#:columns . ("a" 0)) (#:columns . (1.0))
+      (#:columns . (,(expt 2 63))) (#:columns . "a") (#:columns . 0)))
   (for ([reader (in-list csv-readers)]
         [name '(read-csv scan-csv dataframe-read-csv lazyframe-scan-csv)])
     (check-exn (contract-violation-of name) (lambda () (reader 'sym)))
