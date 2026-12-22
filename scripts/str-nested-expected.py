@@ -69,6 +69,11 @@ FRAMES = {
     "blank": texts(""),
     "comma-row": texts("1,2", "3"),
     "torn": texts('"a', 'b"'),
+    "nul-number": texts("1\x002", "3"),
+    "nul-bool": texts("true\x00false", "true"),
+    "nul-list": texts("[1\x002,3]"),
+    "zulu-stamps": texts('"2024-01-02T03:04:05Z"'),
+    "durations": texts("1000", "-5"),
 }
 FRAMES["stacked"] = pl.concat([frame("s", ["a b"]), frame("s", ["c", None])], rechunk=False)
 FRAMES["json-stacked"] = pl.concat([texts("1"), texts("2", None)], rechunk=False)
@@ -158,9 +163,20 @@ SELECTIONS = [
     ("jd-stacked", "json-stacked", J.json_decode(I64)),
     ("jd-empty-frame", "no-json", J.json_decode(A)),
     ("jd-named-zone-raises", "no-json", J.json_decode(pl.Datetime("us", "Europe/London"))),
+    ("jd-nested-named-zone-raises", "no-json",
+     J.json_decode(pl.List(pl.Datetime("ms", "Etc/UTC")))),
+    ("jd-utc-zone", "zulu-stamps", J.json_decode(pl.Datetime("us", "UTC"))),
+    ("jd-utc-lowercase", "zulu-stamps", J.json_decode(pl.Datetime("ms", "utc"))),
+    ("jd-utc-offset", "zulu-stamps", J.json_decode(pl.Datetime("ns", "+00:00"))),
+    ("jd-utc-bare-offset", "zulu-stamps", J.json_decode(pl.Datetime("ms", "00:00"))),
+    ("jd-duration", "durations", J.json_decode(pl.Duration)),
+    ("jd-list-of-duration", "durations", J.json_decode(pl.List(pl.Duration))),
     ("jd-blank-row", "blank", J.json_decode(I64)),
     ("jd-comma-row", "comma-row", J.json_decode(I64)),
     ("jd-torn-rows", "torn", J.json_decode(pl.String)),
+    ("jd-nul-in-number-raises", "nul-number", J.json_decode(I64)),
+    ("jd-nul-in-bool-raises", "nul-bool", J.json_decode(pl.Boolean)),
+    ("jd-nul-in-list-raises", "nul-list", J.json_decode(pl.List(I64))),
 ]
 
 

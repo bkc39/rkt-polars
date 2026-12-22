@@ -12,8 +12,7 @@
 
 (provide cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype? nested-dtype-spec?
          nested-dtype-spec/c normalize-dtype
-         (contract-out [dtype-spec->text (-> dtype-spec? string?)]
-                       [nested-dtype->text (-> nested-dtype-spec? string?)]))
+         (contract-out [dtype-spec->text (-> (or/c dtype-spec? 'duration) string?)]))
 
 (define dtype-aliases
   (for/fold ([aliases dtype-short-names])
@@ -87,6 +86,3 @@
 
 (define (dtype-spec->text dtype)
   (dtype->text (canonical-element dtype)))
-
-(define (nested-dtype->text dtype)
-  (dtype-spec->text dtype))

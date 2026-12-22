@@ -129,12 +129,16 @@ a stacked Array column keeps its dtype (upstream 816ca806, cherry-picked).
 polars-json refuses a Binary field instead of panicking. `struct-field` and
 `struct-unnest` no longer panic on a field literally named `*` or `^...$`;
 `"*"` is still the wildcard. For #414, polars-ops' `json_decode` (F-J1)
-refuses a row that is not exactly one JSON value, "row i is not a single
-JSON value", and checks that it gives one row per row: upstream parses the
-rows joined as one JSON array, so a row `1,2` becomes two rows, torn rows
-`"a` and `b"` join into one with the rest shifted, and a blank row
-disappears, as in Python 1.42.1. Its polars-expr and polars-parquet also
-carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
+checks that it gives one row per row: upstream parses the rows joined as one
+JSON array, so a row `1,2` becomes two rows, torn rows `"a` and `b"` join
+into one with the rest shifted, a blank row disappears, and the text after a
+raw NUL byte is dropped, as in Python 1.42.1. A row with a top-level comma,
+an unbalanced bracket or quote, no value, or a raw NUL byte (fork 080ab4b)
+raises "row i is not a single JSON value", `i` counting the rows of the
+column the expression is given (after a filter, the rows kept); other text
+that is not one value, such as `1 2`, raises simd_json's own message, whose
+`character N` counts into the joined `[r0,r1,...]` buffer. Its polars-expr
+and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
 
@@ -1571,11 +1575,15 @@ it. Racket side: `define-compat` with `#:c-id`.
   of the frame's height per field before it splits. A row that is not one
   JSON value raises (F-J1, the fork paragraph), where Python moves values
   between rows (`jd-blank-row`, `jd-comma-row`, `jd-torn-rows` record
-  Python's columns). A Decimal dtype is refused too, since `series` and
-  `cast` do not spell one (`jd-decimal` records Python's column), and a
-  datetime dtype with a named zone raises "timezone offset must be of the
-  form" even on an empty column, as in Python (`jd-named-zone-raises`). None
-  takes a series yet (#431).
+  Python's columns), as does a raw NUL byte, after which Python drops the
+  rest of the row (`jd-nul-in-number-raises` and its two neighbours). A
+  Decimal dtype is refused too, since `series` and `cast` do not spell one
+  (`jd-decimal` records Python's column), and so is a datetime zone other
+  than `"UTC"` and the spellings Polars reads as it (`"utc"`, `"+00:00"`,
+  `"00:00"`): Polars decodes no other zone, and Python raises "timezone offset
+  must be of the form" when the plan runs, even on an empty column
+  (`jd-named-zone-raises`). A bare `'duration` is microseconds, as
+  `pl.Duration` is. None takes a series yet (#431).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

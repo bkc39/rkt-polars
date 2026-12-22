@@ -54,7 +54,12 @@
     [json-stacked (vstack (dataframe [j '("1")]) (dataframe [j (list "2" N)]))]
     [blank (dataframe [j '("")])]
     [comma-row (dataframe [j '("1,2" "3")])]
-    [torn (dataframe [j '("\"a" "b\"")])]))
+    [torn (dataframe [j '("\"a" "b\"")])]
+    [nul-number (dataframe [j '("1\u00002" "3")])]
+    [nul-bool (dataframe [j '("true\u0000false" "true")])]
+    [nul-list (dataframe [j '("[1\u00002,3]")])]
+    [zulu-stamps (dataframe [j '("\"2024-01-02T03:04:05Z\"")])]
+    [durations (dataframe [j '("1000" "-5")])]))
 
 (define cases
   '([split-space (select words (str-split "s" " "))]
@@ -146,11 +151,26 @@
     [jd-empty-frame (select no-json (str-json-decode "j" '(struct [a i64])))]
     [jd-named-zone-raises
      (select no-json (str-json-decode "j" '(datetime microseconds "Europe/London")))
-     "timezone offset must be of the form"]
+     "json-decode-dtype/c" str-json-decode]
+    [jd-nested-named-zone-raises
+     (select no-json (str-json-decode "j" '(list (datetime milliseconds "Etc/UTC"))))
+     "json-decode-dtype/c" str-json-decode]
+    [jd-utc-zone (select zulu-stamps (str-json-decode "j" '(datetime microseconds "UTC")))]
+    [jd-utc-lowercase (select zulu-stamps (str-json-decode "j" '(datetime milliseconds "utc")))]
+    [jd-utc-offset (select zulu-stamps (str-json-decode "j" '(datetime nanoseconds "+00:00")))]
+    [jd-utc-bare-offset (select zulu-stamps (str-json-decode "j" '(datetime milliseconds "00:00")))]
+    [jd-duration (select durations (str-json-decode "j" 'duration))]
+    [jd-list-of-duration (select durations (str-json-decode "j" '(list duration)))]
     [jd-blank-row (select blank (str-json-decode "j" 'i64)) "row 0 is not a single JSON value"]
     [jd-comma-row (select comma-row (str-json-decode "j" 'i64))
                   "row 0 is not a single JSON value"]
     [jd-torn-rows (select torn (str-json-decode "j" 'str)) "row 0 is not a single JSON value"]
+    [jd-nul-in-number-raises (select nul-number (str-json-decode "j" 'i64))
+                             "row 0 is not a single JSON value"]
+    [jd-nul-in-bool-raises (select nul-bool (str-json-decode "j" 'bool))
+                           "row 0 is not a single JSON value"]
+    [jd-nul-in-list-raises (select nul-list (str-json-decode "j" '(list i64)))
+                           "row 0 is not a single JSON value"]
     [split-in-agg (sort (agg (group-by keyed "g") (str-split "s" " ")) "g")]
     [exact-unnest (unnest (select words (str-split-exact "s" " " 1)) "s")]
     [jd-in-agg (sort (agg (group-by json-keyed "g") (str-json-decode "j" 'i64)) "g")]))
@@ -159,6 +179,9 @@
   '([jd-decimal (("j" (decimal 10 2) (5/4)))]
     [jd-blank-row (("j" int64 ()))]
     [jd-comma-row (("j" int64 (1 2 3)))]
-    [jd-torn-rows (("j" string ("a,b")))]))
+    [jd-torn-rows (("j" string ("a,b")))]
+    [jd-nul-in-number-raises (("j" int64 (1 3)))]
+    [jd-nul-in-bool-raises (("j" boolean (#t #t)))]
+    [jd-nul-in-list-raises (("j" (list int64) ((1 3))))]))
 
 (define run (make-runner fixtures))

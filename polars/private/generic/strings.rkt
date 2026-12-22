@@ -30,16 +30,18 @@
 (define split-count/c
   (flat-named-contract 'split-count/c (integer-in 0 1024)))
 
-(define json-decode-dtype/c
-  (flat-named-contract
-   'json-decode-dtype/c
-   (and/c dtype-spec?
-          (lambda (d)
-            (let ok? ([d (normalize-dtype d)])
-              (match d
-                [(or 'binary 'binary-offset) #f]
-                [(list* 'array _) #f]
-                [_ (andmap ok? (dtype-elements d))]))))))
+(define utc-zone-names '("UTC" "utc" "+00:00" "00:00"))
+
+(define (json-decodable-element? d)
+  (match d
+    [(or 'binary 'binary-offset (cons 'array _)) #f]
+    [(list 'datetime _ (? string? zone)) (and (member zone utc-zone-names) #t)]
+    [_ (andmap json-decodable-element? (dtype-elements d))]))
+
+(define (json-decodable-dtype? d)
+  (or (eq? d 'duration) (and (dtype-spec? d) (json-decodable-element? (normalize-dtype d)))))
+
+(define json-decode-dtype/c (flat-named-contract 'json-decode-dtype/c json-decodable-dtype?))
 
 (provide str-to-lowercase str-to-uppercase
          str-contains str-starts-with str-ends-with

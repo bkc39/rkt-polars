@@ -3,15 +3,17 @@
 (require (for-syntax racket/base)
          (only-in racket/file file->value)
          (only-in racket/list append-map remove-duplicates splitf-at)
-         (only-in racket/match == match match-lambda)
+         (only-in racket/match == match match-define match-lambda)
+         (only-in racket/path path-has-extension?)
          (only-in racket/runtime-path define-runtime-path)
          (only-in rackunit check-exn)
          (only-in polars column-names dataframe? dtype ref series->list series-name)
          (only-in polars/tests/generic/nested-fixtures record-value)
-         (only-in polars/tests/test-helpers raised-by read-manual))
+         (only-in polars/tests/test-helpers
+                  contract-refused-by raised-by read-manual read-source))
 
-(provide columns-of make-runner manual-definitions manual-runner read-record recorded-columns
-         refusal-checker)
+(provide columns-of contract-refusal-checker make-runner manual-definitions manual-examples
+         manual-runner read-record recorded-columns refusal-checker source-forms)
 
 (define-runtime-path reference-path "../../scribblings/reference.scrbl")
 
@@ -37,6 +39,12 @@
              (lambda () (run form))
              (format "~s" form)))
 
+(define ((contract-refusal-checker run) form . parts)
+  (match-define (cons who _) form)
+  (check-exn (apply contract-refused-by who parts)
+             (lambda () (run form))
+             (format "~s" form)))
+
 (define-namespace-anchor anchor)
 
 (define (make-runner fixtures #:require [specs '()])
@@ -50,12 +58,37 @@
       (current-namespace)))
   (lambda (form) (eval form namespace)))
 
-(define (manual-definitions path)
-  (let definitions ([form (read-manual path)])
+(define (source-forms path)
+  (if (path-has-extension? path #".scrbl")
+      (read-manual path)
+      (match (read-source path)
+        [(list 'module _ _ (list '#%module-begin forms ...)) forms])))
+
+(define (definitions-in form)
+  (match form
+    [(list 'define (? symbol? name) value) (list (list name value))]
+    [(list 'define (cons (? symbol? name) formals) body ...)
+     (list (list name `(lambda ,formals ,@body)))]
+    [(list 'define-enum name _ ...) (list (list name #f))]
+    [(list parts ...) (append-map definitions-in parts)]
+    [_ '()]))
+
+(define (manual-definitions path [names #f])
+  (define definitions (definitions-in (source-forms path)))
+  (if names
+      (filter (match-lambda [(list name _) (memq name names)]) definitions)
+      definitions))
+
+(define (example-body body)
+  (match body
+    [(list* (? keyword?) _ rest) (example-body rest)]
+    [forms (map (match-lambda [(list 'eval:error form) form] [form form]) forms)]))
+
+(define (manual-examples path)
+  (let examples ([form (source-forms path)])
     (match form
-      [(list 'define (? symbol? name) value) (list (list name value))]
-      [(list 'define-enum name _ ...) (list (list name #f))]
-      [(list parts ...) (append-map definitions parts)]
+      [(cons 'examples body) (example-body body)]
+      [(list parts ...) (append-map examples parts)]
       [_ '()])))
 
 ;; A name the reference binds before the section stays bound, to #f: the manual's evaluator

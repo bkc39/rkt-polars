@@ -156,10 +156,24 @@ fn json_decode_reads_the_dtype_text() {
 
 #[test]
 fn json_decode_records_a_malformed_dtype_text() {
+    let s = col("s");
     set_last_error("stale");
-    assert!(json_decode_by(&col("s"), "(struct").is_null());
+    assert!(json_decode_by(&s, "(struct").is_null());
     let reason = recorded_error().unwrap();
-    assert_ne!(reason, "stale");
+    assert!(
+        reason.starts_with("malformed dtype text at byte "),
+        "{reason}"
+    );
+    let not_utf8 = bytes_block(&[0xff, b'i']);
+    set_last_error("stale");
+    assert!(expr_str_json_decode(&s, not_utf8.as_ptr()).is_null());
+    assert_eq!(
+        recorded_error().as_deref(),
+        Some("a string is not valid UTF-8")
+    );
+    set_last_error("stale");
+    assert!(expr_str_json_decode(&s, ptr::null()).is_null());
+    assert_eq!(recorded_error().as_deref(), Some("dtype text is null"));
 }
 
 #[test]

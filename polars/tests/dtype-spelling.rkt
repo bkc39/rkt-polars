@@ -72,9 +72,11 @@
     (check-equal? (normalize-dtype (normalize-dtype spelling)) canonical (format "~s" spelling))
     (check-true (dtype-spec? canonical) (format "~s" canonical)))
 
-  (test-case "dtype-spec->text spells a flat or nested spec in its canonical form"
+  (test-case "dtype-spec->text spells a flat or nested spec, or a bare duration, canonically"
     (for ([row (in-list '([i64 "int64"]
                           [datetime "(datetime microseconds #f)"]
+                          [duration "(duration microseconds)"]
+                          [(list duration) "(list (duration microseconds))"]
                           [(datetime milliseconds) "(datetime milliseconds #f)"]
                           [(datetime nanoseconds "UTC") "(datetime nanoseconds \"UTC\")"]
                           [(enum a b) "(enum \"a\" \"b\")"]
