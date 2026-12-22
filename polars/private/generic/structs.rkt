@@ -78,6 +78,7 @@
     [(cons 'struct fields)
      (define count (length fields))
      (match spec
+       [(or "*" (pregexp #px"^\\^.*\\$$")) #f]
        [(? string?) (index-where fields (match-lambda [(list name _) (equal? name spec)]))]
        [_
         (define index (if (negative? spec) (+ count spec) spec))

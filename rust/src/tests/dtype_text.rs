@@ -432,6 +432,46 @@ fn a_strict_cast_of_nested_arrays_keeps_a_null_row() {
 }
 
 #[test]
+fn a_strict_cast_reports_a_value_that_does_not_fit_beside_a_null_row() {
+    let shapes = |leaf: DataType| {
+        let list = |inner| DataType::List(Box::new(inner));
+        let pair = |inner| DataType::Array(Box::new(inner), 2);
+        [
+            list(list(leaf.clone())),
+            list(pair(leaf.clone())),
+            pair(list(leaf.clone())),
+            pair(pair(leaf)),
+        ]
+    };
+    let row = |values: [i64; 2]| {
+        Series::new("".into(), &values)
+            .implode()
+            .unwrap()
+            .into_series()
+    };
+    let mut rows = row([1, 2]);
+    rows.append(&row([3, 300])).unwrap();
+    for cells in [[Some(rows.clone()), None], [None, Some(rows)]] {
+        let nested = Series::new("s".into(), &cells);
+        for source in shapes(DataType::Int64) {
+            let from = nested.strict_cast(&source).unwrap();
+            for target in shapes(DataType::Int8) {
+                let failed = from.strict_cast(&target).unwrap_err().to_string();
+                assert!(
+                    failed.contains("failed"),
+                    "{source:?} to {target:?}: {failed}"
+                );
+            }
+        }
+    }
+    let texts = Series::new("s".into(), &["1", "x"]);
+    for leaf in [DataType::Int64, DataType::Decimal(5, 1)] {
+        let target = DataType::List(Box::new(leaf));
+        assert!(texts.strict_cast(&target).is_err(), "{target:?}");
+    }
+}
+
+#[test]
 fn a_flat_column_cast_to_a_list_keeps_only_its_own_null_rows() {
     let texts = Series::new("s".into(), &[Some("1.5"), None, Some("x")]);
     for leaf in [DataType::Float64, DataType::Decimal(5, 1), DataType::Date] {

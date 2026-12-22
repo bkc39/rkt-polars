@@ -329,9 +329,23 @@
     (check-exn (raised-by 'list-head "unable to find column \"n\"")
                (lambda () (run '(list-head lists "n")))))
 
-  (test-case "struct-field takes a field whose name reads as a pattern by its name"
-    (define out (run '(struct-field (series (list (hash "^a.*$" 1 "ab" 3)) #:name "*") "^a.*$")))
-    (check-equal? (columns-of out) '(("^a.*$" int64 (1)))))
+  (test-case "struct-field reads a pattern as one beside a field of that name, as on a column"
+    (for ([row (in-list '([(hash "^a.*$" 1 "ab" 3) "^a.*$" ("ab" int64 (3))]
+                          [(hash "a" 1 "*" 2) "*" ("*" int64 (2))]
+                          [(hash "a" 1 "*" 2) 1 ("a" int64 (1))]))])
+      (match-define (list cell spec expected) row)
+      (define s `(series (list ,cell) #:name "q"))
+      (check-equal? (columns-of (run `(struct-field ,s ,spec))) (list expected))
+      (when (string? spec)
+        (define all (run `(select (dataframe ,s) (struct-field "q" ,spec))))
+        (check-equal? (car (columns-of all)) expected))))
+
+  (test-case "an inferred object with a repeated key has both fields, and does not read back"
+    (define repeated '(str-json-decode (series '("{\"a\":1,\"a\":2}"))))
+    (define decoded (run repeated))
+    (check-equal? (dtype decoded) '(struct ("a" int64) ("a" int64)))
+    (check-equal? (series->list (run `(struct-field ,repeated "a"))) '(1))
+    (check-exn (raised-by 'series->list "duplicate") (lambda () (series->list decoded))))
 
   (test-case "struct-field raises under its name for a field the series lacks"
     (for ([row (in-list '([(struct-field structs 2) "cannot get the 2-th column"]

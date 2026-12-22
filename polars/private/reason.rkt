@@ -26,7 +26,7 @@
     ("to the `null_values` list" . "to #:null-values")
     ("'truncate_ragged_lines=true'" . "#:truncate-ragged-lines #t")
     ("Try increasing `infer_schema_length` or specifying a schema."
-     . "Try increasing #:infer-schema-length or passing #:schema.")
+     . "Try increasing #:infer-schema-length or passing the schema.")
     ("consider increasing infer_schema_length, or manually specifying the full schema"
      . "consider increasing #:infer-schema-length, or passing the full schema")
     ("use the compression parameter to control compression, or set `check_extension` to `False` if you want to suffix an uncompressed filename with an ending intended for compression"
