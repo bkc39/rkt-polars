@@ -28,7 +28,7 @@
     ("Try increasing `infer_schema_length` or specifying a schema."
      . "Try increasing #:infer-schema-length or passing #:schema.")
     ("consider increasing infer_schema_length, or manually specifying the full schema"
-     . "consider increasing #:infer-schema-length, or passing the full #:schema")
+     . "consider increasing #:infer-schema-length, or passing the full schema")
     ("use the compression parameter to control compression, or set `check_extension` to `False` if you want to suffix an uncompressed filename with an ending intended for compression"
      . "pass #:check-extension #f to give an uncompressed file a compressed file's suffix")
     ("set `check_extension` to `False`" . "pass #:check-extension #f")

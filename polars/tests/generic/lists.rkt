@@ -643,7 +643,7 @@
   (for ([row (in-list list-functions)])
     (match-define (list _ (list verb _ arguments ...) _) row)
     (test-case (format "~a refuses a receiver that is not a column" verb)
-      (for ([receiver (in-list (append '((ref main "v") 5 'v main)
+      (for ([receiver (in-list (append '(5 'v main)
                                        (if (eq? verb 'list-tail) '() '('(1 2)))))])
         (check-contract-refusal `(,verb ,receiver ,@arguments) "col-expr/c"))))
 

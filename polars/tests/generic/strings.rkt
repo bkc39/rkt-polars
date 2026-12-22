@@ -25,7 +25,8 @@
                     str-replace-all str-starts-with str-strip-chars str-strip-prefix
                     str-strip-suffix str-tail str-to-lowercase str-to-uppercase)
            (only-in (submod polars/private/generic/strings internal)
-                    str->datetime str-extract str-slice))
+                    str->datetime str-extract str-slice)
+           (only-in polars/tests/test-helpers refused))
   (define df (dataframe [s '("Ab" "cD" "ef")]))
   (define out
     (~> df lazy
@@ -251,9 +252,9 @@
     (check-selected-as-is
      tags
      (list (list "s" (str-replace-all "s" "." "-" #:literal #t) '("  ok  " "xxtagxx" "v1-2-0"))))
-    (check-exn #rx"^str-to-lowercase: expected an Expr or column name, got 'who"
+    (check-exn (refused 'str-to-lowercase 'who #:expected "[(]or/c series[?] col-expr/c[)]")
                (lambda () (str-to-lowercase 'who)))
     (check-exn #rx"^select: Invalid regular expression"
                (lambda () (select people (str-find "who" "("))))
-    (check-exn #rx"^str-strip-prefix: expected an Expr or column name, got 5"
+    (check-exn (refused 'str-strip-prefix 5 #:expected "[(]or/c series[?] col-expr/c[)]")
                (lambda () (str-strip-prefix 5 "v")))))

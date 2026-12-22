@@ -33,6 +33,7 @@
   '(("tests/expr-nested-entries.rkt" 400)
     ("tests/generic/core.rkt" 600)
     ("tests/generic/csv-options.rkt" 900)
+    ("tests/generic/series-receivers.rkt" 180)
     ("tests/generic/struct-results.rkt" 180)))
 
 ;; scribblings/polars.scrbl includes every other chapter, so its run alone

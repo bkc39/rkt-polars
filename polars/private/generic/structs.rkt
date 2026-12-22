@@ -4,26 +4,40 @@
                   -> ->* ->i contract-out flat-named-contract get/build-late-neg-projection
                   listof or/c)
          (only-in racket/contract/combinator make-flat-contract raise-blame-error)
+         (only-in racket/list index-where)
          (only-in racket/match match match-lambda)
          (only-in polars/private/c-integer int64-max int64-min)
          polars/private/column-pattern
-         (only-in polars/private/expr Expr-ptr?)
+         (only-in polars/private/expr Expr-ptr? expr-all lazyframe-select)
          (submod polars/private/expr-struct internal)
          (only-in polars/private/generic/clauses dataframe)
-         (only-in polars/private/generic/core dataframe? dtype series?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c define-column-op
-                  field-names/c series-or-expr/c spliced spliced-of? spliced/c)
-         (only-in polars/private/generic/nested unnest))
+         (only-in polars/private/generic/core dataframe? dtype ref series?)
+         (only-in polars/private/foreign dataframe-column-names)
+         (only-in polars/private/generic/expr-util
+                  ->col-expr col-expr/c column-result/c column/c define-column-op field-names/c
+                  series-or-expr/c spliced spliced-of? spliced/c)
+         (only-in polars/private/generic/nested unnest)
+         (only-in polars/private/generic/operands series-through-expr)
+         (only-in polars/private/generic/reshape collect-frame))
 
 (provide (contract-out
-          [struct-field (->* (col-expr/c) #:rest field-specs/c Expr-ptr?)]
+          [struct-field
+           (->i ([x column/c])
+                #:rest [specs field-specs/c]
+                #:pre/desc (x specs)
+                (or (not (series? x))
+                    (match specs
+                      [(list (or (? string?) (? exact-integer?))) #t]
+                      [_ #f])
+                    "a series takes one field name or index")
+                [result (x) (series-or-expr/c x series?)])]
           [struct-unnest (->i ([x (or/c struct-series/c col-expr/c)])
                               [result (x) (series-or-expr/c x dataframe?)])]
           [struct-fields (-> struct-series/c (listof string?))]
-          [struct-rename-fields (-> col-expr/c field-names/c Expr-ptr?)]
-          [struct-json-encode (-> col-expr/c Expr-ptr?)]
+          [struct-rename-fields (-> column/c field-names/c column-result/c)]
+          [struct-json-encode (-> column/c column-result/c)]
           [field (->* () #:rest field-name-specs/c Expr-ptr?)]
-          [struct-with-fields (->* (col-expr/c) #:rest with-fields-specs/c Expr-ptr?)]
+          [struct-with-fields (->* (column/c) #:rest with-fields-specs/c column-result/c)]
           [name-prefix-fields (-> col-expr/c string? Expr-ptr?)]
           [name-suffix-fields (-> col-expr/c string? Expr-ptr?)]))
 
@@ -59,7 +73,33 @@
 (define with-fields-specs/c
   (spliced/c (flat-named-contract 'with-fields-spec/c (or/c string? Expr-ptr?))))
 
+(define (field-index s spec)
+  (match (dtype s)
+    [(cons 'struct fields)
+     (define count (length fields))
+     (match spec
+       [(? string?) (index-where fields (match-lambda [(list name _) (equal? name spec)]))]
+       [_
+        (define index (if (negative? spec) (+ count spec) spec))
+        (and (< -1 index count) index)])]
+    [_ #f]))
+
+(define ((taking-field specs) who s build)
+  (define index (field-index s (car specs)))
+  (cond
+    [index
+     (define (take-field e) (expr-struct-field-by-index/who who e index))
+     (series-through-expr who s take-field #:name (list-ref (struct-fields s) index))]
+    [else
+     (define taken
+       (collect-frame who (dataframe s)
+                      (lambda (plan) (lazyframe-select plan (list (build (expr-all)))))))
+     (match (dataframe-column-names taken)
+       [(cons name _) (ref taken name)]
+       [_ (raise-arguments-error who "no field matches the pattern" "pattern" (car specs))])]))
+
 (define-column-op (struct-field e . specs)
+  #:series (taking-field specs)
   (match specs
     [(list (? exact-integer? index)) (expr-struct-field-by-index/who who e index)]
     [_ (expr-struct-field/who who e (map ->column-pattern (spliced specs)))]))

@@ -8,7 +8,8 @@
                   expr-bool-all/who expr-bool-any/who expr-element/who expr-unique/who)
          (only-in polars/private/expr-core ->expr/who)
          (only-in (submod polars/private/expr-core internal) lit-value/c)
-         (only-in polars/private/generic/expr-util ->operand-expr col-expr/c define-column-op)
+         (only-in polars/private/generic/expr-util
+                  ->operand-expr col-expr/c column-result/c column/c define-column-op)
          (for-syntax racket/base (only-in racket/syntax format-id)))
 
 (provide define-nested-namespace eval-elements slice-bounds)
@@ -54,18 +55,18 @@
             "expr-~a-sort/who" "expr-~a-join/who")
   (begin
     (provide (contract-out
-              [unary (-> col-expr/c Expr-ptr?)] ...
-              [n-unique (-> col-expr/c Expr-ptr?)]
-              [get (->* (col-expr/c index/c) (#:null-on-oob boolean?) Expr-ptr?)]
-              [first (-> col-expr/c Expr-ptr?)]
-              [last (-> col-expr/c Expr-ptr?)]
-              [contains (->* (col-expr/c item/c) (#:nulls-equal boolean?) Expr-ptr?)]
-              [any (->* (col-expr/c) (#:ignore-nulls boolean?) Expr-ptr?)]
-              [all (->* (col-expr/c) (#:ignore-nulls boolean?) Expr-ptr?)]
-              [sort (->* (col-expr/c) (#:descending boolean? #:nulls-last boolean?) Expr-ptr?)]
-              [reverse (-> col-expr/c Expr-ptr?)]
-              [unique (->* (col-expr/c) (#:maintain-order boolean?) Expr-ptr?)]
-              [join (->* (col-expr/c separator/c) (#:ignore-nulls boolean?) Expr-ptr?)]))
+              [unary (-> column/c column-result/c)] ...
+              [n-unique (-> column/c column-result/c)]
+              [get (->* (column/c index/c) (#:null-on-oob boolean?) column-result/c)]
+              [first (-> column/c column-result/c)]
+              [last (-> column/c column-result/c)]
+              [contains (->* (column/c item/c) (#:nulls-equal boolean?) column-result/c)]
+              [any (->* (column/c) (#:ignore-nulls boolean?) column-result/c)]
+              [all (->* (column/c) (#:ignore-nulls boolean?) column-result/c)]
+              [sort (->* (column/c) (#:descending boolean? #:nulls-last boolean?) column-result/c)]
+              [reverse (-> column/c column-result/c)]
+              [unique (->* (column/c) (#:maintain-order boolean?) column-result/c)]
+              [join (->* (column/c separator/c) (#:ignore-nulls boolean?) column-result/c)]))
     (define index/c (flat-named-contract 'index/c (or/c int64/c col-expr/c)))
     (define length/c (flat-named-contract 'length/c (or/c nonnegative-int64/c col-expr/c)))
     (define item/c (flat-named-contract 'item/c (or/c Expr-ptr? lit-value/c)))

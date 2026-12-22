@@ -23,6 +23,9 @@
                     expr-value-counts/who)
            (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
+           (only-in polars/private/owned series-drop-count)
+           (only-in (submod polars/private/owned internal) series-drop)
+           (only-in (submod polars/private/series-ops internal) series-str-json-decode/who)
            (only-in polars series)
            (only-in polars/tests/test-helpers drops-during drops-once))
 
@@ -131,6 +134,18 @@
     (define (refuse-pattern)
       (check-exn #rx"^test: .*unclosed group" (lambda () (expr-str-extract-groups/who 'test x "("))))
     (check-equal? (drops-during expr-drop-count refuse-pattern) 0))
+
+  (test-case "series-str-json-decode releases its result once, and nothing when refused"
+    (define texts (series '("1" "2")))
+    (check-equal? (drops-once series-drop-count series-drop
+                              (lambda () (series-str-json-decode/who 'test texts #t 100)))
+                  1)
+    (define (refuse)
+      (check-exn #rx"^test: infer schema length must be positive"
+                 (lambda () (series-str-json-decode/who 'test texts #t 0)))
+      (check-exn #rx"^test: .*expected `String`, got `i64`"
+                 (lambda () (series-str-json-decode/who 'test (series '(1)) #f 0))))
+    (check-equal? (drops-during series-drop-count refuse) 0))
 
   (test-case "expr-lit-scalar releases a literal once, and nothing when refused"
     (define one-row (series '((1 2))))

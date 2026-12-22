@@ -1,14 +1,5 @@
 #lang racket/base
 
-;; Polars' `.dt` namespace: calendar/clock field extraction from a datetime Expr.
-;; Each mirrors pl.col(x).dt.<method>().  The first argument is the column to
-;; operate on; a bare column-name string is auto-lifted via `col`, so both
-;;   (dt-year (col "ts"))  and  (dt-year "ts")
-;; work.  The `dt-` prefix is the Lisp realization of Polars' `.dt` namespace:
-;; uniform with the `str-` namespace and collision-safe (e.g. the upcoming
-;; dt-date / dt-time would otherwise clash with gregor's date and racket/base's
-;; time).
-
 (require racket/contract/base
          polars/private/foreign
          polars/private/expr
@@ -19,48 +10,57 @@
          (only-in polars/private/resource utf-8-name/c)
          polars/private/generic/expr-util)
 
-(provide dt-year dt-month dt-day dt-hour dt-minute dt-second
-         dt-iso-year dt-quarter dt-week dt-weekday dt-ordinal-day
-         dt-is-leap-year dt-date dt-time
-         dt-millisecond dt-microsecond dt-nanosecond
-         dt-truncate
-         (contract-out
-          [dt-timestamp (->* (col-expr/c) (#:unit time-unit/c) Expr-ptr?)]
-          [dt-strftime (-> col-expr/c utf-8-name/c Expr-ptr?)]
-          [dt-convert-time-zone (-> (or/c series? col-expr/c) time-zone-name/c
-                                    (or/c series? Expr-ptr?))]
-          [dt-replace-time-zone (->* ((or/c series? col-expr/c) (or/c #f time-zone-name/c))
+(define field/c (-> column/c column-result/c))
+
+(provide (contract-out
+          [dt-year field/c]
+          [dt-month field/c]
+          [dt-day field/c]
+          [dt-hour field/c]
+          [dt-minute field/c]
+          [dt-second field/c]
+          [dt-iso-year field/c]
+          [dt-quarter field/c]
+          [dt-week field/c]
+          [dt-weekday field/c]
+          [dt-ordinal-day field/c]
+          [dt-is-leap-year field/c]
+          [dt-date field/c]
+          [dt-time field/c]
+          [dt-millisecond field/c]
+          [dt-microsecond field/c]
+          [dt-nanosecond field/c]
+          [dt-truncate (-> column/c any/c column-result/c)]
+          [dt-timestamp (->* (column/c) (#:unit time-unit/c) column-result/c)]
+          [dt-strftime (-> column/c utf-8-name/c column-result/c)]
+          [dt-convert-time-zone (-> column/c time-zone-name/c column-result/c)]
+          [dt-replace-time-zone (->* (column/c (or/c #f time-zone-name/c))
                                      (#:ambiguous (or/c 'raise 'earliest 'latest 'null)
                                       #:non-existent (or/c 'raise 'null))
-                                     (or/c series? Expr-ptr?))]))
+                                     column-result/c)]))
 
-(define-expr-unop dt-year   'dt-year   expr-dt-year)
-(define-expr-unop dt-month  'dt-month  expr-dt-month)
-(define-expr-unop dt-day    'dt-day    expr-dt-day)
-(define-expr-unop dt-hour   'dt-hour   expr-dt-hour)
-(define-expr-unop dt-minute 'dt-minute expr-dt-minute)
-(define-expr-unop dt-second 'dt-second expr-dt-second)
+(define-column-unops
+  [dt-year expr-dt-year]
+  [dt-month expr-dt-month]
+  [dt-day expr-dt-day]
+  [dt-hour expr-dt-hour]
+  [dt-minute expr-dt-minute]
+  [dt-second expr-dt-second]
+  [dt-iso-year expr-dt-iso-year]
+  [dt-quarter expr-dt-quarter]
+  [dt-week expr-dt-week]
+  [dt-weekday expr-dt-weekday]
+  [dt-ordinal-day expr-dt-ordinal-day]
+  [dt-is-leap-year expr-dt-is-leap-year]
+  [dt-date expr-dt-date]
+  [dt-time expr-dt-time]
+  [dt-millisecond expr-dt-millisecond]
+  [dt-microsecond expr-dt-microsecond]
+  [dt-nanosecond expr-dt-nanosecond])
 
-;; ISO / calendar fields, date+time extraction, and subsecond fields.
-(define-expr-unop dt-iso-year     'dt-iso-year     expr-dt-iso-year)
-(define-expr-unop dt-quarter      'dt-quarter      expr-dt-quarter)
-(define-expr-unop dt-week         'dt-week         expr-dt-week)
-(define-expr-unop dt-weekday      'dt-weekday      expr-dt-weekday)
-(define-expr-unop dt-ordinal-day  'dt-ordinal-day  expr-dt-ordinal-day)
-(define-expr-unop dt-is-leap-year 'dt-is-leap-year expr-dt-is-leap-year)
-(define-expr-unop dt-date         'dt-date         expr-dt-date)
-(define-expr-unop dt-time         'dt-time         expr-dt-time)
-(define-expr-unop dt-millisecond  'dt-millisecond  expr-dt-millisecond)
-(define-expr-unop dt-microsecond  'dt-microsecond  expr-dt-microsecond)
-(define-expr-unop dt-nanosecond   'dt-nanosecond   expr-dt-nanosecond)
-
-;; epoch timestamp (#:unit 'milliseconds|'microseconds|'nanoseconds), strftime
-;; formatting, and truncation to a fixed interval (e.g. "1h", "1d").
-(define (dt-timestamp x #:unit [unit 'microseconds])
-  (expr-dt-timestamp (->col-expr 'dt-timestamp x) #:unit unit))
-(define (dt-strftime x fmt) (expr-dt-strftime/who 'dt-strftime (->col-expr 'dt-strftime x) fmt))
-(define (dt-truncate x every)
-  (expr-dt-truncate (->col-expr 'dt-truncate x) (->expr/who 'dt-truncate every)))
+(define-column-op (dt-timestamp e #:unit [unit 'microseconds]) (expr-dt-timestamp e #:unit unit))
+(define-column-op (dt-strftime e fmt) (expr-dt-strftime/who who e fmt))
+(define-column-op (dt-truncate e every) (expr-dt-truncate e (->expr/who who every)))
 
 (define (dt-convert-time-zone x zone)
   (define who 'dt-convert-time-zone)

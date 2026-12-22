@@ -33,7 +33,8 @@
            (only-in (submod polars/private/generic/datetime internal)
                     dt-convert-time-zone dt-replace-time-zone)
            (only-in polars/tests/generic/test-fixtures check-selected nul-expected)
-           (only-in polars/tests/test-helpers drops-during make-moment with-environment-variable))
+           (only-in polars/tests/test-helpers
+                    drops-during make-moment refused with-environment-variable))
   (define df
     (dataframe [ts (list (datetime 2024 1 2 8 30 5))]))
   (define out
@@ -641,7 +642,8 @@
            (list "text" (dt-strftime "t" "%Y/%m/%d %H:%M") '("2024/02/29 13:45" "2025/01/01 00:00"))
            (list "truncated" (dt-truncate "t" "1h")
                  (list (datetime 2024 2 29 13) (datetime 2025 1 1)))))
-    (check-exn #rx"^dt-year: expected an Expr or column name, got 2024" (lambda () (dt-year 2024)))
+    (check-exn (refused 'dt-year 2024 #:expected "[(]or/c series[?] col-expr/c[)]")
+               (lambda () (dt-year 2024)))
     (check-exn exn:fail:contract:blame?
                (lambda () (contracted:dt-timestamp "t" #:unit 'seconds)))
     (check-exn #rx"^dt-timestamp: contract violation"

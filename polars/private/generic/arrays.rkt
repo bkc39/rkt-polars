@@ -3,15 +3,16 @@
 (require (only-in racket/contract/base ->* ->i -> contract-out or/c unsupplied-arg?)
          (only-in polars/private/expr Expr-ptr? expr-lit-i64)
          (submod polars/private/expr-array internal)
-         (only-in polars/private/generic/expr-util ->operand-expr col-expr/c define-column-op)
+         (only-in polars/private/generic/expr-util
+                  ->operand-expr column-result/c column/c define-column-op)
          (only-in polars/private/generic/nested-namespace define-nested-namespace slice-bounds))
 
 (provide (contract-out
           [arr-head arr-count/c]
           [arr-tail arr-count/c]
           [arr-slice arr-slice/c]
-          [arr-eval (->* (col-expr/c Expr-ptr?) (#:as-list boolean?) Expr-ptr?)]
-          [arr->list (-> col-expr/c Expr-ptr?)]))
+          [arr-eval (->* (column/c Expr-ptr?) (#:as-list boolean?) column-result/c)]
+          [arr->list (-> column/c column-result/c)]))
 
 (define-nested-namespace arr
   #:eval (lambda (who e evaluation) (expr-arr-eval/who who e evaluation #f))
@@ -24,16 +25,16 @@
       "#:as-array needs a literal offset and length"))
 
 (define arr-count/c
-  (->i ([x col-expr/c])
+  (->i ([x column/c])
        ([n arr-length/c] #:as-array [as-array boolean?])
        #:pre/desc (n as-array) (as-array-needs-literals as-array n)
-       [result Expr-ptr?]))
+       [result column-result/c]))
 
 (define arr-slice/c
-  (->i ([x col-expr/c] [offset arr-index/c])
+  (->i ([x column/c] [offset arr-index/c])
        ([length (or/c #f arr-length/c)] #:as-array [as-array boolean?])
        #:pre/desc (offset length as-array) (as-array-needs-literals as-array offset length)
-       [result Expr-ptr?]))
+       [result column-result/c]))
 
 (define-column-op (arr->list e) (expr-arr-to-list/who who e))
 
