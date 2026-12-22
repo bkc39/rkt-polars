@@ -137,7 +137,10 @@ an unbalanced bracket or quote, no value, or a raw NUL byte (fork 080ab4b)
 raises "row i is not a single JSON value", `i` counting the rows of the
 column the expression is given (after a filter, the rows kept); other text
 that is not one value, such as `1 2`, raises simd_json's own message, whose
-`character N` counts into the joined `[r0,r1,...]` buffer. Its polars-expr
+`character N` counts into the joined `[r0,r1,...]` buffer. For #444,
+`Expr / Expr` (`RustDivide`) of two structs is true division (polars-plan's
+`schema.rs`, polars-expr's `binary.rs`), where upstream floors integer
+fields; `TrueDivide`, which Python's `/` builds, is upstream's. Its polars-expr
 and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
@@ -1443,15 +1446,21 @@ it. Racket side: `define-compat` with `#:c-id`.
   `(list uint8)`), where Python 1.42.1 widens it to Int32 or Float64 in the
   nested case only; the parity rows `u8-add-1` and `f32-div-real` are
   recorded deviations (`deviations` in `nested-operators-table.rkt`).
-- A Struct series combines with a Struct series, by position. Its eager `/`
-  casts both to Float64 fields first (`series-true-div`), as Python's true
-  division does. Polars' struct `a / b` floors an integer field and the
-  operands are gone by the time `floor_if_integer` sees the quotient, so in
-  an expression `quotient_field` refuses `/` of a struct with an
-  integer-like field. Eagerly a plain value beside a Struct series is
-  refused, `polars-null` too, as Python's eager operator raises; in an
-  expression it goes to Polars, which casts it to each field's dtype
-  (`{a: -7} + 1.5` is `{a: -6}`), as Python's does.
+- A Struct series combines with a Struct series, by position. `/` is
+  true division, every leaf of the quotient a Float64. Eagerly
+  `series-true-div` casts both to a struct of Float64 leaves; in an
+  expression the fork's `RustDivide` does the same (#444), and
+  `get_struct_div_dtype` declares it at plan time and refuses a field that is
+  not a number or a Struct. Both cast to a struct dtype, never to Float64,
+  since polars casts an all-null or empty struct to a flat Float64 column:
+  Python 1.42.1 raises on an all-null operand and collects a Float64 column
+  from no rows (`deviations` in `nested-operators-table.rkt`). Nested structs
+  divide too, where Python's expression raises and its eager operator
+  divides. Eagerly a plain value beside a Struct series is refused,
+  `polars-null` too, as Python's eager operator raises; in an expression it
+  goes to Polars, which casts it to the first field's dtype
+  (`process_struct_numeric_arithmetic`; `{a: -7} + 1.5` is `{a: -6}`), as
+  Python's does.
 - `lit` of a list, vector or immutable hash builds that one row as `series`
   does (fields in `string<?` order, where Python keeps a dict's) and a
   scalar literal of it (`expr_lit_scalar`, Python's `lit` path), which
