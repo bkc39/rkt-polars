@@ -150,6 +150,10 @@ leaves logically and then changes the container (polars-core's `cast.rs`):
 upstream, and Python 1.42.1, cast them to the physical type and relabel the
 result, so `(1 2)` became `#(1/10 1/5)` at `(array (decimal 5 1) 2)`, and an
 integer column cast to `(list date)` a `(list int32)`.
+The strict-cast check nulls the elements an Array keeps below a null row
+before it compares, and skips the null rows of lists whose offsets differ
+(polars-compute's `find_validity_mismatch.rs`): upstream reports such a row
+as a failed conversion, or panics.
 For #431, `list.agg` (and `arr.agg`) of a literal gives one value per list
 (F-A1, polars-expr's `eval.rs`), where upstream gives one per element or
 panics; `deposit` puts null rows back in a Null (F-A2) and a Struct (F-A3)
