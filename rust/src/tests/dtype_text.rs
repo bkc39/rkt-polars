@@ -326,6 +326,69 @@ fn a_target_holding_an_enum_casts_strictly() {
     series_drop(s);
 }
 
+/// Casts `values` to each dtype text in turn, and prints the last column.
+fn cast_chain(values: Series, texts: &[&str]) -> String {
+    let mut s = boxed(values);
+    for text in texts {
+        let next = cast_text(s, text);
+        assert_eq!(take_str(series_dtype_text(next)), *text);
+        series_drop(s);
+        s = next;
+    }
+    let shown = unsafe { &*s }
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    series_drop(s);
+    shown
+}
+
+/// Upstream casts the leaves of these to the physical type and relabels them.
+#[test]
+fn a_cast_that_changes_the_container_casts_the_leaves() {
+    let ints = || Series::new("s".into(), &[1i64, 2]);
+    let texts = || Series::new("s".into(), &["1.5", "x"]);
+    let cases: [(Series, &[&str], &[&str]); 5] = [
+        (
+            ints(),
+            &["(list int64)", "(array (decimal 5 1) 1)"],
+            &[
+                "(list int64)",
+                "(list (decimal 5 1))",
+                "(array (decimal 5 1) 1)",
+            ],
+        ),
+        (
+            ints(),
+            &["(list int64)", "(array int64 1)", "(list (decimal 5 1))"],
+            &["(list int64)", "(list (decimal 5 1))"],
+        ),
+        (
+            texts(),
+            &["(list string)", "(array (decimal 5 1) 1)"],
+            &[
+                "(list string)",
+                "(list (decimal 5 1))",
+                "(array (decimal 5 1) 1)",
+            ],
+        ),
+        (
+            ints(),
+            &["(list (decimal 5 1))"],
+            &["(list int64)", "(list (decimal 5 1))"],
+        ),
+        (ints(), &["(list date)"], &["(list int64)", "(list date)"]),
+    ];
+    for (values, direct, by_list) in cases {
+        assert_eq!(
+            cast_chain(values.clone(), direct),
+            cast_chain(values, by_list),
+            "{direct:?}"
+        );
+    }
+}
+
 fn null_frame() -> DataFrame {
     DataFrame::new_infer_height(vec![Series::new_null("n".into(), 2).into()])
         .unwrap()
