@@ -12,7 +12,8 @@
          (only-in polars/private/c-integer int64/c nonnegative-int64/c size/c)
          (only-in polars/private/expr-core time-unit/c)
          (only-in polars/private/expr-str parse-datetime)
-         (only-in (submod polars/private/expr-str internal) expr-str->date/who expr-str->time/who)
+         (only-in (submod polars/private/expr-str internal)
+                  expr-str->date/who expr-str->time/who expr-str-extract-groups/who)
          (only-in polars/private/resource utf-8-name/c)
          polars/private/generic/expr-util)
 
@@ -31,6 +32,7 @@
           [str->date str-parse/c]
           [str->time str-parse/c]
           [str-extract (->* (col-expr/c any/c) (#:group-index size/c) Expr-ptr?)]
+          [str-extract-groups (-> col-expr/c string? Expr-ptr?)]
           [str-slice (->* (col-expr/c (or/c Expr-ptr? int64/c))
                           ((or/c #f polars-null? Expr-ptr? nonnegative-int64/c))
                           Expr-ptr?)]
@@ -74,6 +76,9 @@
 (define (str-extract x pat #:group-index [group-index 1])
   (expr-str-extract (->col-expr 'str-extract x) (->expr/who 'str-extract pat)
                     #:group-index group-index))
+
+(define-column-op (str-extract-groups e pattern)
+  (expr-str-extract-groups/who who e pattern))
 
 ;; byte / char length; substring by (offset length); first / last n chars.
 ;; These are the .str-namespaced analogues of the row-level slice / head / tail.

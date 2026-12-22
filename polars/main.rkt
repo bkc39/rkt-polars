@@ -24,6 +24,7 @@
  lazy lazyframe? collect explain group-by agg grouped? over
  rank gather shift diff forward-fill backward-fill
  sum mean min max count n-unique median std var alias first last
+ value-counts rle rle-id
  abs sqrt exp log log1p floor ceil round pow sign clip
  is-null is-not-null is-nan is-not-nan is-finite is-infinite
  fill-null fill-nan drop-nans
@@ -36,12 +37,13 @@
  str-to-lowercase str-to-uppercase str-contains str-starts-with str-ends-with
  str-strip-chars str-strip-prefix str-strip-suffix str-replace str-replace-all
  str-len-bytes str-len-chars str-head str-tail str-slice
- str-find str-find-literal str-count-matches str-extract
+ str-find str-find-literal str-count-matches str-extract str-extract-groups
  str->date str->time str->datetime
  list-len list-sum list-mean list-min list-max list-n-unique
  list-get list-first list-last list-head list-tail list-slice
  list-contains list-any list-all
- list-sort list-reverse list-unique list-drop-nulls list-join list-eval list->array element
+ list-sort list-reverse list-unique list-drop-nulls list-join list-eval list->array list->struct
+ element
  arr-len arr-sum arr-mean arr-min arr-max arr-n-unique
  arr-get arr-first arr-last arr-head arr-tail arr-slice
  arr-contains arr-any arr-all

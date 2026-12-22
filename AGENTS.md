@@ -14,7 +14,9 @@ it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
-(#407). Every IO feature of the crate is on (#176): `csv`, `parquet`,
+(#407). `rle` carries `rle` and `rle-id`, `extract_groups`
+`str-extract-groups`, and `list_to_struct` `list->struct` (#420).
+Every IO feature of the crate is on (#176): `csv`, `parquet`,
 `json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
 zlib and zstd input) and the cloud sources
 `http`, `aws`, `gcp` and `azure`, which bring `cloud`, `async` and the file
@@ -258,6 +260,9 @@ one-argument ones at once, as `expr_list_len` or `expr_arr_sum`.
 `define-column-op` (`generic/expr-util.rkt`) defines a `list-`, `arr-` or
 `struct-` function whose first argument is an expression or a column name: the
 body sees `e`, the argument as an expression, and `who`, the function's name.
+With `#:series on-series` it also takes a series, calling
+`(on-series who s build)` with the body as `build`, a procedure of `e`
+(`series-through-expr` runs it over the series as a one-column frame).
 `define-nested-namespace` (`generic/nested-namespace.rkt`) defines and
 provides, under its prefix, the functions `list-` and `arr-` share, from the
 prefix's `expr-<prefix>-.../who` entries; `#:eval` and `#:eval-to-list` give
@@ -361,7 +366,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
   and `expr_list_to_array`), the struct namespace (`expr_struct_field`,
   `expr_struct_field_by_index`, `expr_struct_rename_fields`,
-  `expr_struct_json_encode`),
+  `expr_struct_json_encode`), the struct results (`expr_value_counts`,
+  `expr_rle`, `expr_rle_id`, `expr_str_extract_groups`,
+  `expr_list_to_struct`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -1471,6 +1478,13 @@ it. Racket side: `define-compat` with `#:c-id`.
   `name-` section. Around a `struct-with-fields` nested in another,
   `name-prefix-fields` leaves the inner `field` unresolved, "field not found",
   as in Python (`with-fields-nested-prefix-raises`).
+- `value-counts`, `rle`, `rle-id`, `str-extract-groups` and `list->struct`
+  (#420): reference entries and `struct-results-expected.rktd`. Deviations:
+  `list->struct` resolves its names in Racket, so a repeated name from the
+  `#:fields` procedure raises at the call, not when the plan runs; on a series
+  the three counts run over `all()`, so a name that reads as a pattern is its
+  name, and `rle`/`rle-id` work where Python raises; `str-extract-groups` and
+  `list->struct` take no series yet (#431).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

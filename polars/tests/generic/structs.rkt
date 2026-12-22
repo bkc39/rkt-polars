@@ -11,9 +11,9 @@
            (only-in polars
                     alias col collect column-names dataframe dataframe? dtype expr->string field
                     height join lazy lit meta-output-name polars-null polars-null? ref select
-                    series->list series-name slice struct-field struct-fields struct-json-encode
-                    struct-rename-fields struct-unnest tail unnest vstack with-columns write-json
-                    write-ndjson ~>)
+                    series series->list series-name slice struct-field struct-fields
+                    struct-json-encode struct-rename-fields struct-unnest tail unnest vstack
+                    with-columns write-json write-ndjson ~>)
            (only-in polars/private/resource with-release)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/struct-namespace-table cases fixtures recorded run)
@@ -97,6 +97,12 @@
       (check-equal? (columns-of frame) (columns-of (unnest (dataframe s) (series-name s))))
       (check-equal? (height frame) (length (series->list s))))
     (check-equal? (height (struct-unnest (ref zero "s"))) 2))
+
+  (test-case "a struct series named as a pattern unnests by its name"
+    (define (fields-of name)
+      (columns-of (struct-unnest (series (list (hash "a" 1)) #:name name
+                                         #:dtype '(struct [a i64])))))
+    (check-equal? (fields-of "^b.*$") (fields-of "b")))
 
   (test-case "struct-fields are the dtype's names, and a rename gives its names back"
     (for ([df (in-list struct-columns)])

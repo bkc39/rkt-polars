@@ -12,7 +12,9 @@
          (only-in polars/private/foreign
                   Series-ptr? _Series-ptr polars-null? series-new-bool series-new-f64
                   series-new-i64 series-new-null series-new-str series-new-u64 sort-flags)
-         (only-in (submod polars/private/expr-core internal) define-reasoned-expr)
+         (only-in (submod polars/private/expr-core internal)
+                  define-reasoned-expr define-unary-exprs)
+         (only-in polars/private/resource _str)
          (only-in polars/private/series series-new-temporal)
          (only-in polars/private/temporal temporal-value-dtype temporal-values-dtype zone-conflict))
 
@@ -307,6 +309,11 @@
 
 (define-reasoned-expr (expr-implode e maintain-order)
   (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-value-counts e sort parallel name normalize)
+  (_fun _Expr-ptr _stdbool _stdbool _str _stdbool -> _Expr-ptr/null))
+
+(define-unary-exprs expr-rle expr-rle-id)
 
 (define-reasoned-expr (expr-as-struct exprs)
   (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null))
