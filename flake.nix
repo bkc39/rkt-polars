@@ -121,7 +121,7 @@
               lockFile = ./rust/Cargo.lock;
               # The tree of the bkc39/polars commit rust/Cargo.toml takes
               # every polars crate from; one hash covers them all.
-              outputHashes."polars-0.55.2" = "sha256-wrBGbhiW+2SybnwaSj8Y2Dwxd2j5+1OUZAUrAPU4e/A=";
+              outputHashes."polars-0.55.2" = "sha256-sWCcW1+Qb1RUWga9FhPYfhs+6fmBd+YMZdnFMYaMGS4=";
             };
 
             # polars' `nightly` feature (std::simd) on the pinned stable rustc,
