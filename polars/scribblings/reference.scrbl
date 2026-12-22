@@ -1039,7 +1039,7 @@ by-quarter
   zero-based, negative from the end). @racket[read-csv] returns them in the
   file's order, after any row index column, which positions do not count.
   @racket['()] reads no columns: the frame is empty, or holds the row index
-  alone. Python's @tt{read_csv} reads every column for @tt{[]}, and refuses a
+  alone, and no field is parsed, so malformed quoting is not reported. Python's @tt{read_csv} reads every column for @tt{[]}, and refuses a
   negative index. A name is matched literally. A name the file lacks, a
   position out of range or a column picked twice, as by @racket['(2 -1)], is
   an error.

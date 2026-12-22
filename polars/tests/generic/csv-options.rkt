@@ -60,6 +60,9 @@
     (check-true (frame=? (read-csv path #:columns #f) (read-csv path)))
     (check-equal? (shape (read-csv path #:columns '())) '(0 0))
     (check-equal? (shape (read-csv path #:columns '() #:n-rows 1)) '(0 0))
+    (check-regexp-match
+     #rx"unable to find column \"zz\""
+     (message-of (lambda () (read-csv path #:columns '() #:null-values '(("zz" . "3"))))))
     (define numbered
       (read-csv path #:columns '() #:row-index-name "i" #:row-index-offset 5))
     (check-equal? (column-names numbered) '("i"))
