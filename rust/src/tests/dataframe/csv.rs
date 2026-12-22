@@ -1764,6 +1764,25 @@ fn a_selection_of_no_columns_reads_none() {
 }
 
 #[test]
+fn a_selection_of_no_columns_still_checks_the_null_columns() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write(dir.path(), "abc.csv", ABC);
+    let mut csv = Csv {
+        columns: Picked::names(&[]),
+        named_nulls: vec![(bytes_of("a"), bytes_of("1"))],
+        ..Default::default()
+    };
+    for got in csv.on_every_path(&path) {
+        assert_eq!(got.expect("a frame").shape(), (0, 0));
+    }
+    csv.named_nulls = vec![(bytes_of("zz"), bytes_of("1"))];
+    for got in csv.on_every_path(&path) {
+        let reason = got.unwrap_err();
+        assert!(reason.contains("unable to find column \"zz\""), "{reason}");
+    }
+}
+
+#[test]
 fn a_position_and_its_negative_select_the_same_column() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = write(dir.path(), "abc.csv", ABC);
