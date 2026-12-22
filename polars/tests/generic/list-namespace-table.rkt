@@ -265,18 +265,6 @@
           `(select ,frame ,form)
           (wrong-dtype-text reason frame))))
 
-;; #430's faults that remain, recorded from Python: fixing one turns its case red.
-(define inherited-cases
-  '([min-categorical (select cats (list-min "v"))]
-    [max-categorical (select cats (list-max "v"))]
-    [contains-list-null-row-panics
-     (select deep (list-contains "v" (cast (concat-list 1) '(list i64))))
-     "polars panicked"]
-    [join-one-row-many-separators
-     (select one-row (list-join "t" (explode (concat-list (lit "-") (lit "+")))))]
-    [get-int64-min-panics (select main (list-get "v" (- (expt 2 63)) #:null-on-oob #t))
-                          "polars panicked"]))
-
 (define context-cases
   '([agg-len (sort (agg (group-by keyed "g") (list-len "v")) "g")]
     [agg-sum (sort (agg (group-by keyed "g") (list-sum "v")) "g")]
@@ -293,6 +281,6 @@
                     '("g" "n"))]))
 
 (define cases
-  (append reduction-cases selection-cases wrong-dtype-cases inherited-cases context-cases))
+  (append reduction-cases selection-cases wrong-dtype-cases context-cases))
 
 (define run (make-runner fixtures #:require '((only gregor date))))

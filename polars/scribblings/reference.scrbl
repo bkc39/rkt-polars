@@ -849,9 +849,8 @@ by-quarter
   An empty row gives a null, or nothing with @racket[#:empty-as-null #f]; a
   null row gives a null, or nothing with @racket[#:keep-nulls #f]. Polars 2.0
   changes the first default to @racket[#f], and this one will follow it.
-  Exactly one of the two @racket[#f] can give wrong rows (#428): several
-  columns can pair values from different rows when a null sits beside an
-  empty list, and a width-0 Array column can keep the wrong row.
+  Several columns must give each row the same element count, so with one of
+  the two @racket[#f] a null beside an empty list raises.
 
   @examples[#:eval ev
 (define posts
@@ -2298,8 +2297,8 @@ stations
   @tt{.list.n_unique}). A null list gives null; an empty one gives 0 for
   @racket[list-len], @racket[list-sum] and @racket[list-n-unique], and null
   for the rest. Only @racket[list-len] and @racket[list-n-unique] count
-  nulls. @racket[list-min] and @racket[list-max] order categorical elements
-  by category code (#430), @racket[list-sort] by name.
+  nulls. @racket[list-min], @racket[list-max] and @racket[list-sort] order
+  categorical elements by name.
 
   @examples[#:eval ev
 (define weather
@@ -2419,8 +2418,9 @@ stations
                     [#:ignore-nulls ignore-nulls boolean? #t])
          Expr-ptr?]{
   One string per list of strings, with @racket[separator] between the
-  elements (@tt{.list.join}); an expression gives each row its own. A null
-  element is skipped, or makes the row null with @racket[#:ignore-nulls #f].
+  elements (@tt{.list.join}); an expression gives each row its own, and a
+  one-row list column is joined once with each. A null element is skipped,
+  or makes the row null with @racket[#:ignore-nulls #f].
 
   @examples[#:eval ev
 (select posts
@@ -2455,9 +2455,8 @@ stations
   One value per array of an Array column (@tt{.arr.len} to
   @tt{.arr.n_unique}), as the @racket[list-len] family gives per list. A
   null array gives null. Only @racket[arr-len] and @racket[arr-n-unique]
-  count nulls. While #436 stands, @racket[arr-min] and @racket[arr-max] read
-  numbers only, and they and @racket[arr-sum] raise on a width-0 array;
-  @racket[(list-max (arr->list e))] reads any element.
+  count nulls. @racket[arr-min] and @racket[arr-max] read any element; on a
+  width-0 array they give null and @racket[arr-sum] gives 0.
 
   @examples[#:eval ev
 (define readings
@@ -2483,8 +2482,9 @@ stations
   The element of each array at @racket[index] (@tt{.arr.get},
   @tt{.arr.first}, @tt{.arr.last}), counting as @racket[list-get] does; a
   string names a column of indices. A literal index past the width raises,
-  null rows included, unless @racket[#:null-on-oob #t]. While #436 stands, a
-  null in an index column raises as if out of bounds.
+  null rows included, unless @racket[#:null-on-oob #t]; a null in an index
+  column gives null. An index column longer than a one-row frame gives one
+  row per index, as Polars broadcasts any one-row column.
 
   @examples[#:eval ev
 (select readings
@@ -2509,15 +2509,14 @@ stations
   Parts of each array, as @racket[list-head], @racket[list-tail] and
   @racket[list-slice] take them (@tt{.arr.head}, @tt{.arr.tail},
   @tt{.arr.slice}), as a List column. With @racket[#:as-array #t] they give
-  an Array of the width the counts fix, so the counts must be literals; while
-  #436 stands that also needs a column without null rows.
+  an Array of the width the counts fix, so the counts must be literals.
 
   @examples[#:eval ev
 (select readings
         (alias (arr-head "temps" 2) "head")
         (alias (arr-tail "temps" 1) "tail")
         (alias (arr-slice "temps" 1) "rest"))
-(select (drop-nulls readings) (arr-head "temps" 2 #:as-array #t))
+(select readings (arr-head "temps" 2 #:as-array #t))
 (eval:error (arr-head "temps" "n" #:as-array #t))]}
 
 @deftogether[(@defproc[(arr-contains [x col-expr/c]
@@ -2531,9 +2530,7 @@ stations
                                 [#:ignore-nulls ignore-nulls boolean? #t])
                        Expr-ptr?])]{
   As @racket[list-contains], @racket[list-any] and @racket[list-all], on each
-  array (@tt{.arr.contains}, @tt{.arr.any}, @tt{.arr.all}). While #436
-  stands, @racket[arr-contains] on arrays of lists, arrays or structs raises
-  when a row is null.
+  array (@tt{.arr.contains}, @tt{.arr.any}, @tt{.arr.all}).
 
   @examples[#:eval ev
 (define hot (arr-eval "temps" (> (element) 20)))
@@ -2636,8 +2633,7 @@ stations
   the arguments'. A field named as a column beside it clashes in
   @racket[select]. On a struct series, a series whose dtype is a Struct
   (@racket[struct-series/c]), @racket[struct-unnest] gives a frame.
-  While #436 stands, @racket["*"] and @racket[struct-unnest] raise on a
-  field named @racket["*"].
+  @racket["*"] is the wildcard even beside a field named @racket["*"].
 
   @examples[#:eval ev
 (define people
@@ -2669,8 +2665,8 @@ stations
 
 @defproc[(struct-json-encode [x col-expr/c]) Expr-ptr?]{
   Each row as a JSON string (@tt{.struct.json_encode}): an object per
-  struct, @racket["null"] for a null row, and @tt{null} for NaN. While #436
-  stands, a binary field raises.
+  struct, @racket["null"] for a null row, and @tt{null} for NaN. A binary
+  field raises, as JSON has no encoding for it.
 
   @examples[#:eval ev
 (select people (struct-json-encode "person"))

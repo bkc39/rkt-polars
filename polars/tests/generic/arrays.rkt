@@ -75,13 +75,62 @@
        (("v" boolean (,N ,N)))]
       [(select stacked (arr-head "v" "n")) (("v" (list int64) ((1) (4 5) ,N)))]
       [(select stacked (arr-tail "v" "n")) (("v" (list int64) ((3) (5 6) ,N)))]
-      [(select stacked (arr-slice "v" "n" 1)) (("v" (list int64) ((2) (6) ,N)))]))
+      [(select stacked (arr-slice "v" "n" 1)) (("v" (list int64) ((2) (6) ,N)))]
+      [(select tags (arr-min "t")) (("t" string ("a" "c" ,N ,N)))]
+      [(select tags (arr-max "t")) (("t" string ("b" "c" ,N ,N)))]
+      [(select dates (arr-min "v"))
+       (("v" date (,(run '(date 2023 1 2)) ,(run '(date 2020 1 1)) ,N)))]
+      [(select dates (arr-max "v"))
+       (("v" date (,(run '(date 2024 3 1)) ,(run '(date 2020 1 1)) ,N)))]
+      [(select bools (arr-min "b")) (("b" boolean (#f #f ,N #t ,N)))]
+      [(select bools (arr-max "b")) (("b" boolean (#t #f ,N #t ,N)))]
+      [(select cats (arr-min "v")) (("v" categorical (heron auk)))]
+      [(select cats (arr-max "v")) (("v" categorical (tern tern)))]
+      [(select enums (arr-min "v")) (("v" (enum c a b) (c b ,N)))]
+      [(select enums (arr-max "v")) (("v" (enum c a b) (a b ,N)))]
+      [(select width0 (arr-sum "v")) (("v" int64 (0 0)))]
+      [(select width0 (arr-min "v")) (("v" int64 (,N ,N)))]
+      [(select width0 (arr-max "v")) (("v" int64 (,N ,N)))]
+      [(select width0-null (arr-sum "v")) (("v" int64 (0 ,N)))]
+      [(select width0-null (arr-max "v")) (("v" int64 (,N ,N)))]
+      [(select main (arr-head "v" 1 #:as-array #t))
+       (("v" (array int64 1) (#(3) #(2) ,N #(,N))))]
+      [(select main (arr-tail "v" 1 #:as-array #t))
+       (("v" (array int64 1) (#(,N) #(5) ,N #(,N))))]
+      [(select main (arr-slice "v" 1 2 #:as-array #t))
+       (("v" (array int64 2) (#(1 ,N) #(2 5) ,N #(,N ,N))))]
+      [(select all-null (arr-head "v" 1 #:as-array #t)) (("v" (array int64 1) (,N ,N)))]
+      [(select deep (arr-contains "l" (cast (concat-list 1) '(list i64))))
+       (("l" boolean (#t #f ,N)))]
+      [(select deep (arr-contains "s" (cast (as-struct (alias (lit 1) "a")) '(struct [a i64]))))
+       (("s" boolean (#t #f ,N)))]
+      [(select main (arr-get "v" (- (expt 2 63)) #:null-on-oob #t)) (("v" int64 (,N ,N ,N ,N)))]
+      [(select main (arr-get "v" "n")) (("v" int64 (,N 2 ,N ,N)))]
+      [(select null-index (arr-get "v" "i")) (("v" int64 (,N 10)))]
+      [(select past-i64 (arr-get "v" "i" #:null-on-oob #t)) (("v" int64 (,N)))]
+      [(select deep (arr-contains "l" (cast (lit polars-null) '(list i64)) #:nulls-equal #f))
+       (("l" boolean (,N ,N ,N)))]
+      [(select width0-nested (arr-reverse "v")) (("v" (array (array int64 2) 0) (#() #())))]
+      [(select width0-nested (arr-unique "v")) (("v" (list (array int64 2)) (() ())))]
+      [(select stacked (gather "v" '())) (("v" (array int64 3) ()))]
+      [(select tags (reverse (col "t")))
+       (("t" (array string 2) (#(,N ,N) ,N #("c" ,N) #("b" "a"))))]
+      [(select bools (reverse (col "b")))
+       (("b" (array boolean 2) (#(,N ,N) #(,N #t) ,N #(#f #f) #(#t #f))))]
+      [(select deep (reverse (col "l")))
+       (("l" (array (list int64) 2) (,N #(() ,N) #((1) (2 3)))))]
+      [(select width0 (reverse (col "v"))) (("v" (array int64 0) (#() #())))]))
 
   (for ([row (in-list fixed-cases)])
     (match-define (list form expected) row)
     (test-case (format "~s gives the right rows, lazily too" form)
       (check-equal? (columns-of (run form)) expected)
       (check-equal? (columns-of (run (lazily form))) expected)))
+
+  (test-case "arr-get of an index past 2^63-1 is out of bounds, lazily too"
+    (define form '(select past-i64 (arr-get "v" "i")))
+    (check-exn #rx"out of bounds" (lambda () (run form)))
+    (check-exn #rx"out of bounds" (lambda () (run (lazily form)))))
 
   (define (width0 leaf)
     `(dataframe [v (list (vector) (vector)) #:dtype '(array ,leaf 0)]))
@@ -498,6 +547,6 @@
                                     (arr-sort "v"))
                             "v"))
          (with-handlers ([exn:fail? (lambda (e) 'raised)])
-           (select (dataframe [v (list (vector 1 2)) #:dtype '(array i64 2)])
-                   (arr-get "v" (- (expt 2 63)) #:null-on-oob #t))))))
+           (select (dataframe [v (list (vector 2000000000)) #:dtype '(array i32 1)])
+                   (arr-eval (cast "v" '(array date 1)) (dt-strftime (element) "%Y")))))))
     (check-equal? (list status runs) '(0 (((#(1 2)) "") (raised ""))))))

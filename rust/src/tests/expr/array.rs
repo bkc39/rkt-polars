@@ -305,10 +305,36 @@ fn array_get_reads_an_index_or_a_column_of_them() {
         expr_arr_get(&v, &col("i"), 1),
         [Some(3), Some(5), None, None],
     );
+    // A null index gives a null row, not an out-of-bounds error.
+    assert_ints(expr_arr_get(&v, &col("n"), 0), [None, Some(2), None, None]);
+    assert_ints(expr_arr_get(&v, &lit(i64::MIN), 1), [None; 4]);
     for index in [lit(3i64), col("i")] {
         let reason = failure(indexed(), expr_arr_get(&v, &index, 0));
         assert!(reason.contains("out of bounds"), "{reason}");
     }
+}
+
+#[test]
+fn array_get_of_a_null_index_on_a_full_row_is_null() {
+    let (v, i) = (col("v"), col("i"));
+    let frame = || {
+        vec![
+            int_arrays(&WIDE, 3),
+            Series::new("i".into(), [None, Some(1i64)]),
+        ]
+    };
+    let got = selected(frame(), built(expr_arr_get(&v, &i, 0)));
+    assert_eq!(i64_values(&got), [None, Some(5)]);
+    let past_i64 = || {
+        vec![
+            int_arrays(&WIDE[..1], 3),
+            Series::new("i".into(), [u64::MAX]),
+        ]
+    };
+    let reason = failure(past_i64(), expr_arr_get(&v, &i, 0));
+    assert!(reason.contains("out of bounds"), "{reason}");
+    let got = selected(past_i64(), built(expr_arr_get(&v, &i, 1)));
+    assert_eq!(i64_values(&got), [None]);
 }
 
 #[test]

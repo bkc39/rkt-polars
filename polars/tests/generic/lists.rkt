@@ -88,6 +88,40 @@
       (check-equal? (columns-of (run form)) expected)
       (check-equal? (columns-of (run (lazily form))) expected)))
 
+  ;; Python 1.42.1 gives wrong rows or panics on these (#430).
+  (define fixed-cases
+    `([(select cats (list-min "v")) (("v" categorical (heron auk)))]
+      [(select cats (list-max "v")) (("v" categorical (tern tern)))]
+      [(select enums (list-min "v")) (("v" (enum c a b) (c b ,N)))]
+      [(select enums (list-max "v")) (("v" (enum c a b) (a b ,N)))]
+      [(select deep (list-contains "v" (cast (concat-list 1) '(list i64))))
+       (("v" boolean (#t ,N #f #f)))]
+      [(select deep (list-contains "v" (cast (concat-list 1) '(list i64)) #:nulls-equal #f))
+       (("v" boolean (#t ,N #f #f)))]
+      [(select deep (list-contains "v" (cast (lit polars-null) '(list i64)) #:nulls-equal #f))
+       (("v" boolean (,N ,N ,N ,N)))]
+      [(select deep (list-contains "s" (cast (as-struct (alias (lit 1) "a")) '(struct [a i64]))))
+       (("s" boolean (#t ,N #f #f)))]
+      [(select one-row (list-join "t" (explode (concat-list (lit "-") (lit "+")))))
+       (("t" string ("a-b" "a+b")))]
+      [(select main (list-get "v" (- (expt 2 63)) #:null-on-oob #t))
+       (("v" int64 (,N ,N ,N ,N)))]))
+
+  (for ([row (in-list fixed-cases)])
+    (match-define (list form expected) row)
+    (test-case (format "~s gives the right rows, lazily too" form)
+      (check-equal? (columns-of (run form)) expected)
+      (check-equal? (columns-of (run (lazily form))) expected)))
+
+  (for ([row (in-list
+              '([(select tags (list-join "t" (explode (concat-list (lit "-") (lit "+")))))
+                 "arguments for `list.join` have different lengths (5 != 2)"]
+                [(select main (list-get "v" (- (expt 2 63)))) "get index is out of bounds"]))])
+    (match-define (list form text) row)
+    (test-case (format "~s raises, lazily too" form)
+      (check-refused form 'select text)
+      (check-refused (lazily form) 'collect text)))
+
   (define integers '(int8 int32 int64))
   (define leaves (append integers '(boolean string date)))
 
@@ -537,7 +571,7 @@
                                     (list-eval "v" (* (element) 2)))
                             "v"))
          (with-handlers ([exn:fail? (lambda (e) 'raised)])
-           (select (dataframe [v '((1))])
-                   (list-get "v" (- (expt 2 63)) #:null-on-oob #t))))))
+           (select (dataframe [v '((2000000000)) #:dtype '(list i32)])
+                   (list-eval (cast "v" '(list date)) (dt-strftime (element) "%Y")))))))
     (check-equal? (list status runs)
                   '(0 ((((1 2) (3)) "") (((4 2) (6)) "") (raised ""))))))

@@ -525,4 +525,13 @@
         [who (in-list '(read-json read-json read-ndjson scan-ndjson))])
     (check-exn (contract-violation-of who) call (format "~a" who)))
 
+  (define arrays-frame
+    (dataframe [v (list (vector 1 2) polars-null (vector 3 4)) #:dtype '(array i64 2)]))
+  (define arrays-json (build-path scratch "arrays.json"))
+  (write-json arrays-frame arrays-json)
+  (check-equal? (file->string arrays-json) "[{\"v\":[1,2]},{\"v\":null},{\"v\":[3,4]}]")
+  (define arrays-nd (build-path scratch "arrays.ndjson"))
+  (write-ndjson arrays-frame arrays-nd)
+  (check-equal? (file->lines arrays-nd) '("{\"v\":[1,2]}" "{\"v\":null}" "{\"v\":[3,4]}"))
+
   (delete-directory/files scratch))

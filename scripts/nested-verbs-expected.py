@@ -1,7 +1,6 @@
 """Writes polars/scribblings/data/nested-verbs-expected.rktd: the columns Python polars gives
 for each form of polars/tests/generic/nested.rkt's table, or the class of the exception it
-raises. explode-pairs-wrong-rows and explode-keeps-wrong-row, and their -tf twins, record
-#428's wrong rows.
+raises.
 
 Run from the repo root with Python polars 1.42.1:
     python3 -I scripts/nested-verbs-expected.py
@@ -29,8 +28,6 @@ deep = pl.DataFrame({"ll": [[[1], [2, 3]], None, [[]]],
 no_rows = pl.DataFrame(schema={"g": pl.String, "v": pl.List(I64), "i": I64})
 uneven = pl.DataFrame({"a": [[1, 2]], "b": [[1]]})
 groups = pl.DataFrame({"g": ["a", "b", "a"], "v": [[1, 2], [3], [4]]})
-paired = pl.DataFrame({"a": [None, [1], []], "b": [[], [1], None]})
-widthless = pl.DataFrame({"g": [1, 2, 3], "v": pl.Series([[], None, []], dtype=pl.Array(I64, 0))})
 people = pl.DataFrame({"name": ["Ann", "Bob"], "home": [{"city": "Oslo", "zip": 1}, None],
                        "age": [30, 40]})
 structs = pl.DataFrame({"s": [{"a": 1, "t": {"b": 2}}], "u": [{"c": 3}], "k": [4]})
@@ -86,10 +83,6 @@ TABLE = [
     ("explode-none", lambda: rows.explode([])),
     ("explode-no-match", lambda: rows.explode("^z.*$")),
     ("explode-not-selector", lambda: rows.explode(pl.col("v").alias("q"))),
-    ("explode-pairs-wrong-rows", lambda: paired.explode("a", "b", empty_as_null=False)),
-    ("explode-pairs-wrong-rows-tf", lambda: paired.explode("a", "b", keep_nulls=False)),
-    ("explode-keeps-wrong-row", lambda: widthless.explode("v", empty_as_null=False)),
-    ("explode-keeps-wrong-row-tf", lambda: widthless.explode("v", keep_nulls=False)),
     ("unnest-null-row", lambda: people.unnest("home")),
     ("unnest-every", lambda: structs.unnest()),
     ("unnest-every-of-none", lambda: keyed.unnest()),

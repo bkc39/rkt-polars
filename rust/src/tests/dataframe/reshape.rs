@@ -382,3 +382,62 @@ fn nested_plan_verbs_clear_a_stale_reason() {
         assert_eq!(recorded_error(), None, "{name}");
     }
 }
+
+fn int_list_column(name: &str, rows: &[Option<&[i64]>]) -> Series {
+    let rows: Vec<Option<Series>> = rows
+        .iter()
+        .map(|row| row.map(|cells| Series::new("".into(), cells)))
+        .collect();
+    Series::new(name.into(), rows)
+}
+
+#[test]
+fn explode_refuses_a_null_beside_an_empty_list_when_one_flag_is_off() {
+    let lf = plan_of(vec![
+        Series::new("g".into(), [1i64, 2, 3]),
+        int_list_column("a", &[None, Some(&[1]), Some(&[])]),
+        int_list_column("b", &[Some(&[]), Some(&[7]), None]),
+    ]);
+    let columns = [col("a"), col("b")];
+    for (empty_as_null, keep_nulls) in [(0, 1), (1, 0)] {
+        let reason =
+            exploded(&lf, &columns, empty_as_null, keep_nulls).unwrap_err();
+        assert!(reason.contains("matching element counts"), "{reason}");
+    }
+    let df = exploded(&lf, &columns, 1, 1).unwrap();
+    assert_eq!(cells(&df, "g"), [Some(1), Some(2), Some(3)]);
+    let df = exploded(&lf, &columns, 0, 0).unwrap();
+    assert_eq!(cells(&df, "g"), [Some(2)]);
+    assert_eq!(cells(&df, "a"), [Some(1)]);
+    assert_eq!(cells(&df, "b"), [Some(7)]);
+}
+
+#[test]
+fn explode_keeps_the_row_of_a_width0_array_under_each_flag() {
+    let width0 = DataType::Array(Box::new(DataType::Int64), 0);
+    let empty: &[i64] = &[];
+    let cases: [([Option<&[i64]>; 3], [&[i64]; 4]); 2] = [
+        (
+            [Some(empty), None, Some(empty)],
+            [&[1, 2, 3], &[1, 3], &[2], &[]],
+        ),
+        ([None, Some(empty), None], [&[1, 2, 3], &[2], &[1, 3], &[]]),
+    ];
+    for (rows, wants) in cases {
+        let v = int_list_column("v", &rows).cast(&width0).unwrap();
+        let lf = plan_of(vec![Series::new("g".into(), [1i64, 2, 3]), v]);
+        for ((empty_as_null, keep_nulls), want) in
+            [(1, 1), (1, 0), (0, 1), (0, 0)].into_iter().zip(wants)
+        {
+            let df =
+                exploded(&lf, &[col("v")], empty_as_null, keep_nulls).unwrap();
+            let want: Vec<Option<i64>> =
+                want.iter().copied().map(Some).collect();
+            assert_eq!(
+                cells(&df, "g"),
+                want,
+                "{rows:?} {empty_as_null} {keep_nulls}"
+            );
+        }
+    }
+}

@@ -1,7 +1,6 @@
 #lang racket/base
 
 (require racket/runtime-path
-         (only-in racket/match match-lambda)
          (only-in polars/tests/generic/frame-table make-runner read-record))
 
 (provide cases fixtures recorded run)
@@ -26,6 +25,8 @@
                                [du (duration microseconds)] [u u64])])]
     [clash (dataframe [a '(9 8)] [s (list (hash "a" 1) (hash "a" 2))])]
     [star (dataframe [s (list (hash "*" 1))])]
+    [star-and-a (dataframe [s (list (hash "*" 1 "a" 2))])]
+    [anchored (dataframe [s (list (hash "^a$" 1 "a" 2 "ab" 3))])]
     [binary (select (dataframe [b '("x")]) (alias (as-struct (cast "b" 'binary)) "s"))]
     [array-after-null (dataframe [s (list (hash "k" N) (hash "k" (vector 3 4)))
                                     #:dtype '(struct [k (array i64 2)])])]
@@ -88,6 +89,8 @@
     [json-on-list (select lists (struct-json-encode "v"))]
     [json-no-rows (select no-rows (struct-json-encode "s"))]
     [json-unicode-keys (select unicode (struct-json-encode "s"))]
+    [json-binary-raises (select binary (struct-json-encode "s"))
+                        "cannot write BinaryView to JSON"]
     [with-fields-add-replace
      (select points (struct-with-fields "p"
                                         (alias (* (field "x") 2) "z")
@@ -176,13 +179,6 @@
                            "suffix_fields operation not supported for dtype `i64`"]
     [prefix-on-list-raises (select lists (name-prefix-fields "v" "a_")) "dtype `list[struct[1]]`"]))
 
-;; Known Python faults: #436.
-(define inherited-cases
-  (map (match-lambda [(list name form) (list name form "polars panicked")])
-       '([json-binary-panics (select binary (struct-json-encode "s"))]
-         [star-field-named-star-panics (select star (struct-field "s" "*"))]
-         [unnest-field-named-star-panics (select star (struct-unnest "s"))])))
-
 (define context-cases
   '([clash-in-select-raises (select clash "a" (struct-field "s" "a"))
                             "projections contained duplicate output name 'a'"]
@@ -212,7 +208,7 @@
     [field-outside-agg-raises (agg (group-by points "w") (field "x"))
                               "`field` called outside of struct-with-fields"]))
 
-(define cases (append selection-cases inherited-cases context-cases))
+(define cases (append selection-cases context-cases))
 
 (define run
   (make-runner fixtures #:require '((only gregor date moment) (only gregor/period microseconds))))
