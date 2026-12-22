@@ -7,7 +7,7 @@
 ;; work.
 
 (require racket/contract/base
-         racket/match
+         (only-in racket/match match)
          polars/private/foreign
          polars/private/expr
          (only-in polars/private/c-integer int64/c nonnegative-int64/c size/c)
@@ -115,16 +115,16 @@
 
 (define-column-op (str-split e by #:inclusive [inclusive #f] #:literal [literal #t]
                              #:strict [strict #t])
-  (error who "unimplemented"))
+  (expr-str-split/who who e (->expr/who who by) inclusive literal strict))
 
 (define-column-op (str-split-exact e by n #:inclusive [inclusive #f])
-  (error who "unimplemented"))
+  (expr-str-split-exact/who who e (->expr/who who by) n inclusive))
 
 (define-column-op (str-splitn e by n)
-  (error who "unimplemented"))
+  (expr-str-splitn/who who e (->expr/who who by) n))
 
 (define-column-op (str-json-decode e dtype)
-  (error who "unimplemented"))
+  (expr-str-json-decode/who who e (dtype-spec->text dtype)))
 
 ;; byte / char length; substring by (offset length); first / last n chars.
 ;; These are the .str-namespaced analogues of the row-level slice / head / tail.

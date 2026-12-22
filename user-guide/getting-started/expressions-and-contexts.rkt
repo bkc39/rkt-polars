@@ -65,12 +65,11 @@
           (~> (col "height") max (alias "tallest")))))
 
 ;; --- more complex queries ------------------------------------------------
-;; API gaps: str.split(" ").list.first() needs str.split (#414), so a regex
-;; str-extract takes the first word; no name.prefix (alias each column).
+;; API gaps: no maintain_order (#116), so row order differs from Python's; no
+;; name.prefix (#51), so each column is aliased.
 (displayln
  (~> df
-     (with-columns decade
-                   (str-extract "name" "^(\\S+)"))
+     (with-columns decade (~> "name" (str-split " ") list-first))
      (select (exclude (all) "birthdate"))
      (group-by "decade")
      (agg (col "name")

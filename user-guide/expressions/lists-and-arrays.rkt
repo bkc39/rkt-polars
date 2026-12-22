@@ -29,14 +29,15 @@
                          #:dtype '(array (array str 3) 3)]))
 
 ;; --- programmatically creating lists -------------------------------------
-;; API gap: no str-split (#414); the station readings are built as lists.
-(define weather
+(define weather-text
   (dataframe [station (for/list ([i (in-range 1 6)]) (format "Station ~a" i))]
-             [temperatures '(("20" "5" "5" "E1" "7" "13" "19" "9" "6" "20")
-                             ("18" "8" "16" "11" "23" "E2" "8" "E2" "E2" "E2" "90" "70" "40")
-                             ("19" "24" "E9" "16" "6" "12" "10" "22")
-                             ("E2" "E0" "15" "7" "8" "10" "E1" "24" "17" "13" "6")
-                             ("14" "8" "E0" "16" "22" "24" "E1"))]))
+             [temperatures '("20 5 5 E1 7 13 19 9 6 20"
+                             "18 8 16 11 23 E2 8 E2 E2 E2 90 70 40"
+                             "19 24 E9 16 6 12 10 22"
+                             "E2 E0 15 7 8 10 E1 24 17 13 6"
+                             "14 8 E0 16 22 24 E1")]))
+
+(define weather (with-columns weather-text (str-split "temperatures" " ")))
 
 (displayln weather)
 

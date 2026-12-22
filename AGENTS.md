@@ -18,6 +18,9 @@ pola-rs/polars#29539, commit c24f464).
 and Array columns (#416), +587,008 B on the x86_64 `dist-linux` build
 (80,797,944 B against #439's 80,210,936 B). `rle` carries `rle` and `rle-id`, `extract_groups`
 `str-extract-groups`, and `list_to_struct` `list->struct` (#420).
+`extract_jsonpath` carries `str-json-decode` (#414), +307,840 B on the x86_64
+`dist-linux` build (81,100,408 B against #440's 80,792,568 B); `str-split`, `str-split-exact` and `str-splitn` need no
+new feature.
 Every IO feature of the crate is on (#176): `csv`, `parquet`,
 `json`, `ipc`, `ipc_streaming`, `avro`, `scan_lines`, `decompress` (gzip,
 zlib and zstd input) and the cloud sources
@@ -125,7 +128,12 @@ null, and an index past 2^63-1 is still out of bounds. An empty gather from
 a stacked Array column keeps its dtype (upstream 816ca806, cherry-picked).
 polars-json refuses a Binary field instead of panicking. `struct-field` and
 `struct-unnest` no longer panic on a field literally named `*` or `^...$`;
-`"*"` is still the wildcard. Its polars-expr and polars-parquet also
+`"*"` is still the wildcard. For #414, polars-ops' `json_decode` (F-J1)
+refuses a row that is not exactly one JSON value, "row i is not a single
+JSON value", and checks that it gives one row per row: upstream parses the
+rows joined as one JSON array, so a row `1,2` becomes two rows, torn rows
+`"a` and `b"` join into one with the rest shifted, and a blank row
+disappears, as in Python 1.42.1. Its polars-expr and polars-parquet also
 carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
@@ -386,7 +394,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   `expr_struct_field_by_index`, `expr_struct_rename_fields`,
   `expr_struct_json_encode`), the struct results (`expr_value_counts`,
   `expr_rle`, `expr_rle_id`, `expr_str_extract_groups`,
-  `expr_list_to_struct`),
+  `expr_list_to_struct`), the string splits and JSON decode
+  (`expr_str_split`, `expr_str_split_exact`, `expr_str_splitn`,
+  `expr_str_json_decode`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -1548,6 +1558,24 @@ it. Racket side: `define-compat` with `#:c-id`.
   the three counts run over `all()`, so a name that reads as a pattern is its
   name, and `rle`/`rle-id` work where Python raises; `str-extract-groups` and
   `list->struct` take no series yet (#431).
+- `str-split`, `str-split-exact`, `str-splitn` and `str-json-decode` (#414)
+  give Python 1.42.1's columns: reference entries and
+  `str-nested-expected.rktd`. A string `by` is the separator itself, a
+  literal, never a column name. `#:strict` needs `#:literal #f`, where Python
+  ignores it. The struct of `str-split-exact` and `str-splitn` is never null:
+  a null row gives null fields. A literal `#:inclusive` split of `""` is `()`
+  where a regex one is `("")`, as in Python (`split-regex-inclusive`). A
+  number that does not fit `str-json-decode`'s integer dtype is null. Array
+  and binary dtypes are refused by `json-decode-dtype/c`, where Python panics,
+  and a count `n` above 1024 by `split-count/c`: Polars sets aside a column
+  of the frame's height per field before it splits. A row that is not one
+  JSON value raises (F-J1, the fork paragraph), where Python moves values
+  between rows (`jd-blank-row`, `jd-comma-row`, `jd-torn-rows` record
+  Python's columns). A Decimal dtype is refused too, since `series` and
+  `cast` do not spell one (`jd-decimal` records Python's column), and a
+  datetime dtype with a named zone raises "timezone offset must be of the
+  form" even on an empty column, as in Python (`jd-named-zone-raises`). None
+  takes a series yet (#431).
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads

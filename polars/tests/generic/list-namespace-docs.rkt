@@ -83,9 +83,9 @@
 
   (define run-guide
     (make-runner
-     (filter (match-lambda [(list name _) (memq name '(weather result result2 families ages
-                                                                weather-by-day rank-pct
-                                                                favourites))])
+     (filter (match-lambda [(list name _) (memq name '(weather-text weather result result2
+                                                                families ages weather-by-day
+                                                                rank-pct favourites))])
              (manual-definitions guide-path))
      #:require '(gregor)))
 

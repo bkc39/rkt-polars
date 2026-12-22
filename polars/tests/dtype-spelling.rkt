@@ -6,8 +6,8 @@
            (only-in racket/match match-define)
            (only-in polars/private/compat-dtype dtype-short-names)
            (only-in polars/private/dtype-spelling
-                    cast-target/c dtype-aliases dtype-spec? flat-dtype-spec? nested-dtype-spec?
-                    normalize-dtype)
+                    cast-target/c dtype-aliases dtype-spec? dtype-spec->text flat-dtype-spec?
+                    nested-dtype-spec? normalize-dtype)
            (only-in polars/tests/test-helpers nested-dtype-samples))
 
   (for ([(short canonical) (in-hash dtype-short-names)])
@@ -70,4 +70,15 @@
     (check-true (cast-target? spelling) (format "~s" spelling))
     (check-equal? (normalize-dtype spelling) canonical (format "~s" spelling))
     (check-equal? (normalize-dtype (normalize-dtype spelling)) canonical (format "~s" spelling))
-    (check-true (dtype-spec? canonical) (format "~s" canonical))))
+    (check-true (dtype-spec? canonical) (format "~s" canonical)))
+
+  (test-case "dtype-spec->text spells a flat or nested spec in its canonical form"
+    (for ([row (in-list '([i64 "int64"]
+                          [datetime "(datetime microseconds #f)"]
+                          [(datetime milliseconds) "(datetime milliseconds #f)"]
+                          [(datetime nanoseconds "UTC") "(datetime nanoseconds \"UTC\")"]
+                          [(enum a b) "(enum \"a\" \"b\")"]
+                          [(list (struct [a str] ["b" datetime]))
+                           "(list (struct (\"a\" string) (\"b\" (datetime microseconds #f))))"]))])
+      (match-define (list spec text) row)
+      (check-equal? (dtype-spec->text spec) text (format "~s" spec)))))

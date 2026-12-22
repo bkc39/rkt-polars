@@ -20,7 +20,7 @@
                     expr-str-splitn/who)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/str-nested-table cases deviations fixtures recorded run)
-           (only-in polars/tests/generic/nested-gen generated-cases)
+           (only-in polars/tests/generic/nested-gen build-leaves generated-cases)
            (only-in polars/tests/test-helpers contains-all? contract-violation-of drops-once
                     raised-by))
 
@@ -55,7 +55,10 @@
         [(list text)
          (check-equal? python wrong)
          (check-refused form verb text)
-         (check-refused (lazily form) 'collect text)])))
+         (check-refused (lazily form) 'collect text)]
+        [(list text who)
+         (check-equal? python wrong)
+         (check-refused form who text)])))
 
   (define pieces '("a" "b" " " "-" "é" "\u0000"))
 
@@ -103,20 +106,21 @@
   (define (field-names n)
     (for/list ([i (in-range n)]) (format "field_~a" i)))
 
-  (test-case "L1: one row per input row, eagerly and lazily; a null row is a null list or null fields"
+  (test-case "L1: a row per input row, eager or lazy; a null row is a null list or null fields"
     (for ([sample (in-list samples)])
       (match-define (list df sep n) sample)
-      (for ([e (in-list (list (str-split "s" sep) (str-split-exact "s" sep n)
-                              (str-splitn "s" sep n) (str-json-decode "j" 'str)))])
+      (for ([row (in-list (list (list (str-split "s" sep) polars-null?)
+                                (list (str-split-exact "s" sep n) null-fields?)
+                                (list (str-splitn "s" sep n) null-fields?)
+                                (list (str-json-decode "j" 'str) polars-null?)))])
+        (match-define (list e null-row?) row)
         (define message (format "~a ~s" (expr->string e) (cells df)))
         (define eager (select df e))
         (check-equal? (height eager) (height df) message)
         (check-equal? (columns-of (collect (select (lazy df) e))) (columns-of eager) message)
         (for ([in (in-list (cells df))] [out (in-list (cells eager (meta-output-name e)))]
               #:when (polars-null? in))
-          (if (regexp-match? #rx"split_exact|splitn" (expr->string e))
-              (check-true (null-fields? out) message)
-              (check-pred polars-null? out message))))))
+          (check-true (null-row? out) message)))))
 
   (test-case "L2: a literal split is Racket's regexp-split on the quoted separator"
     (for ([sample (in-list samples)])
@@ -222,10 +226,13 @@
       (check-equal? (columns-of back) (columns-of df) (format "~s ~s" spelled rows))
       (check-equal? (dtype (ref back "x")) canonical)))
 
-  (define dtype-cases
-    (generated-cases 120 #:seed 415 #:kinds '(list struct) #:rows 0))
+  (define unzoned-leaves
+    (filter (match-lambda [(list 'datetime _ (? string?)) #f] [_ #t]) build-leaves))
 
-  (test-case "L12: the result's dtype is the normalized dtype, on an empty and an all-null column"
+  (define dtype-cases
+    (generated-cases 120 #:seed 415 #:leaves unzoned-leaves #:kinds '(list struct) #:rows 0))
+
+  (test-case "L12: the dtype is the normalized one on an empty and an all-null column, zones aside"
     (for ([generated (in-list dtype-cases)])
       (match-define (list spelled canonical _) generated)
       (check-equal? (normalize-dtype spelled) canonical)

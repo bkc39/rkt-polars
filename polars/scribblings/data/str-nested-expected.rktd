@@ -76,6 +76,7 @@
  (jd-sliced ("j" int64 (2 3)))
  (jd-stacked ("j" int64 (1 2 null)))
  (jd-empty-frame ("j" (struct ("a" int64)) ()))
+ (jd-named-zone-raises ComputeError)
  (jd-blank-row ("j" int64 ()))
  (jd-comma-row ("j" int64 (1 2 3)))
  (jd-torn-rows ("j" string ("a,b")))

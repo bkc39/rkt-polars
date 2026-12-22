@@ -157,6 +157,7 @@ SELECTIONS = [
     ("jd-sliced", "json-sliced", J.json_decode(I64)),
     ("jd-stacked", "json-stacked", J.json_decode(I64)),
     ("jd-empty-frame", "no-json", J.json_decode(A)),
+    ("jd-named-zone-raises", "no-json", J.json_decode(pl.Datetime("us", "Europe/London"))),
     ("jd-blank-row", "blank", J.json_decode(I64)),
     ("jd-comma-row", "comma-row", J.json_decode(I64)),
     ("jd-torn-rows", "torn", J.json_decode(pl.String)),

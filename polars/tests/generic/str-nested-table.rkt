@@ -119,11 +119,12 @@
     [jd-date (select dates (str-json-decode "j" 'date))]
     [jd-datetime (select stamps (str-json-decode "j" '(datetime microseconds)))]
     [jd-time (select times (str-json-decode "j" 'time))]
-    [jd-decimal (select decimals (str-json-decode "j" '(decimal 10 2)))]
+    [jd-decimal (select decimals (str-json-decode "j" '(decimal 10 2))) "json-decode-dtype/c"
+                str-json-decode]
     [jd-categorical (select labels (str-json-decode "j" 'categorical))]
     [jd-categorical-field (select labelled (str-json-decode "j" '(struct [a categorical])))]
     [jd-enum-miss-raises (select labels (str-json-decode "j" '(enum a)))
-                         "conversion from `str` to `enum` failed"]
+                         "1 of 2 values is not in the enum: b"]
     [jd-i8-overflow (select big (str-json-decode "j" 'i8))]
     [jd-u64 (select big (str-json-decode "j" 'u64))]
     [jd-nul (select nul-json (str-json-decode "j" 'str))]
@@ -143,6 +144,9 @@
     [jd-sliced (select json-sliced (str-json-decode "j" 'i64))]
     [jd-stacked (select json-stacked (str-json-decode "j" 'i64))]
     [jd-empty-frame (select no-json (str-json-decode "j" '(struct [a i64])))]
+    [jd-named-zone-raises
+     (select no-json (str-json-decode "j" '(datetime microseconds "Europe/London")))
+     "timezone offset must be of the form"]
     [jd-blank-row (select blank (str-json-decode "j" 'i64)) "row 0 is not a single JSON value"]
     [jd-comma-row (select comma-row (str-json-decode "j" 'i64))
                   "row 0 is not a single JSON value"]
@@ -152,7 +156,8 @@
     [jd-in-agg (sort (agg (group-by json-keyed "g") (str-json-decode "j" 'i64)) "g")]))
 
 (define deviations
-  '([jd-blank-row (("j" int64 ()))]
+  '([jd-decimal (("j" (decimal 10 2) (5/4)))]
+    [jd-blank-row (("j" int64 ()))]
     [jd-comma-row (("j" int64 (1 2 3)))]
     [jd-torn-rows (("j" string ("a,b")))]))
 

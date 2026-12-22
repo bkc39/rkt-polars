@@ -2248,7 +2248,7 @@ stations
   series receiver comes with #431.
 
   @examples[#:eval ev
-(define lines (dataframe [s (list "a b c" "" polars-null " a ")] [by '(" " "," " " "a")]))
+(define lines (dataframe ["s" (list "a b c" "" polars-null " a ")] [by '(" " "," " " "a")]))
 (select lines (str-split "s" " ") (alias (str-split "s" " " #:inclusive #t) "inclusive"))
 (select lines (alias (str-split "s" "") "chars") (alias (str-split "s" (col "by")) "by-column"))
 (select lines (str-split "s" "\\s+" #:literal #f))
@@ -2272,7 +2272,7 @@ stations
   before it splits, so a larger count costs memory whatever the strings hold.
 
   @examples[#:eval ev
-(define pairs (dataframe [s (list "a_1" "b" polars-null "c_2_x")]))
+(define pairs (dataframe ["s" (list "a_1" "b" polars-null "c_2_x")]))
 (select pairs (str-split-exact "s" "_" 1))
 (~> pairs (select (str-split-exact "s" "_" 1)) (unnest "s"))
 (~> pairs (select (str-splitn "s" "_" 2)) (unnest "s"))
