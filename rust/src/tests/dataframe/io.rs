@@ -51,7 +51,7 @@ fn write_round_trip(
 }
 
 pub(super) extern "C" fn read_csv(path: *const c_char) -> *mut DataFrame {
-    dataframe_read_csv_v3(
+    dataframe_read_csv_v4(
         path,
         CompatCsvOptions::default(),
         ptr::null(),
@@ -63,6 +63,7 @@ pub(super) extern "C" fn read_csv(path: *const c_char) -> *mut DataFrame {
         ptr::null(),
         0,
         ptr::null(),
+        0,
         ptr::null(),
         ptr::null(),
         0,
@@ -107,7 +108,7 @@ fn scan_ndjson(path: *const c_char) -> *mut LazyFrame {
 }
 
 fn scan_csv(path: *const c_char) -> *mut LazyFrame {
-    lazyframe_scan_csv_v3(
+    lazyframe_scan_csv_v4(
         path,
         CompatCsvOptions::default(),
         ptr::null(),
@@ -119,6 +120,7 @@ fn scan_csv(path: *const c_char) -> *mut LazyFrame {
         ptr::null(),
         0,
         ptr::null(),
+        0,
         ptr::null(),
         ptr::null(),
         0,
@@ -306,8 +308,8 @@ fn every_entry_point_clears_a_stale_reason() {
     cleared("dataframe_write_ndjson_with_options");
     assert_eq!(dataframe_write_json(df, json.as_ptr()), 0);
     cleared("dataframe_write_json");
-    frame("dataframe_read_csv_v3", read_csv(csv.as_ptr()));
-    cleared("dataframe_read_csv_v3");
+    frame("dataframe_read_csv_v4", read_csv(csv.as_ptr()));
+    cleared("dataframe_read_csv_v4");
     frame(
         "dataframe_read_parquet_with_options_v2",
         read_parquet(parquet.as_ptr()),
@@ -328,8 +330,8 @@ fn every_entry_point_clears_a_stale_reason() {
         scan_ndjson(ndjson.as_ptr()),
     );
     cleared("lazyframe_scan_ndjson_with_options_v2");
-    plan("lazyframe_scan_csv_v3", scan_csv(csv.as_ptr()));
-    cleared("lazyframe_scan_csv_v3");
+    plan("lazyframe_scan_csv_v4", scan_csv(csv.as_ptr()));
+    cleared("lazyframe_scan_csv_v4");
     plan(
         "lazyframe_scan_parquet_with_options_v2",
         scan_parquet(parquet.as_ptr()),

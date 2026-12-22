@@ -1,104 +1,13 @@
 use crate::prelude::*;
 use crate::{
     clear_last_error, collect_frame, decode_parquet_names, parquet_scan_with,
-    record, str_list_arg, write_frame, CompatParquetReadOptions,
-    CompatParquetWriteOptions, PathRules, StrArg, StrListArg, IO_BAD_OPTIONS,
+    record, select_names, write_frame, ColumnSelection, ColumnsArg,
+    CompatParquetReadOptions, CompatParquetWriteOptions, PathRules, StrArg,
+    StrListArg, IO_BAD_OPTIONS,
 };
 use polars::polars_utils::compression::{BrotliLevel, GzipLevel, ZstdLevel};
 
-const COLUMNS_ALL: u8 = 0;
-const COLUMNS_BY_NAME: u8 = 1;
-const COLUMNS_BY_INDEX: u8 = 2;
-
-pub(crate) enum ColumnSelection {
-    Names(Vec<String>),
-    Indices(Vec<i64>),
-}
-
-pub(crate) fn decode_columns(
-    kind: u8,
-    names: StrListArg,
-    indices: *const i64,
-    len: usize,
-) -> PolarsResult<Option<ColumnSelection>> {
-    let names = unsafe { str_list_arg(names) }?;
-    polars_ensure!(
-        kind == COLUMNS_BY_NAME || names.is_empty(),
-        ComputeError: "column names are given with column selection {}",
-        kind
-    );
-    let selection = match kind {
-        COLUMNS_ALL => return Ok(None),
-        COLUMNS_BY_NAME => {
-            polars_ensure!(
-                names.len() == len,
-                ComputeError: "{} column names are given for {} columns",
-                names.len(),
-                len
-            );
-            ColumnSelection::Names(
-                names.into_iter().map(str::to_string).collect(),
-            )
-        }
-        COLUMNS_BY_INDEX if len == 0 => ColumnSelection::Indices(Vec::new()),
-        COLUMNS_BY_INDEX => {
-            polars_ensure!(!indices.is_null(), ComputeError: "column indices are null");
-            ColumnSelection::Indices(
-                unsafe { std::slice::from_raw_parts(indices, len) }.to_vec(),
-            )
-        }
-        _ => polars_bail!(ComputeError: "unknown column selection {}", kind),
-    };
-    Ok(Some(selection))
-}
-
-fn resolve_index(index: i64, schema: &Schema) -> PolarsResult<String> {
-    let width = schema.len() as i64;
-    let position = if index < 0 { index + width } else { index };
-    (0..width)
-        .contains(&position)
-        .then(|| schema.get_at_index(position as usize))
-        .flatten()
-        .map(|(name, _)| name.to_string())
-        .ok_or_else(|| {
-            polars_err!(
-                ComputeError: "column index {} is out of range for {} columns",
-                index, width
-            )
-        })
-}
-
-fn selected_names(
-    selection: ColumnSelection,
-    schema: &Schema,
-) -> PolarsResult<Vec<String>> {
-    let names = match selection {
-        ColumnSelection::Names(names) => {
-            let missing: Vec<String> = names
-                .iter()
-                .filter(|name| !schema.contains(name))
-                .map(|name| format!("{:?}", name))
-                .collect();
-            polars_ensure!(
-                missing.is_empty(),
-                ComputeError: "columns not in the file: {}",
-                missing.join(", ")
-            );
-            names
-        }
-        ColumnSelection::Indices(indices) => indices
-            .into_iter()
-            .map(|index| resolve_index(index, schema))
-            .collect::<PolarsResult<Vec<_>>>()?,
-    };
-    let mut seen = PlHashSet::new();
-    if let Some(twice) = names.iter().find(|name| !seen.insert(name.as_str())) {
-        polars_bail!(ComputeError: "column {:?} is selected more than once", twice);
-    }
-    Ok(names)
-}
-
-pub(crate) fn select_columns(
+fn select_columns(
     mut lf: LazyFrame,
     selection: Option<ColumnSelection>,
 ) -> PolarsResult<LazyFrame> {
@@ -106,13 +15,11 @@ pub(crate) fn select_columns(
         return Ok(lf);
     };
     let schema = lf.collect_schema()?;
-    let names = selected_names(selection, &schema)?;
-    Ok(lf.select(
-        names
-            .into_iter()
-            .map(|name| Expr::Column(name.into()))
-            .collect::<Vec<_>>(),
-    ))
+    let names = selection
+        .positions(&schema)?
+        .into_iter()
+        .map(|at| schema.get_at_index(at).unwrap().0.clone());
+    Ok(select_names(lf, names))
 }
 
 #[no_mangle]
@@ -136,12 +43,13 @@ pub extern "C" fn dataframe_read_parquet_with_options_v2(
         |path| {
             let names =
                 decode_parquet_names(row_index_name, include_file_paths)?;
-            let selection = decode_columns(
-                columns_kind,
-                column_names,
-                column_indices,
-                columns_len,
-            )?;
+            let columns = ColumnsArg {
+                kind: columns_kind,
+                names: column_names,
+                indices: column_indices,
+                len: columns_len,
+            };
+            let selection = columns.decode()?;
             select_columns(parquet_scan_with(path, &options, names)?, selection)
         },
     )

@@ -21,6 +21,10 @@ struct CsvBlocks {
     override_dtypes: *const CompatDType,
     overrides_len: usize,
     new_columns: StrListArg,
+    columns_kind: u8,
+    column_names: StrListArg,
+    column_indices: *const i64,
+    columns_len: usize,
 }
 
 impl Default for CsvBlocks {
@@ -34,12 +38,16 @@ impl Default for CsvBlocks {
             override_dtypes: ptr::null(),
             overrides_len: 0,
             new_columns: ptr::null(),
+            columns_kind: 0,
+            column_names: ptr::null(),
+            column_indices: ptr::null(),
+            columns_len: 0,
         }
     }
 }
 
-fn read_csv_v3(path: *const c_char, b: CsvBlocks) -> *mut DataFrame {
-    dataframe_read_csv_v3(
+fn read_csv_v4(path: *const c_char, b: CsvBlocks) -> *mut DataFrame {
+    dataframe_read_csv_v4(
         path,
         CompatCsvOptions::default(),
         b.comment_prefix,
@@ -51,14 +59,15 @@ fn read_csv_v3(path: *const c_char, b: CsvBlocks) -> *mut DataFrame {
         b.override_dtypes,
         b.overrides_len,
         b.new_columns,
-        ptr::null(),
-        ptr::null(),
-        0,
+        b.columns_kind,
+        b.column_names,
+        b.column_indices,
+        b.columns_len,
     )
 }
 
-fn scan_csv_v3(path: *const c_char, b: CsvBlocks) -> *mut LazyFrame {
-    lazyframe_scan_csv_v3(
+fn scan_csv_v4(path: *const c_char, b: CsvBlocks) -> *mut LazyFrame {
+    lazyframe_scan_csv_v4(
         path,
         CompatCsvOptions::default(),
         b.comment_prefix,
@@ -70,9 +79,10 @@ fn scan_csv_v3(path: *const c_char, b: CsvBlocks) -> *mut LazyFrame {
         b.override_dtypes,
         b.overrides_len,
         b.new_columns,
-        ptr::null(),
-        ptr::null(),
-        0,
+        b.columns_kind,
+        b.column_names,
+        b.column_indices,
+        b.columns_len,
     )
 }
 
@@ -109,7 +119,7 @@ fn every_io_v2_refuses_a_malformed_block_with_its_cause() {
     let int64 = dtype(CompatDTypeTag::Int64);
     let rows: Vec<(&str, Box<dyn Fn() -> bool + '_>)> = vec![
         (
-            "dataframe_read_csv_v3",
+            "dataframe_read_csv_v4",
             Box::new(|| {
                 let prefix = CsvBlocks {
                     comment_prefix: bad,
@@ -119,18 +129,18 @@ fn every_io_v2_refuses_a_malformed_block_with_its_cause() {
                     null_values: bad_list,
                     ..Default::default()
                 };
-                read_csv_v3(csv.as_ptr(), prefix).is_null()
-                    && read_csv_v3(csv.as_ptr(), nulls).is_null()
+                read_csv_v4(csv.as_ptr(), prefix).is_null()
+                    && read_csv_v4(csv.as_ptr(), nulls).is_null()
             }),
         ),
         (
-            "lazyframe_scan_csv_v3",
+            "lazyframe_scan_csv_v4",
             Box::new(|| {
                 let renamed = CsvBlocks {
                     new_columns: bad_list,
                     ..Default::default()
                 };
-                scan_csv_v3(csv.as_ptr(), renamed).is_null()
+                scan_csv_v4(csv.as_ptr(), renamed).is_null()
             }),
         ),
         (
@@ -281,7 +291,7 @@ fn the_io_v2s_refuse_lists_whose_counts_disagree() {
             overrides_len: 1,
             ..Default::default()
         };
-        assert!(read_csv_v3(p.as_ptr(), blocks).is_null());
+        assert!(read_csv_v4(p.as_ptr(), blocks).is_null());
         recorded_error().expect("a reason")
     };
     assert_eq!(
@@ -419,6 +429,78 @@ fn the_io_v2s_refuse_lists_whose_counts_disagree() {
             ptr::null(),
         );
         assert!(scanned.is_null());
+        assert_eq!(recorded_error().as_deref(), Some(reason));
+    }
+    dataframe_drop(df);
+    series_drop(xs);
+}
+
+#[test]
+fn both_readers_refuse_a_malformed_column_selection_alike() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("x.csv");
+    std::fs::write(&path, b"x\n1\n").expect("write");
+    let csv = cstr(path.to_str().unwrap());
+    let parquet = cstr(dir.path().join("x.parquet").to_str().unwrap());
+    let xs = make_i64("x", &[1]);
+    let df = make_df(&[xs]);
+    assert_eq!(write_parquet(df, parquet.as_ptr()), 0);
+    let (one, two) = (str_list_block(&["x"]), str_list_block(&["x", "y"]));
+    let indices = [0i64];
+    let rows: [(u8, StrListArg, *const i64, usize, &str); 5] = [
+        (
+            0,
+            one.as_ptr(),
+            ptr::null(),
+            1,
+            "column names are given with column selection 0",
+        ),
+        (
+            2,
+            one.as_ptr(),
+            indices.as_ptr(),
+            1,
+            "column names are given with column selection 2",
+        ),
+        (
+            1,
+            two.as_ptr(),
+            ptr::null(),
+            1,
+            "2 column names are given for 1 columns",
+        ),
+        (2, ptr::null(), ptr::null(), 1, "column indices are null"),
+        (
+            3,
+            ptr::null(),
+            indices.as_ptr(),
+            1,
+            "unknown column selection 3",
+        ),
+    ];
+    for (kind, names, indices, len, reason) in rows {
+        let blocks = CsvBlocks {
+            columns_kind: kind,
+            column_names: names,
+            column_indices: indices,
+            columns_len: len,
+            ..Default::default()
+        };
+        assert!(read_csv_v4(csv.as_ptr(), blocks).is_null());
+        assert_eq!(recorded_error().as_deref(), Some(reason));
+        assert!(scan_csv_v4(csv.as_ptr(), blocks).is_null());
+        assert_eq!(recorded_error().as_deref(), Some(reason));
+        let read = dataframe_read_parquet_with_options_v2(
+            parquet.as_ptr(),
+            CompatParquetReadOptions::default(),
+            ptr::null(),
+            ptr::null(),
+            kind,
+            names,
+            indices,
+            len,
+        );
+        assert!(read.is_null());
         assert_eq!(recorded_error().as_deref(), Some(reason));
     }
     dataframe_drop(df);

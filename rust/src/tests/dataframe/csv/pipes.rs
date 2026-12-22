@@ -60,3 +60,32 @@ fn a_named_pipe_reads_eagerly_whatever_the_keywords() {
         );
     }
 }
+
+#[test]
+fn a_named_pipe_reads_a_selection() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (i, (columns, expected)) in [
+        (Picked::names(&["b"]), Ok(vec!["b"])),
+        (Picked::Indices(vec![-1, 0]), Ok(vec!["a", "b"])),
+        (Picked::names(&[]), Ok(vec![])),
+        (
+            Picked::Indices(vec![2]),
+            Err("column index 2 is out of range for 2 columns"),
+        ),
+        (Picked::names(&["z"]), Err("columns not in the file: \"z\"")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let csv = Csv {
+            columns,
+            ..Default::default()
+        };
+        let path = dir.path().join(format!("s{}.csv", i));
+        let Some(got) = read_through_a_fifo(&csv, &path) else {
+            return;
+        };
+        let names = got.as_ref().map(column_names).map_err(String::as_str);
+        assert_eq!(names, expected);
+    }
+}
