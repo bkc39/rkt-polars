@@ -2367,7 +2367,8 @@ column of a frame that holds only that series.
   @tt{Series.str.json_decode()}). Later rows are read as that dtype: a float in a column
   inferred @racket['int64] is truncated, and a field not seen raises. An expression needs
   @racket[dtype]. An integer past 2@superscript{63}-1 infers Int128, which reads as dtype
-  @racket['unknown].
+  @racket['unknown]. An object that repeats a key infers a field for each, which
+  @racket[struct-field] takes and @racket[series->list] refuses.
 
   @examples[#:eval ev
 (define payloads
@@ -2874,7 +2875,7 @@ column of a frame that holds only that series.
   (@tt{s.struct[i]}). Several fields come in the struct's order, not the
   arguments'. A field named as a column beside it clashes in @racket[select]. A
   @elemref["series-receivers"]{series} takes one name or index, and the result
-  has the field's name; a pattern gives its first field. On a struct series, a
+  has the field's name; @racket["*"] or a pattern gives its first field. On a struct series, a
   series whose dtype is a Struct (@racket[struct-series/c]),
   @racket[struct-unnest] gives a frame. @racket["*"] is the wildcard even beside
   a field named @racket["*"].

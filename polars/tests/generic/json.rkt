@@ -106,7 +106,7 @@
   (check-equal? (column (read-json mixed) "a") '("1" "2" "x"))
   (define mixed-message (message-of (lambda () (read-json mixed #:infer-schema-length 1))))
   (check-regexp-match #rx"^read-json: failed to read json from [^:]*mixed.json: " mixed-message)
-  (check-regexp-match #rx"#:infer-schema-length or passing #:schema" mixed-message)
+  (check-regexp-match #rx"#:infer-schema-length or passing the schema" mixed-message)
   (check-false (regexp-match? #rx"infer_schema_length" mixed-message))
 
   (check-exn #rx"^read-json: failed to read json from [^:]*stations.json: schema overrides name a column not in the file: \"dya\"$"
