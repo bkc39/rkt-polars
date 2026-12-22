@@ -151,8 +151,9 @@ upstream, and Python 1.42.1, cast them to the physical type and relabel the
 result, so `(1 2)` became `#(1/10 1/5)` at `(array (decimal 5 1) 2)`, and an
 integer column cast to `(list date)` a `(list int32)`.
 The strict-cast check nulls the elements an Array keeps below a null row
-before it compares (polars-compute's `find_validity_mismatch.rs`): upstream
-reports such a row as a failed conversion. Its polars-expr
+before it compares, and skips the null rows of lists whose offsets differ
+(polars-compute's `find_validity_mismatch.rs`): upstream reports such a row
+as a failed conversion, or panics. Its polars-expr
 and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
 flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
 `polars/native-libs/BUILDING.md` has the mechanics.
