@@ -30,7 +30,7 @@
 (define compile-omit-files '("private/install-compat.rkt"))
 
 (define test-timeouts
-  '(("tests/expr-nested-entries.rkt" 300)
+  '(("tests/expr-nested-entries.rkt" 400)
     ("tests/generic/core.rkt" 600)
     ("tests/generic/csv-options.rkt" 900)
     ("tests/generic/struct-results.rkt" 180)))

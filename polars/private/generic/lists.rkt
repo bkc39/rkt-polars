@@ -6,8 +6,9 @@
          (only-in racket/contract/base
                   -> ->* ->i any/c contract-out flat-named-contract or/c rename-contract
                   unsupplied-arg?)
-         (only-in polars/private/c-integer [size/c integer-size/c])
-         (only-in polars/private/expr Expr-ptr? expr-drop-nulls expr-lit-i64)
+         (only-in polars/private/c-integer int64/c [size/c integer-size/c] uint8/c)
+         (only-in polars/private/expr Expr-ptr? expr-drop-nulls expr-filter expr-lit-i64
+                  null-behavior/c)
          (submod polars/private/expr-list internal)
          (only-in polars/private/generic/expr-util
                   ->col-expr ->operand-expr col-expr/c define-column-op field-count/c
@@ -21,6 +22,17 @@
           [list-slice (->* (col-expr/c list-index/c) ((or/c #f list-length/c)) Expr-ptr?)]
           [list-drop-nulls (-> col-expr/c Expr-ptr?)]
           [list-eval (-> col-expr/c Expr-ptr? Expr-ptr?)]
+          [list-agg (-> col-expr/c Expr-ptr? Expr-ptr?)]
+          [list-filter (-> col-expr/c Expr-ptr? Expr-ptr?)]
+          [list-item (->* (col-expr/c) (#:allow-empty boolean?) Expr-ptr?)]
+          [list-median (-> col-expr/c Expr-ptr?)]
+          [list-std (->* (col-expr/c) (#:ddof uint8/c) Expr-ptr?)]
+          [list-var (->* (col-expr/c) (#:ddof uint8/c) Expr-ptr?)]
+          [list-arg-min (-> col-expr/c Expr-ptr?)]
+          [list-arg-max (-> col-expr/c Expr-ptr?)]
+          [list-shift (->* (col-expr/c) (list-index/c) Expr-ptr?)]
+          [list-diff (->* (col-expr/c) (#:n int64/c #:null-behavior null-behavior/c)
+                          Expr-ptr?)]
           [list->array (-> col-expr/c size/c Expr-ptr?)]
           [list->struct
            (->i ([x col-expr/c])
@@ -60,6 +72,28 @@
 
 (define-column-op (list-eval e evaluation)
   (expr-list-eval/who who e evaluation))
+
+(define-column-op (list-agg e evaluation)
+  (expr-list-agg/who who e evaluation))
+
+(define-column-op (list-filter e predicate)
+  (eval-elements expr-list-eval/who who e
+                 (lambda (elements) (expr-filter elements predicate))))
+
+(define-column-op (list-item e #:allow-empty [allow-empty #f])
+  (expr-list-item/who who e allow-empty))
+
+(define-column-op (list-median e) (expr-list-median/who who e))
+(define-column-op (list-std e #:ddof [ddof 1]) (expr-list-std/who who e ddof))
+(define-column-op (list-var e #:ddof [ddof 1]) (expr-list-var/who who e ddof))
+(define-column-op (list-arg-min e) (expr-list-arg-min/who who e))
+(define-column-op (list-arg-max e) (expr-list-arg-max/who who e))
+
+(define-column-op (list-shift e [n 1])
+  (expr-list-shift/who who e (->operand-expr who n)))
+
+(define-column-op (list-diff e #:n [n 1] #:null-behavior [null-behavior 'ignore])
+  (expr-list-diff/who who e n (if (eq? null-behavior 'drop) 1 0)))
 
 (define-column-op (list-head e [n 5])
   (expr-list-slice/who who e (expr-lit-i64 0) (->operand-expr who n)))

@@ -93,11 +93,13 @@
          dt-millisecond dt-microsecond dt-nanosecond
          dt-timestamp dt-strftime dt-truncate
          dt-convert-time-zone dt-replace-time-zone
-         list-len list-sum list-mean list-min list-max list-n-unique
+         list-len list-sum list-mean list-median list-std list-var list-min list-max
+         list-arg-min list-arg-max list-n-unique
          list-get list-first list-last list-head list-tail list-slice
          list-contains list-any list-all
+         list-shift list-diff
          list-sort list-reverse list-unique list-drop-nulls list-join
-         list-eval list->array list->struct element
+         list-eval list-agg list-filter list-item list->array list->struct element
          arr-len arr-sum arr-mean arr-min arr-max arr-n-unique
          arr-get arr-first arr-last arr-head arr-tail arr-slice
          arr-contains arr-any arr-all
