@@ -52,9 +52,9 @@ Here is a brief example:
                   (~> (col "y") sqrt          (alias "sqrt_y"))))
 ```
 
-Each `[name values option ...]` clause is a column; clauses need 0.4. Version
-0.3.1, the one on the catalog until 0.4 is published, takes a list of series:
-`(dataframe (list (series '(1 2 3 4) #:name "x") ...))`, which 0.4 still accepts.
+Each `[name values option ...]` clause is a column; clauses need 0.5. Version
+0.3.1 takes a list of series, which 0.5 still accepts:
+`(dataframe (list (series '(1 2 3 4) #:name "x") ...))`.
 
 ```text
 shape: (4, 4)

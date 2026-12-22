@@ -3847,7 +3847,7 @@ columns with @racket[in-dataframe-columns], or convert them with
 
 The monomorphic layer the fluent operations are built on: one binding per
 operation and dtype, taking a wrapper wherever it takes a pointer and
-returning the raw foreign pointer. Before 0.4 @racket[(require polars)]
+returning the raw foreign pointer. Before 0.5 @racket[(require polars)]
 exported these bindings too, and @racket[polars:+], @racket[polars:abs] and
 the other aliases of the operators that shadow @racketmodname[racket/base].
 
