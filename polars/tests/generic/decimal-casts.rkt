@@ -141,7 +141,19 @@
      (list '(10.0) '(decimal 25 24) (list 9999999999999998758486016/1000000000000000000000000))
      (list '(("1.25" "x")) '(list (decimal 10 2)) (list (list 5/4 N)))
      (list '((1 2) (3)) '(list (decimal 6 1)) '((1 2) (3)))
-     (list (list (hash "a" "0.5")) '(struct [a (decimal 4 2)]) (list (hash "a" 1/2)))))
+     (list (list (hash "a" "0.5")) '(struct [a (decimal 4 2)]) (list (hash "a" 1/2)))
+     (list '((1 2)) '(array (decimal 5 1) 2) '(#(1 2)))
+     (list '((1000000 2)) '(array (decimal 5 1) 2) (list (vector N 2)))
+     (list (list '("1.5" "x") N) '(array (decimal 5 1) 2) (list (vector 3/2 N) N))
+     (list '(((1 2) (3 4))) '(list (array (decimal 5 1) 2)) '((#(1 2) #(3 4))))
+     (list (list (hash "a" '(1 2))) '(struct [a (array (decimal 5 1) 2)])
+           (list (hash "a" #(1 2))))))
+
+  (define rewrapped
+    (list
+     (list '(#(1 2)) '(array i64 2) '(list (decimal 5 1)) '((1 2)))
+     (list '((1.5 2)) '(list (decimal 5 1)) '(array (decimal 7 3) 2) '(#(3/2 2)))
+     (list '((19.99 5.0)) '(array (decimal 10 2) 2) '(list f64) '((19.99 5.0)))))
 
   (define (cast-lazily s dt)
     (ref (collect (select (lazy (dataframe [x s])) (cast "x" dt))) "x"))
@@ -152,6 +164,13 @@
       (define s (series vals))
       (for ([s* (in-list (list (cast s dt) (cast-lazily s dt)))])
         (check-equal? (series->list s*) expected (format "~s ~s" vals dt)))))
+
+  (test-case "a decimal keeps its value from a list to an array and back"
+    (for ([row (in-list rewrapped)])
+      (match-define (list vals from to expected) row)
+      (define s (cast (series vals) from))
+      (for ([s* (in-list (list (cast s to) (cast-lazily s to)))])
+        (check-equal? (series->list s*) expected (format "~s ~s ~s" vals from to)))))
 
   (test-case "a narrower scale rounds half to even"
     (check-column (cast (cast (series '("1.25" "1.35" "-1.25" "-1.35")) '(decimal 10 2))

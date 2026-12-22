@@ -144,8 +144,13 @@ fields; `TrueDivide`, which Python's `/` builds, is upstream's. For #446,
 polars-compute's `f64_to_dec128` (F-D1) checks the scaled value against the
 precision: upstream, and Python 1.42.1, check the unscaled one, so a float
 between 10^(p-s) and 10^p decoded to a decimal outside its precision, and a
-non-strict cast of it raised for the whole column instead of giving null. For
-#431, `list.agg` (and `arr.agg`) of a literal gives one value per list
+non-strict cast of it raised for the whole column instead of giving null.
+A cast between List and Array, or of a flat column to a List, casts the
+leaves logically and then changes the container (polars-core's `cast.rs`):
+upstream, and Python 1.42.1, cast them to the physical type and relabel the
+result, so `(1 2)` became `#(1/10 1/5)` at `(array (decimal 5 1) 2)`, and an
+integer column cast to `(list date)` a `(list int32)`.
+For #431, `list.agg` (and `arr.agg`) of a literal gives one value per list
 (F-A1, polars-expr's `eval.rs`), where upstream gives one per element or
 panics; `deposit` puts null rows back in a Null (F-A2) and a Struct (F-A3)
 column, where upstream panics; `diff` with `'drop` past a series' end drops
