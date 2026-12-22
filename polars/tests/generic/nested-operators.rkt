@@ -7,8 +7,8 @@
            (only-in racket/set list->seteq)
            (prefix-in p: (only-in polars + - * / = != mod))
            (only-in polars
-                    col dataframe dataframe? dtype len lit polars-null ref select series
-                    series->list series-name)
+                    cast col dataframe dataframe? dtype len lit polars-null ref select series
+                    series->list series-name struct-field)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/nested-operators-table
                     cases deviations fixtures recorded run)
@@ -146,13 +146,27 @@
       (check-equal? (outcome-of (lambda () (op s k))) (outcome-of (lambda () (op flat k)))
                     (format "~a ~a ~a" (dtype s) op k))))
 
-  (test-case "the expression form refuses / of a struct with an integer field"
-    (define frame (run 'quotient-frame))
-    (check-exn (raised-by 'select "non-float field")
-               (lambda () (select frame (p:/ (col "s") (col "t")))))
-    (define floats (dataframe [s (list (hash "a" -7.0))] [t (list (hash "a" 2.0))]))
-    (check-equal? (series->list (ref (select floats (p:/ (col "s") (col "t"))) "s"))
-                  (list (hash "a" -3.5))))
+  (test-case "a field of a struct quotient is the float quotient of the fields"
+    (define frame (run 'int-parts))
+    (for ([name (in-list '("x" "y"))])
+      (check-equal?
+       (columns-of (select frame (struct-field (p:/ (col "i") (col "j")) name)))
+       (columns-of (select frame (p:/ (cast (struct-field "i" name) 'f64)
+                                      (struct-field "j" name))))
+       name)))
+
+  (test-case "/ of two struct series gives the column its expression gives"
+    (for* ([frame (in-list (list (run 'int-parts) (run 'no-parts)))]
+           [(a b) (in-parallel '("i" "j" "i" "i" "none" "none")
+                               '("j" "i" "one" "none" "j" "none"))])
+      (check-equal? (cells (p:/ (ref frame a) (ref frame b)))
+                    (cells (ref (select frame (p:/ (col a) (col b))) a))
+                    (format "~a / ~a" a b))))
+
+  (test-case "/ of a struct series with a list field raises under /"
+    (define mixed (run 'mixed-frame))
+    (check-exn (raised-by '/ "cannot cast List type")
+               (lambda () (p:/ (ref mixed "l") (ref mixed "k")))))
 
   (test-case "a nested literal is the one-row series of its value, broadcast to the frame"
     (define one-row (dataframe [x '(0)]))
