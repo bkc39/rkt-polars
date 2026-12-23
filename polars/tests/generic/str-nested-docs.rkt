@@ -56,20 +56,45 @@
                   [(select (dataframe [j '("1" "[2,3]")]) (str-json-decode "j" '(list i64)))
                    (("j" (list int64) ((1) (2 3))))]
                   [(select (dataframe [j '("1" "true" "\"x\"")]) (str-json-decode "j" 'str))
-                   (("j" string ("1" "true" "x")))]))])
+                   (("j" string ("1" "true" "x")))]
+                  [(select (dataframe [j '("[1,2]" "null" "[3,null]")])
+                           (str-json-decode "j" '(array i64 2)))
+                   (("j" (array int64 2) (#(1 2) ,N #(3 ,N))))]
+                  [(select (dataframe [j '("{\"price\":\"19.99\",\"size\":[2,3]}")])
+                           (str-json-decode "j" '(struct [price (decimal 10 2)]
+                                                         [size (array i64 2)])))
+                   (("j" (struct ("price" (decimal 10 2)) ("size" (array int64 2)))
+                         (,(hash "price" 1999/100 "size" #(2 3)))))]
+                  [(str-json-decode (series '("{\"a\":1}" "{\"a\":null}") #:name "j"))
+                   (("j" (struct ("a" int64)) (,(hash "a" 1) ,(hash "a" N))))]
+                  [(str-json-decode (series '("1" "2.5"))) (("" float64 (1.0 2.5)))]
+                  [(str-json-decode (series '("1" "2.5")) #:infer-schema-length 1)
+                   (("" int64 (1 2)))]
+                  [(str-to-uppercase (series '("a" "b"))) (("" string ("A" "B")))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))
 
   (test-case "the reference's errors name the caller, or the verb that ran the plan"
     (for ([row (in-list '([(str-split "s" 1) "(or/c string? Expr-ptr?)"]
-                          [(str-split-exact "s" "_" -1) "split-count/c"]
-                          [(str-json-decode "j" '(array i64 2)) "json-decode-dtype/c"]
+                          [(str-split-exact "s" "_" -1) "field-count/c"]
+                          [(str-json-decode "j" 'binary) "json-decode-dtype/c"]
                           [(str-json-decode "j" '(datetime microseconds "Europe/London"))
-                           "json-decode-dtype/c"]))])
+                           "json-decode-dtype/c"]
+                          [(str-json-decode "j")
+                           "an expression needs the dtype; only a series infers one"]))])
       (apply check-contract-refused row))
+    (check-refused '(str-json-decode (series '("{\"a\":1}" "{\"a\":2,\"b\":3}"))
+                                     #:infer-schema-length 1)
+                   'str-json-decode
+                   (string-append "extra field in struct data: b, consider increasing"
+                                  " #:infer-schema-length, or passing the full schema"))
     (check-refused '(select (dataframe [j '("{\"a\":")]) (str-json-decode "j" '(struct [a i64])))
-                   'select "error deserializing JSON"))
+                   'select "error deserializing JSON")
+    (check-refused '(select (dataframe [j '("[1,2]" "[1]")]) (str-json-decode "j" '(array i64 2)))
+                   'select "not all elements have the specified width 2")
+    (check-refused '(select (dataframe [j '("1234.5")]) (str-json-decode "j" '(decimal 5 2)))
+                   'select "error deserializing value"))
 
   (test-case "the reference's row index counts the rows the expression is given"
     (define (filtered verbs)
@@ -118,9 +143,15 @@
                   [(unnest (dataframe ,partial-series) "ratings")
                    (("Avg_Rating" float64 (4.5 4.9 4.7)) ("Mov" string (,N "Toy Story" ,N))
                     ("Movie" string ("Cars" ,N "Snow White")) ("Theatre" string ("NE" "ME" "IL")))]
-                  [(select (dataframe rating-series) (struct-field "ratings" "Movie"))
+                  [(struct-field rating-series "Movie")
                    (("Movie" string ("Cars" "Toy Story")))]
-                  [(unnest renamed "ratings")
+                  [renamed
+                   (("ratings" (struct ("Film" string) ("State" string) ("Value" float64))
+                               ,(for/list ([rating (in-list rating-hashes)])
+                                  (hash "Film" (hash-ref rating "Movie")
+                                        "State" (hash-ref rating "Theatre")
+                                        "Value" (hash-ref rating "Avg_Rating")))))]
+                  [(unnest (dataframe renamed) "ratings")
                    (("Film" string ("Cars" "Toy Story")) ("State" string ("NE" "ME"))
                     ("Value" float64 (4.5 4.9)))]
                   [(select (filter ratings (is-duplicated (as-struct "Movie" "Theatre")))

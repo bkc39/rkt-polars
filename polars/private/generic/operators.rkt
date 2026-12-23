@@ -3,7 +3,7 @@
 (require (prefix-in base: racket/base)
          (only-in racket/match match match*)
          polars/private/foreign
-         (only-in (submod polars/private/foreign internal) series-rename/who)
+         (only-in (submod polars/private/foreign internal) series-cast-to series-rename/who)
          polars/private/expr
          (only-in polars/private/expr-core drop-owned)
          polars/private/generic/core
@@ -78,7 +78,15 @@
 (define (integer-like? dt)
   (and (memq dt '(int8 int16 int32 int64 uint8 uint16 uint32 uint64 boolean null)) #t))
 
+(define (float-leaves dt)
+  (match dt
+    [(list 'struct (list names dtypes) ...)
+     (cons 'struct (map (lambda (name d) (list name (float-leaves d))) names dtypes))]
+    [_ 'float64]))
+
 (define (series-true-div who a b side)
+  (define (cast-to-float s)
+    (series-cast-to who s (float-leaves (series-dtype s))))
   (define a-integer? (integer-like? (series-dtype a)))
   (define b-dtype (series-dtype b))
   (define floor? (and a-integer? (integer-like? b-dtype)
@@ -93,8 +101,8 @@
                            (match b-dtype
                              [(or 'float32 (list 'decimal _ _)) #t]
                              [_ (integer-like? b-dtype)]))))
-  (with-release ([a* (if cast-a? (series-cast a 'float64) a) (if cast-a? series-drop void)]
-                 [b* (if cast-b? (series-cast b 'float64) b) (if cast-b? series-drop void)])
+  (with-release ([a* (if cast-a? (cast-to-float a) a) (if cast-a? series-drop void)]
+                 [b* (if cast-b? (cast-to-float b) b) (if cast-b? series-drop void)])
     (define q (series-div/who who a* b*))
     (cond
       [(and floor? (eq? (series-dtype q) 'float64))

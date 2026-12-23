@@ -50,7 +50,7 @@
                                           cities semicolons))
                (format "~s" kv)))
   (check-equal? (object-name dataframe-write-csv) 'dataframe-write-csv)
-  (check-exn #rx"^dataframe-read-csv: failed to read csv from [^:]*cities.csv: not found: unable to find column \"gate\""
+  (check-exn #rx"^dataframe-read-csv: failed to read csv from [^:]*cities.csv: columns not in the file: \"gate\"$"
              (lambda () (dataframe-read-csv cities-csv #:columns '("city" "gate"))))
 
   (define missing-csv (build-path scratch "no-such-file.csv"))
@@ -82,6 +82,7 @@
                     (lambda () (dataframe-read-csv na-csv #:null-values "NA"))
                     (lambda () (dataframe-read-csv parts #:null-values "NA"))
                     (lambda () (dataframe-read-csv cities-csv #:columns '(0) #:row-index-name "i"))
+                    (lambda () (dataframe-read-csv cities-csv #:columns '()))
                     (lambda () (dataframe-read-csv cities-csv #:new-columns '("x"))))])
     (check-equal? (drops-once dataframe-drop-count dataframe-drop read) 1))
 

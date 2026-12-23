@@ -323,10 +323,9 @@ A regular expression finds the same errors. API gap: no
 @subsection[#:tag "lists-aggregation"]{Aggregation & sorting}
 
 Each row lists a family's children as structs. @racket[list-eval] sorts
-them by @racket[struct-field] and keeps their names. API gap: no
-@tt{list.agg} (#431), so the youngest and oldest ages come from
-@racket[list-min] and @racket[list-max] over the ages; no @tt{entropy}, so
-upstream's last example is left out.
+them by @racket[struct-field] and keeps their names; @racket[list-agg]
+gives one value per list, here the youngest and oldest ages. API gap: no
+@tt{entropy}, so upstream's last example is left out.
 
 @examples[#:eval ev #:label #f
 (define families
@@ -338,15 +337,14 @@ upstream's last example is left out.
                    (list (hash "name" "Dennis" "age" 8) (hash "name" "Doyle" "age" 11)
                          (hash "name" "Dina" "age" 18)))
              #:dtype '(list (struct [name str] [age i64]))]))
-(define ages (list-eval "children" (struct-field (element) "age")))
 (select families
         (~> "children"
             (list-eval (~> (element)
                            (sort-by #:by (struct-field (element) "age") #:descending #t)
                            (struct-field "name")))
             (alias "names_by_age"))
-        (alias (list-min ages) "min_age")
-        (alias (list-max ages) "max_age"))
+        (~> "children" (list-agg (min (struct-field (element) "age"))) (alias "min_age"))
+        (~> "children" (list-agg (max (struct-field (element) "age"))) (alias "max_age")))
 ]
 
 @subsection[#:tag "lists-row-wise"]{Row-wise computations}
@@ -577,21 +575,16 @@ Python widens the field to String.
 
 @subsection[#:tag "structs-extracting"]{Extracting individual values of a Struct}
 
-API gap: @racket[struct-field] takes no series (#431), so the series is
-made a frame.
-
 @examples[#:eval ev #:label #f
-(select (dataframe rating-series) (struct-field "ratings" "Movie"))
+(struct-field rating-series "Movie")
 ]
 
 @subsection[#:tag "structs-renaming"]{Renaming the fields of a Struct}
 
 @examples[#:eval ev #:label #f
-(define renamed
-  (select (dataframe rating-series)
-          (struct-rename-fields "ratings" '("Film" "State" "Value"))))
+(define renamed (struct-rename-fields rating-series '("Film" "State" "Value")))
 renamed
-(unnest renamed "ratings")
+(unnest (dataframe renamed) "ratings")
 ]
 
 @subsection[#:tag "structs-use-cases"]{Practical use-cases of Struct columns}

@@ -15,7 +15,23 @@
 (define-reasoned-expr (expr-list-agg e evaluation)
   (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
 
-(define-unary-exprs expr-list-len expr-list-sum expr-list-mean expr-list-min expr-list-max)
+(define-unary-exprs expr-list-len expr-list-sum expr-list-mean expr-list-min expr-list-max
+                    expr-list-median expr-list-arg-min expr-list-arg-max)
+
+(define-reasoned-expr (expr-list-std e ddof)
+  (_fun _Expr-ptr _uint8 -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-list-var e ddof)
+  (_fun _Expr-ptr _uint8 -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-list-shift e n)
+  (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-list-diff e n null-behavior)
+  (_fun _Expr-ptr _int64 _uint8 -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-list-item e allow-empty)
+  (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
 
 (define-reasoned-expr (expr-list-get e index null-on-oob)
   (_fun _Expr-ptr _Expr-ptr _stdbool -> _Expr-ptr/null))

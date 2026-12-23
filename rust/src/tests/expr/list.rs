@@ -1,5 +1,6 @@
 use super::test_util::*;
 use super::*;
+use polars::series::ops::NullBehavior::{Drop, Ignore};
 
 type Row = Option<&'static [Option<i64>]>;
 
@@ -131,7 +132,7 @@ fn options(descending: bool, nulls_last: bool) -> SortOptions {
 type Call = fn([*const Expr; 3]) -> *mut Expr;
 
 /// Each entry that takes expressions, with the names it gives them.
-const ENTRIES: [(&str, &[&str], Call); 16] = [
+const ENTRIES: [(&str, &[&str], Call); 24] = [
     ("expr_list_eval", &["expr", "evaluation"], |[e, f, _]| {
         expr_list_eval(e, f)
     }),
@@ -143,6 +144,26 @@ const ENTRIES: [(&str, &[&str], Call); 16] = [
     ("expr_list_mean", &["expr"], |[e, _, _]| expr_list_mean(e)),
     ("expr_list_min", &["expr"], |[e, _, _]| expr_list_min(e)),
     ("expr_list_max", &["expr"], |[e, _, _]| expr_list_max(e)),
+    ("expr_list_median", &["expr"], |[e, _, _]| {
+        expr_list_median(e)
+    }),
+    ("expr_list_std", &["expr"], |[e, _, _]| expr_list_std(e, 1)),
+    ("expr_list_var", &["expr"], |[e, _, _]| expr_list_var(e, 1)),
+    ("expr_list_arg_min", &["expr"], |[e, _, _]| {
+        expr_list_arg_min(e)
+    }),
+    ("expr_list_arg_max", &["expr"], |[e, _, _]| {
+        expr_list_arg_max(e)
+    }),
+    ("expr_list_shift", &["expr", "n"], |[e, n, _]| {
+        expr_list_shift(e, n)
+    }),
+    ("expr_list_diff", &["expr"], |[e, _, _]| {
+        expr_list_diff(e, 1, 0)
+    }),
+    ("expr_list_item", &["expr"], |[e, _, _]| {
+        expr_list_item(e, 0)
+    }),
     ("expr_list_get", &["expr", "index"], |[e, i, _]| {
         expr_list_get(e, i, 1)
     }),
@@ -218,6 +239,16 @@ fn list_entries_build_their_polars_method() {
             list(&v).slice(a.clone(), b.clone()),
         ),
         (expr_list_tail(&v, &a), list(&v).tail(a.clone())),
+        (expr_list_median(&v), list(&v).median()),
+        (expr_list_std(&v, 0), list(&v).std(0)),
+        (expr_list_std(&v, 1), list(&v).std(1)),
+        (expr_list_var(&v, 0), list(&v).var(0)),
+        (expr_list_var(&v, 1), list(&v).var(1)),
+        (expr_list_arg_min(&v), list(&v).arg_min()),
+        (expr_list_arg_max(&v), list(&v).arg_max()),
+        (expr_list_shift(&v, &a), list(&v).shift(a.clone())),
+        (expr_list_diff(&v, 2, 0), list(&v).diff(2, Ignore)),
+        (expr_list_diff(&v, -2, 1), list(&v).diff(-2, Drop)),
     ] {
         assert_eq!(built(got), want);
     }
@@ -242,6 +273,7 @@ fn list_entries_pass_their_flags() {
                 expr_list_sort(&v, 0, flag),
                 list(&v).sort(options(false, on)),
             ),
+            (expr_list_item(&v, flag), list(&v).agg(element().item(on))),
             (expr_bool_any(&v, flag), v.clone().any(on)),
             (expr_bool_all(&v, flag), v.clone().all(on)),
         ] {
@@ -427,4 +459,151 @@ fn list_agg_gives_a_value_per_list() {
     ] {
         assert_bools(bools(), expr_list_agg(&v, &built(evaluation)), want);
     }
+}
+
+fn stacked_and_cut(s: Series) -> Vec<Series> {
+    let mut twice = s.clone();
+    twice.append(&s).unwrap();
+    vec![s.clone(), twice, s.slice(1, 3)]
+}
+
+/// The fork gives a literal one value for each list, not for each element.
+#[test]
+fn list_agg_of_a_literal_gives_a_value_per_list() {
+    let e = col("v");
+    let chosen = when(lit(true)).then(lit(5i64)).otherwise(lit(6i64));
+    for evaluation in [lit(5i64), chosen, lit(5i64).first()] {
+        let agg = built(expr_list_agg(&e, &evaluation));
+        for column in stacked_and_cut(v()) {
+            let want: Vec<Option<i64>> = column
+                .list()
+                .unwrap()
+                .iter()
+                .map(|row| row.map(|_| 5))
+                .collect();
+            let mut plan = plan_of(vec![column.clone()]).select([agg.clone()]);
+            let declared = plan.collect_schema().unwrap();
+            assert_eq!(plan.collect().unwrap().schema(), &declared, "{agg}");
+            let out = selected(vec![column], agg.clone());
+            let out = out.cast(&DataType::Int64).unwrap();
+            assert_eq!(i64_values(&out), want, "{agg}");
+        }
+    }
+    let nulls = selected(vec![v()], built(expr_list_agg(&e, &lit(Null {}))));
+    assert_eq!((nulls.len(), nulls.null_count()), (4, 4));
+}
+
+#[test]
+fn array_eval_and_agg_take_a_literal() {
+    let pairs = DataType::Array(Box::new(DataType::Int64), 2);
+    let rows = lists(vec![
+        Some(Series::new(PlSmallStr::EMPTY, [1i64, 2])),
+        None,
+        Some(Series::new(PlSmallStr::EMPTY, [3i64, 4])),
+    ])
+    .cast(&pairs)
+    .unwrap();
+    let five = || lit(5i64).cast(DataType::Int64);
+    let agg = selected(vec![rows.clone()], col("v").arr().agg(five()));
+    assert_eq!(i64_values(&agg), [Some(5), None, Some(5)]);
+    let evaluated = selected(vec![rows], col("v").arr().eval(five(), true));
+    let fives = Some(vec![Some(5); 2]);
+    assert_eq!(int_rows(&evaluated), [fives.clone(), None, fives]);
+}
+
+#[test]
+fn list_agg_of_an_element_keeps_a_null_row() {
+    let nulls = |n| Series::new_null(PlSmallStr::EMPTY, n);
+    let untyped = lists(vec![Some(nulls(2)), None, Some(nulls(0))]);
+    let e = built(expr_element());
+    let least = built(expr_list_agg(&col("v"), &e.clone().min()));
+    let out = selected(vec![untyped], least);
+    assert_eq!((out.len(), out.null_count()), (3, 3));
+
+    let cell = |xs: &[i64]| {
+        let x = Series::new("a".into(), xs);
+        StructChunked::from_series(PlSmallStr::EMPTY, xs.len(), [x].iter())
+            .unwrap()
+            .into_series()
+    };
+    let structs = lists(vec![Some(cell(&[2, 3])), None, Some(cell(&[4]))]);
+    let first = built(expr_list_agg(&col("v"), &e.first()));
+    let out = selected(vec![structs], first);
+    assert_eq!((out.len(), out.null_count()), (3, 1));
+    let a = &out.struct_().unwrap().fields_as_series()[0];
+    assert_eq!(
+        (a.i64().unwrap().get(0), a.i64().unwrap().get(2)),
+        (Some(2), Some(4))
+    );
+}
+
+#[test]
+fn list_diff_drops_no_more_than_a_list_holds() {
+    let v = col("v");
+    let empty: Row = Some(&[]);
+    assert_rows(
+        expr_list_diff(&v, 1, 0),
+        [
+            Some(&[None, Some(-2), None, None]),
+            empty,
+            None,
+            Some(&[None]),
+        ],
+    );
+    assert_rows(
+        expr_list_diff(&v, 1, 1),
+        [Some(&[Some(-2), None, None]), empty, None, empty],
+    );
+    assert_rows(
+        expr_list_diff(&v, 3, 1),
+        [Some(&[Some(0)]), empty, None, empty],
+    );
+    for n in [5, -5, i64::MAX, i64::MIN] {
+        assert_rows(expr_list_diff(&v, n, 1), [empty, empty, None, empty]);
+    }
+}
+
+#[test]
+fn list_diff_has_the_dtype_its_plan_declares() {
+    let e = built(expr_list_diff(&col("v"), 1, 0));
+    for inner in [
+        DataType::Int64,
+        DataType::UInt32,
+        DataType::Date,
+        DataType::Decimal(10, 2),
+    ] {
+        let one = Series::new(PlSmallStr::EMPTY, [1i32, 3])
+            .cast(&inner)
+            .unwrap();
+        let full = lists(vec![Some(one), None]);
+        for column in [full.clone(), full.clear(), full.slice(1, 1)] {
+            let mut plan = plan_of(vec![column]).select([e.clone()]);
+            let declared = plan.collect_schema().unwrap();
+            let out = plan.collect().unwrap();
+            assert_eq!(out.schema(), &declared, "{inner}");
+        }
+    }
+}
+
+#[test]
+fn list_shift_and_item_follow_each_list() {
+    let v = col("v");
+    let empty: Row = Some(&[]);
+    assert_rows(
+        expr_list_shift(&v, &col("i")),
+        [ROWS[0], empty, None, Some(&[None])],
+    );
+    assert_rows(
+        expr_list_shift(&v, &col("n")),
+        [Some(&[None, None, Some(3), Some(1)]), empty, None, None],
+    );
+    let short = || vec![v_of(4).slice(1, 3)];
+    let allowed = selected(short(), built(expr_list_item(&v, 1)));
+    assert_eq!(i64_values(&allowed), [None, None, Some(2)]);
+    let reason = plan_of(short())
+        .select([built(expr_list_item(&v, 0))])
+        .collect()
+        .unwrap_err()
+        .to_string();
+    assert!(reason.contains("expected a single value"), "{reason}");
 }

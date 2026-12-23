@@ -116,8 +116,9 @@ signature below spells out.
       @racket['(enum ....)] dtype the columns of exactly that Enum
       (@secref["ref-categorical"]). Given a @tech{nested dtype},
       @racket[dtype-spec?] holds and @racket[col] selects the columns of
-      exactly that dtype (@secref["ref-nested"]); @racket['binary] and
-      @racket['duration] are spellings only as a nested dtype's leaves.}
+      exactly that dtype (@secref["ref-nested"]); @racket['binary],
+      @racket['duration] and @racket['(decimal precision scale)] are
+      spellings only as a nested dtype's leaves.}
     @item{A regexp is every column whose name matches
       (@tt{pl.col("^sepal_.*$")}), keeping the regexp's Racket meaning:
       @racket[(col rx)] selects exactly the names
@@ -422,13 +423,17 @@ total
   A number keeps the leaf dtype, as beside a flat column, where Python
   widens it to Int32 or Float64. Eagerly, @racket[+], @racket[-] or
   @racket[*] of an integer the leaf dtype cannot hold raises unless every
-  result fits, as beside a flat series.
+  result fits, as beside a flat series. A result past the leaf dtype wraps,
+  as it does there.
 
-  A Struct series combines with another, field by position, and @racket[/]
-  divides as Python's does, every field cast to @racket['float64]; in an
-  expression, @racket[/] of a Struct with a non-float field raises. A plain
-  value beside a Struct series raises; in an expression it goes to Polars,
-  which casts it to each field's dtype, as in Python.
+  A Struct series or column combines with another, field by position.
+  @racket[/] is true division, as Python's is: every field of the quotient is
+  @racket['float64], whatever the operands' fields. In an expression a field
+  that is neither a number nor a Struct makes @racket[/] raise, and so does a
+  Struct field without a Struct field to divide it. A plain value
+  beside a Struct series raises; in an expression a number goes to Polars,
+  which casts it to the first field's dtype before it combines with each
+  field, as in Python: beside an integer first field, 2.5 is 2.
 
   @examples[#:eval ev #:label #f
 (- 5)
@@ -465,7 +470,11 @@ total
 (eval:error (+ (series '((1 2))) (series '((1)))))
 (~> (dataframe [u '((250)) #:dtype '(list u8)])
     (select (+ (col "u") (cast (lit 1) 'int32))))
-(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))]}
+(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))
+(~> (dataframe [s (list (hash "a" -7 "b" 9))] [t (list (hash "a" 2 "b" 0))])
+    (select (/ (col "s") (col "t"))))
+(eval:error (~> (dataframe [s (list (hash "a" "x"))])
+                (select (/ (col "s") 2))))]}
 
 @defproc[(filter [d dataframe?] [predicate any/c]) dataframe?]{
   Keeps the rows of @racket[d] matching @racket[predicate], which may be a
@@ -615,7 +624,7 @@ total
 (eval:error (select arrays (concat-list "a" "n")))]}
 
 @defproc[(cast [x (or/c Expr-ptr? series? string?)]
-               [dtype (or/c dtype-spec? 'binary 'duration)])
+               [dtype (or/c dtype-spec? decimal-spec/c 'binary 'duration)])
          (or/c Expr-ptr? series?)]{
   Changes dtype. On an expression (or a column name, lifted with
   @racket[col]) it builds a cast expression, matching @tt{.cast}; on a series
@@ -623,7 +632,8 @@ total
   spellings as @racket[series-cast], short (@racket['f64], @racket['i32],
   @racket['str]) or canonical (@racket['float64], @racket['int32],
   @racket['string]), as @racket[series]' @racket[#:dtype] does
-  (@racket[dtype-spec?]), plus @racket['binary] and @racket['duration]. Any other value is a contract violation. A
+  (@racket[dtype-spec?]), plus @racket['binary], @racket['duration] and
+  @racket['(decimal precision scale)]. Any other value is a contract violation. A
   value that does not convert becomes null, except
   in a cast to an Enum, which raises as Python's default @tt{strict=True}
   does. On a series the error counts the column's values outside the
@@ -655,6 +665,13 @@ total
   clock instead. A zone polars does not know raises, with the nearest name
   it does.
 
+  @racket['(decimal precision scale)] has a precision from 1 to 38 and a
+  scale from 0 to the precision. A value rounds to the scale, half to even,
+  a string from its digits and a float once scaled as a double: 1.255 gives
+  1.26 from a string and 1.25 from a float. One that needs more digits than
+  the precision becomes null. A boolean or a temporal value does not cast to
+  a Decimal and raises.
+
   A cast can make a date or datetime outside the years -262143 to 262142,
   or a zoned one whose local clock is outside them, which @racket[series]
   and @racket[lit] refuse. @racket[ref], the
@@ -676,6 +693,11 @@ total
     (with-columns (cast "v" 'float64)))
 (cast (series '("UA" "AA" "UA")) 'categorical)
 (cast (series '(1 2 3)) 'f64)
+(define prices (series '("1.25" "1.255" "soon" "123456789.12")))
+(cast prices '(decimal 10 2))
+(series->list (cast prices '(decimal 10 2)))
+(cast (series '((1 2) (3))) '(list (decimal 6 1)))
+(eval:error (cast prices '(decimal 5 6)))
 (define-enum carriers UA AA)
 (eval:error (cast (series '("UA" "B6")) carriers))
 (eval:error (select (dataframe [c '("UA" "B6")]) (cast "c" carriers)))
@@ -1005,15 +1027,23 @@ by-quarter
 
   @racket[new-columns] renames the file's first columns, header or
   @racket["column_1"]-style names alike; more names than the file has
-  columns, or a name that ends up twice, is an error. @racket[columns] reads
-  only the named columns, or those at the given zero-based positions, in the
-  file's order; the empty list reads them all. @racket[row-index-name] adds
-  a first column, @racket['uint32], numbering the rows from
-  @racket[row-index-offset]; a name the file already uses is an error, and so
-  is a row number past @racket[#xFFFFFFFF]. Every keyword that names a
+  columns, or a name that ends up twice, is an error.
+  @racket[row-index-name] adds a first column, @racket['uint32], numbering
+  the rows from @racket[row-index-offset]; a name the file already uses is an
+  error, and so is a row number past @racket[#xFFFFFFFF]. Every keyword that names a
   column --- @racket[columns], @racket[schema-overrides], a per-column
   @racket[null-values] --- names it as @racket[new-columns] leaves it, and a
   marker so named also counts when the column's type is inferred.
+
+  @racket[columns], a @racket[columns/c], is @racket[#f] for every column, or
+  a list of distinct names or of distinct positions (@racket[column-index/c],
+  zero-based, negative from the end). @racket[read-csv] returns them in the
+  file's order, after any row index column, which positions do not count.
+  @racket['()] reads no columns: the frame is empty, or holds the row index
+  alone, and no field is parsed, so malformed quoting is not reported. Python's @tt{read_csv} reads every column for @tt{[]}, and refuses a
+  negative index. A name is matched literally. A name the file lacks, a
+  position out of range or a column picked twice, as by @racket['(2 -1)], is
+  an error.
 
   A gzip, zlib or zstd file is decompressed as it is read, judged by its
   first four bytes, so a plain file that starts like a zlib stream (a header
@@ -1025,15 +1055,17 @@ by-quarter
   For a regular file the result is @racket[(collect (scan-csv path ....))]
   with the same keywords but @racket[#:columns], which @racket[scan-csv]
   lacks: @racket[select] from the plan instead. A single file read without
-  @racket[n-rows] or @racket[comment-prefix] is read eagerly rather than
-  through a plan, which is faster. A path that is not a regular file, such
-  as a named pipe, is read eagerly whatever the keywords, since a plan maps
-  its file into memory. With @racket[comment-prefix], a regular file with a quote in
-  a comment line reads, where Python's @tt{read_csv} fails on it. One check
-  is @racket[read-csv]'s own. When @racket[separator] is
-  @racket[#f], @racket[new-columns] and @racket[columns] are empty and the
-  file reads as one column, a row index aside, whose header splits on a tab, @litchar{;} or
-  @litchar{|}, @racket[read-csv] raises an error naming the separator to
+  @racket[n-rows], @racket[comment-prefix] or an empty @racket[columns] is
+  read eagerly rather than through a plan, which is faster. A path that is
+  not a regular file, such as a named pipe, is read eagerly whatever the
+  keywords, since a plan maps its file into memory; with @racket[columns],
+  every column of it is parsed before the others are dropped. With
+  @racket[comment-prefix], a regular file with a quote in a comment line
+  reads, where Python's @tt{read_csv} fails on it. One check is
+  @racket[read-csv]'s own. When @racket[separator] is @racket[#f],
+  @racket[new-columns] is empty, @racket[columns] is @racket[#f] and the
+  file reads as one column, a row index aside, whose header splits on a tab,
+  @litchar{;} or @litchar{|}, @racket[read-csv] raises an error naming the separator to
   pass --- unless the first row is not a string, or splits into a different
   number of fields. Passing a @racket[separator], even @racket[#\,], turns
   the check off.
@@ -1138,7 +1170,10 @@ by-quarter
           #:columns '("carrier" "flight" "dep_delay")
           #:row-index-name "row" #:row-index-offset 1 #:n-rows 3)
 (read-csv "flights.tsv" #:separator #\tab #:columns '(9 10) #:n-rows 2)
+(read-csv "flights.tsv" #:separator #\tab #:columns '(0 -1) #:n-rows 2)
 (eval:error (read-csv "flights.tsv" #:separator #\tab #:columns '(42)))
+(shape (read-csv "parts/part-1.csv" #:columns '()))
+(read-csv "parts/part-1.csv" #:columns '() #:row-index-name "row")
 (read-csv "parts/part-1.csv" #:has-header #f #:skip-rows 1
           #:new-columns '("from" "to" "delay"))
 (eval:error (read-csv "parts/part-1.csv" #:new-columns '("a" "b" "c" "d")))
@@ -1311,9 +1346,11 @@ stations
   is skipped by an extension pattern such as @litchar{dir/*.parquet}, read
   by a bare @litchar{dir/*}, and makes a read of the directory fail.
 
-  @racket[columns] picks columns by name, or by position from 0 (negative
-  counts from the end), in the order given; a name the file lacks, a position out of
-  range or a column picked twice is an error. A name is matched literally.
+  @racket[columns], a @racket[columns/c] as in @racket[read-csv], picks
+  columns in the order given; @racket['()] picks none. A row index or file
+  path column counts as a column: a position counts it, and it is dropped
+  unless picked. A name the file lacks, a position out of range or a column
+  picked twice is an error. A name is matched literally.
   @racket[n-rows] caps the rows read. @racket[row-index-name] adds a first
   column numbering the rows from @racket[row-index-offset]; a row number
   past @racket[#xFFFFFFFF] is an error.
@@ -1354,6 +1391,7 @@ stations
 (read-parquet "flights.parquet" #:columns '("carrier" "dep_delay") #:n-rows 3)
 (read-parquet "flights.parquet" #:columns '(0 1 -1) #:n-rows 2
               #:row-index-name "row" #:row-index-offset 1)
+(shape (read-parquet "produce.parquet" #:columns '()))
 (column-names (read-parquet "produce.parquet" #:include-file-paths "file"))
 (shape (read-parquet "flights.parquet" #:parallel 'row-groups #:use-statistics #f
                      #:low-memory #t #:rechunk #t))
@@ -2000,23 +2038,33 @@ stations
 (rle-id (ref runs "v"))
 (eval:error (with-columns runs (rle "v")))]}
 
-@deftogether[(@defproc[(dt-year   [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-month  [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-day    [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-hour   [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-minute [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-second [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-millisecond [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-microsecond [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-nanosecond [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-iso-year [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-quarter [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-week [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-weekday [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-ordinal-day [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-is-leap-year [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-date [x col-expr/c]) Expr-ptr?]
-              @defproc[(dt-time [x col-expr/c]) Expr-ptr?])]{
+@elemtag["series-receivers"]{}Each @tt{str-}, @tt{dt-}, @tt{list-}, @tt{arr-} and
+@tt{struct-} function also takes a series, as Python's @tt{Series.str} and the rest do:
+it gives a series of the same name, at once. A string argument after the first then names a
+column of a frame that holds only that series.
+
+@examples[#:eval ev #:label #f
+(list-len (series '((1 2) ()) #:name "v"))
+(str-to-uppercase (series '("a" "b")))
+(eval:error (list-len (series '(1 2))))]
+
+@deftogether[(@defproc[(dt-year   [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-month  [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-day    [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-hour   [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-minute [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-second [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-millisecond [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-microsecond [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-nanosecond [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-iso-year [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-quarter [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-week [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-weekday [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-ordinal-day [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-is-leap-year [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-date [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(dt-time [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
   Temporal component accessors on a date or datetime column (@tt{.dt.year()}
   and friends): the calendar and clock fields, the fraction of the second in
   milli-, micro- or nanoseconds, the ISO year and week, the quarter, the ISO
@@ -2039,13 +2087,14 @@ stations
         (alias (dt-ordinal-day "t") "ordinal-day") (alias (dt-is-leap-year "t") "leap"))
 (eval:error (dt-year 2024))]}
 
-@deftogether[(@defproc[(dt-timestamp [x col-expr/c]
+@deftogether[(@defproc[(dt-timestamp [x (or/c series? col-expr/c)]
                                      [#:unit unit (or/c 'milliseconds 'microseconds 'nanoseconds)
                                       'microseconds])
-                       Expr-ptr?]
-              @defproc[(dt-strftime [x col-expr/c] [format utf-8-name/c]) Expr-ptr?]
-              @defproc[(dt-truncate [x col-expr/c] [every (or/c Expr-ptr? string?)])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)]
+              @defproc[(dt-strftime [x (or/c series? col-expr/c)] [format utf-8-name/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(dt-truncate [x (or/c series? col-expr/c)] [every (or/c Expr-ptr? string?)])
+                       (or/c series? Expr-ptr?)])]{
   The instant as an integer count of @racket[unit]s since the Unix epoch,
   the value formatted by a chrono @tt{strftime} @racket[format], and the
   value truncated to a multiple of the duration @racket[every], such as
@@ -2058,10 +2107,10 @@ stations
         (alias (dt-truncate "t" "1h") "hour"))
 (eval:error (dt-timestamp "t" #:unit 'seconds))]}
 
-@defproc[(str-slice [x col-expr/c]
+@defproc[(str-slice [x (or/c series? col-expr/c)]
                     [offset (or/c Expr-ptr? int64/c)]
                     [length (or/c #f polars-null? Expr-ptr? nonnegative-int64/c) #f])
-         Expr-ptr?]{
+         (or/c series? Expr-ptr?)]{
   Substring of @racket[length] characters from @racket[offset]
   (@tt{.str.slice}); a negative @racket[offset] counts from the end;
   @racket[#f] (or @racket[polars-null], or a null row of a @racket[length]
@@ -2076,12 +2125,16 @@ stations
         (alias (str-slice "s" 0 (col "n")) "by_col"))
 (eval:error (str-slice "s" 0 -1))]}
 
-@deftogether[(@defproc[(str-to-lowercase [x col-expr/c]) Expr-ptr?]
-              @defproc[(str-to-uppercase [x col-expr/c]) Expr-ptr?]
-              @defproc[(str-len-bytes [x col-expr/c]) Expr-ptr?]
-              @defproc[(str-len-chars [x col-expr/c]) Expr-ptr?]
-              @defproc[(str-head [x col-expr/c] [n any/c]) Expr-ptr?]
-              @defproc[(str-tail [x col-expr/c] [n any/c]) Expr-ptr?])]{
+@deftogether[(@defproc[(str-to-lowercase [x (or/c series? col-expr/c)])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-to-uppercase [x (or/c series? col-expr/c)])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-len-bytes [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(str-len-chars [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(str-head [x (or/c series? col-expr/c)] [n any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-tail [x (or/c series? col-expr/c)] [n any/c])
+                       (or/c series? Expr-ptr?)])]{
   Case conversion, the length in UTF-8 bytes or in characters, and the
   first or last @racket[n] characters, @racket[n] lifted by @racket[lit].
 
@@ -2094,17 +2147,20 @@ stations
 (select people (alias (str-head "who" 3) "head") (alias (str-tail "who" 3) "tail"))
 (eval:error (str-to-lowercase 'who))]}
 
-@deftogether[(@defproc[(str-contains [x col-expr/c] [pattern any/c]) Expr-ptr?]
-              @defproc[(str-starts-with [x col-expr/c] [prefix any/c]) Expr-ptr?]
-              @defproc[(str-ends-with [x col-expr/c] [suffix any/c]) Expr-ptr?]
-              @defproc[(str-find [x col-expr/c] [pattern any/c]
+@deftogether[(@defproc[(str-contains [x (or/c series? col-expr/c)] [pattern any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-starts-with [x (or/c series? col-expr/c)] [prefix any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-ends-with [x (or/c series? col-expr/c)] [suffix any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-find [x (or/c series? col-expr/c)] [pattern any/c]
                                  [#:strict strict any/c #t])
-                       Expr-ptr?]
-              @defproc[(str-find-literal [x col-expr/c] [substring any/c])
-                       Expr-ptr?]
-              @defproc[(str-count-matches [x col-expr/c] [pattern any/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-find-literal [x (or/c series? col-expr/c)] [substring any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-count-matches [x (or/c series? col-expr/c)] [pattern any/c]
                                           [#:literal literal any/c #f])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   Whether each value matches the regular expression @racket[pattern],
   starts with @racket[prefix] or ends with @racket[suffix]; the byte offset
   of the first match of @racket[pattern] or of @racket[substring], or null
@@ -2122,15 +2178,18 @@ stations
 (select people (str-find "who" "(" #:strict #f))
 (eval:error (select people (str-find "who" "(")))]}
 
-@deftogether[(@defproc[(str-strip-chars [x col-expr/c] [chars any/c #f]) Expr-ptr?]
-              @defproc[(str-strip-prefix [x col-expr/c] [prefix any/c]) Expr-ptr?]
-              @defproc[(str-strip-suffix [x col-expr/c] [suffix any/c]) Expr-ptr?]
-              @defproc[(str-replace [x col-expr/c] [pattern any/c] [value any/c]
+@deftogether[(@defproc[(str-strip-chars [x (or/c series? col-expr/c)] [chars any/c #f])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-strip-prefix [x (or/c series? col-expr/c)] [prefix any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-strip-suffix [x (or/c series? col-expr/c)] [suffix any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-replace [x (or/c series? col-expr/c)] [pattern any/c] [value any/c]
                                     [#:literal literal any/c #f])
-                       Expr-ptr?]
-              @defproc[(str-replace-all [x col-expr/c] [pattern any/c] [value any/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-replace-all [x (or/c series? col-expr/c)] [pattern any/c] [value any/c]
                                         [#:literal literal any/c #f])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   Removal of whitespace, or of the characters of @racket[chars], from both
   ends, and of a @racket[prefix] or @racket[suffix]; replacement of the
   first or of every match of the regular expression @racket[pattern] by
@@ -2148,22 +2207,22 @@ stations
 (select tags (str-replace-all "s" "." "-" #:literal #t))
 (eval:error (str-strip-prefix 5 "v"))]}
 
-@deftogether[(@defproc[(str-extract [x col-expr/c] [pattern string?]
+@deftogether[(@defproc[(str-extract [x (or/c series? col-expr/c)] [pattern string?]
                                     [#:group-index group-index size/c 1])
-                       Expr-ptr?]
-              @defproc[(str->date [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str->date [x (or/c series? col-expr/c)]
                                   [#:format format (or/c utf-8-name/c #f) #f]
                                   [#:strict strict boolean? #t]
                                   [#:exact exact boolean? #t]
                                   [#:cache cache boolean? #t])
-                       Expr-ptr?]
-              @defproc[(str->time [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str->time [x (or/c series? col-expr/c)]
                                   [#:format format (or/c utf-8-name/c #f) #f]
                                   [#:strict strict boolean? #t]
                                   [#:exact exact boolean? #t]
                                   [#:cache cache boolean? #t])
-                       Expr-ptr?]
-              @defproc[(str->datetime [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str->datetime [x (or/c series? col-expr/c)]
                                       [#:format format (or/c utf-8-name/c #f) #f]
                                       [#:unit unit (or/c 'milliseconds 'microseconds 'nanoseconds) 'microseconds]
                                       [#:time-zone time-zone (or/c time-zone-name/c #f) #f]
@@ -2172,7 +2231,7 @@ stations
                                       [#:strict strict boolean? #t]
                                       [#:exact exact boolean? #t]
                                       [#:cache cache boolean? #t])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   @racket[str-extract] returns capture group @racket[#:group-index] of the
   first regex match (@tt{.str.extract}). @racket[str->date],
   @racket[str->time] and @racket[str->datetime] parse strings with a chrono
@@ -2212,14 +2271,15 @@ stations
 (eval:error (select (dataframe [d '("2021-03-27" "soon")]) (str->date "d")))
 (eval:error (str->datetime "at" #:time-zone "Asia/Tokio"))]}
 
-@defproc[(str-extract-groups [x col-expr/c] [pattern string?]) Expr-ptr?]{
+@defproc[(str-extract-groups [x (or/c series? col-expr/c)] [pattern string?])
+         (or/c series? Expr-ptr?)]{
   The capture groups of the first match of the regular expression @racket[pattern]
   (@tt{.str.extract_groups}), as a Struct with a String field per group: a named group by
   its name, any other by its position from 1, as @racket["1"]. A row that does not match
   gives null fields, and a null row a null struct; without groups the Struct has no
   fields, on every row. Field @racket[i] is @racket[(str-extract x pattern #:group-index
   i)]. @racket[pattern] is in the Rust regex crate's syntax and is compiled at the call,
-  where an invalid one raises. A series receiver comes with #431.
+  where an invalid one raises.
 
   @examples[#:eval ev
 (define votes
@@ -2231,12 +2291,12 @@ stations
 (~> votes (select (str-extract-groups "url" "candidate=(\\w+)&ref=(\\w+)")) (unnest "url"))
 (eval:error (str-extract-groups "url" "candidate=("))]}
 
-@defproc[(str-split [x col-expr/c]
+@defproc[(str-split [x (or/c series? col-expr/c)]
                     [by (or/c string? Expr-ptr?)]
                     [#:inclusive inclusive boolean? #f]
                     [#:literal literal boolean? #t]
                     [#:strict strict boolean? #t])
-         Expr-ptr?]{
+         (or/c series? Expr-ptr?)]{
   Each string split at every occurrence of @racket[by] (@tt{.str.split}), as a List of
   strings; a null row, or a null separator, gives a null list. A string @racket[by] is the
   separator itself; a column of separators is @racket[(col "by")]. The empty separator gives
@@ -2245,7 +2305,7 @@ stations
   an empty list, or @racket[("")] under @racket[#:literal #f]. With @racket[#:literal #f],
   @racket[by] is a regular expression in the Rust regex crate's syntax, compiled when the plan
   runs: an invalid one raises, or, under @racket[#:strict #f], gives null rows;
-  @racket[#:strict] needs @racket[#:literal #f]. A series receiver comes with #431.
+  @racket[#:strict] needs @racket[#:literal #f].
 
   @examples[#:eval ev
 (define lines (dataframe ["s" (list "a b c" "" polars-null " a ")] ["by" '(" " "," " " "a")]))
@@ -2255,13 +2315,14 @@ stations
         (alias (str-split "s" "\\s+" #:literal #f #:inclusive #t) "inclusive"))
 (eval:error (str-split "s" 1))]}
 
-@deftogether[(@defproc[(str-split-exact [x col-expr/c]
+@deftogether[(@defproc[(str-split-exact [x (or/c series? col-expr/c)]
                                         [by (or/c string? Expr-ptr?)]
-                                        [n split-count/c]
+                                        [n field-count/c]
                                         [#:inclusive inclusive boolean? #f])
-                       Expr-ptr?]
-              @defproc[(str-splitn [x col-expr/c] [by (or/c string? Expr-ptr?)] [n split-count/c])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)]
+              @defproc[(str-splitn [x (or/c series? col-expr/c)]
+                                   [by (or/c string? Expr-ptr?)] [n field-count/c])
+                       (or/c series? Expr-ptr?)])]{
   Each string split at @racket[by] into a Struct of String fields @racket["field_0"],
   @racket["field_1"], … (@tt{.str.split_exact}, @tt{.str.splitn}).
   @racket[str-split-exact] gives the first @racket[n]@racket[+]1 parts of
@@ -2278,7 +2339,10 @@ stations
 (~> pairs (select (str-splitn "s" "_" 2)) (unnest "s"))
 (eval:error (str-split-exact "s" "_" -1))]}
 
-@defproc[(str-json-decode [x col-expr/c] [dtype json-decode-dtype/c]) Expr-ptr?]{
+@defproc[(str-json-decode [x (or/c series? col-expr/c)]
+                          [dtype json-decode-dtype/c inferred]
+                          [#:infer-schema-length infer-schema-length (or/c #f positive-size/c) 100])
+         (or/c series? Expr-ptr?)]{
   Each string parsed as one JSON value of @racket[dtype] (@tt{.str.json_decode}), which
   @racket[series] and @racket[cast] spell. A null row, or the text @tt{null}, gives null; an
   object's fields are matched by name, a missing one is null and an extra one is dropped. A
@@ -2290,11 +2354,22 @@ stations
   drops the text after the NUL; @tt{i} counts the rows the expression is given, so after a
   @racket[filter] the rows kept, and in @racket[agg] over a plain column the frame's rows.
   Other malformed text raises the parser's message, whose offset counts into the rows joined
-  as @tt{[r0,r1,...]}. @racket[dtype] has no Array and no binary leaf (Python panics), and a
-  datetime's zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
+  as @tt{[r0,r1,...]}. An Array is decoded as a List and cast (Python panics, so there it is
+  @tt{json_decode(pl.List(…)).cast(…)}): a row of another length raises when the plan runs, and
+  a scalar is an array of width 1. A Decimal reads a JSON integer or string exactly, rounded
+  to the scale as @racket[cast] rounds, and any other number through a double, and raises for a
+  value that does not fit. @racket[dtype] has no binary leaf (Python panics), and a datetime's
+  zone is @racket["UTC"] or a spelling Polars reads as it (@racket["utc"],
   @racket["+00:00"], @racket["00:00"]): Polars decodes no other zone, and Python raises when
-  the plan runs. Python's @tt{Series.str.json_decode} infers the dtype; a series receiver
-  with inference comes with #431.
+  the plan runs.
+
+  On a @elemref["series-receivers"]{series}, without @racket[dtype], the dtype is inferred
+  from the first @racket[infer-schema-length] rows, or from all with @racket[#f] (Python's
+  @tt{Series.str.json_decode()}). Later rows are read as that dtype: a float in a column
+  inferred @racket['int64] is truncated, and a field not seen raises. An expression needs
+  @racket[dtype]. An integer past 2@superscript{63}-1 infers Int128, which reads as dtype
+  @racket['unknown]. An object that repeats a key infers a field for each, which
+  @racket[struct-field] takes and @racket[series->list] refuses.
 
   @examples[#:eval ev
 (define payloads
@@ -2307,13 +2382,23 @@ stations
 (eval:error (~> (dataframe [g '(1 2 2)] [j '("1,2" "3" "4,5")])
                 (filter (= (col "g") 2))
                 (select (str-json-decode "j" 'i64))))
-(eval:error (str-json-decode "j" '(array i64 2)))
-(eval:error (str-json-decode "j" '(datetime microseconds "Europe/London")))]}
+(select (dataframe [j '("[1,2]" "null" "[3,null]")]) (str-json-decode "j" '(array i64 2)))
+(select (dataframe [j '("{\"price\":\"19.99\",\"size\":[2,3]}")])
+        (str-json-decode "j" '(struct [price (decimal 10 2)] [size (array i64 2)])))
+(eval:error (select (dataframe [j '("[1,2]" "[1]")]) (str-json-decode "j" '(array i64 2))))
+(eval:error (select (dataframe [j '("1234.5")]) (str-json-decode "j" '(decimal 5 2))))
+(eval:error (str-json-decode "j" 'binary))
+(eval:error (str-json-decode "j" '(datetime microseconds "Europe/London")))
+(str-json-decode (series '("{\"a\":1}" "{\"a\":null}") #:name "j"))
+(str-json-decode (series '("1" "2.5")))
+(str-json-decode (series '("1" "2.5")) #:infer-schema-length 1)
+(eval:error (str-json-decode (series '("{\"a\":1}" "{\"a\":2,\"b\":3}")) #:infer-schema-length 1))
+(eval:error (str-json-decode "j"))]}
 
-@deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? Expr-ptr? string?)]
+@deftogether[(@defproc[(dt-convert-time-zone [x (or/c series? col-expr/c)]
                                              [zone time-zone-name/c])
                        (or/c series? Expr-ptr?)]
-              @defproc[(dt-replace-time-zone [x (or/c series? Expr-ptr? string?)]
+              @defproc[(dt-replace-time-zone [x (or/c series? col-expr/c)]
                                              [zone (or/c time-zone-name/c #f)]
                                              [#:ambiguous ambiguous
                                               (or/c 'raise 'earliest 'latest 'null) 'raise]
@@ -2366,12 +2451,12 @@ stations
 @examples[#:eval ev #:label #f
 (eval:error (dt-convert-time-zone (ref clocks "clock") "UTC\u0000x"))]}
 
-@deftogether[(@defproc[(list-len [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-sum [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-mean [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-min [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-max [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-n-unique [x col-expr/c]) Expr-ptr?])]{
+@deftogether[(@defproc[(list-len [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-sum [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-mean [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-min [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-max [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-n-unique [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
   One value per list of a List column (@tt{.list.len} to
   @tt{.list.n_unique}). A null list gives null; an empty one gives 0 for
   @racket[list-len], @racket[list-sum] and @racket[list-n-unique], and null
@@ -2393,12 +2478,41 @@ stations
         (alias (list-n-unique "temps") "distinct"))
 (eval:error (select weather (list-len "city")))]}
 
-@deftogether[(@defproc[(list-get [x col-expr/c]
+@deftogether[(@defproc[(list-median [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-std [x (or/c series? col-expr/c)] [#:ddof ddof uint8/c 1])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-var [x (or/c series? col-expr/c)] [#:ddof ddof uint8/c 1])
+                       (or/c series? Expr-ptr?)])]{
+  The median, standard deviation or variance of each list
+  (@tt{.list.median}, @tt{.list.std}, @tt{.list.var}). Nulls are skipped, and
+  a list with none left gives null, as does one of @racket[ddof] values or
+  fewer for the last two.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-median "temps") "median")
+        (alias (list-std "temps") "std")
+        (alias (list-var "temps" #:ddof 0) "var"))
+(eval:error (list-std "temps" #:ddof -1))]}
+
+@deftogether[(@defproc[(list-arg-min [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-arg-max [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
+  The index of each list's least or greatest element (@tt{.list.arg_min},
+  @tt{.list.arg_max}), the first of equal ones, for @racket[list-get]; null
+  when it has none. Among nested lists a null counts as the least.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-arg-min "temps") "min")
+        (alias (list-arg-max "temps") "max"))
+(eval:error (select weather (list-arg-min "city")))]}
+
+@deftogether[(@defproc[(list-get [x (or/c series? col-expr/c)]
                                  [index (or/c int64/c col-expr/c)]
                                  [#:null-on-oob null-on-oob boolean? #f])
-                       Expr-ptr?]
-              @defproc[(list-first [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-last [x col-expr/c]) Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-first [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-last [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
   The element of each list at @racket[index] (@tt{.list.get},
   @tt{.list.first}, @tt{.list.last}), which counts from 0, or back from the
   end when negative; a string names a column of indices. An index past the
@@ -2413,16 +2527,16 @@ stations
         (alias (list-last "temps") "last"))
 (eval:error (select weather (list-get "temps" 0)))]}
 
-@deftogether[(@defproc[(list-head [x col-expr/c]
+@deftogether[(@defproc[(list-head [x (or/c series? col-expr/c)]
                                   [n (or/c nonnegative-int64/c col-expr/c) 5])
-                       Expr-ptr?]
-              @defproc[(list-tail [x (or/c null? pair? col-expr/c)]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-tail [x (or/c null? pair? series? col-expr/c)]
                                   [n (or/c nonnegative-int64/c col-expr/c) 5])
                        any/c]
-              @defproc[(list-slice [x col-expr/c]
+              @defproc[(list-slice [x (or/c series? col-expr/c)]
                                    [offset (or/c int64/c col-expr/c)]
                                    [length (or/c #f nonnegative-int64/c col-expr/c) #f])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   The first @racket[n] elements of each list, its last @racket[n], or the
   @racket[length] elements from @racket[offset] (@tt{.list.head},
   @tt{.list.tail}, @tt{.list.slice}). On a plain list or pair
@@ -2440,16 +2554,16 @@ stations
 (list-tail '(1 2 3) 1)
 (eval:error (list-head "temps" -1))]}
 
-@deftogether[(@defproc[(list-contains [x col-expr/c]
+@deftogether[(@defproc[(list-contains [x (or/c series? col-expr/c)]
                                       [item (or/c Expr-ptr? lit-value/c)]
                                       [#:nulls-equal nulls-equal boolean? #t])
-                       Expr-ptr?]
-              @defproc[(list-any [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-any [x (or/c series? col-expr/c)]
                                  [#:ignore-nulls ignore-nulls boolean? #t])
-                       Expr-ptr?]
-              @defproc[(list-all [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-all [x (or/c series? col-expr/c)]
                                  [#:ignore-nulls ignore-nulls boolean? #t])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   Whether each list holds @racket[item], any true element, or only true ones
   (@tt{.list.contains}, @tt{.list.any}, @tt{.list.all}). A string
   @racket[item] is a value, so @racket[(col "k")] names a column. A null
@@ -2466,15 +2580,15 @@ stations
         (alias (list-all warm) "all"))
 (eval:error (select weather (list-contains "temps" "21")))]}
 
-@deftogether[(@defproc[(list-sort [x col-expr/c]
+@deftogether[(@defproc[(list-sort [x (or/c series? col-expr/c)]
                                   [#:descending descending boolean? #f]
                                   [#:nulls-last nulls-last boolean? #f])
-                       Expr-ptr?]
-              @defproc[(list-reverse [x col-expr/c]) Expr-ptr?]
-              @defproc[(list-unique [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-reverse [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list-unique [x (or/c series? col-expr/c)]
                                     [#:maintain-order maintain-order boolean? #f])
-                       Expr-ptr?]
-              @defproc[(list-drop-nulls [x col-expr/c]) Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-drop-nulls [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
   Each list sorted, reversed, without its repeated elements, or without its
   nulls (@tt{.list.sort}, @tt{.list.reverse}, @tt{.list.unique},
   @tt{.list.drop_nulls}). Nulls sort first, in either direction, unless
@@ -2492,10 +2606,33 @@ stations
         (alias (list-n-unique "tags") "n"))
 (eval:error (select weather (list-sort "city")))]}
 
-@defproc[(list-join [x col-expr/c]
+@deftogether[(@defproc[(list-shift [x (or/c series? col-expr/c)] [n (or/c int64/c col-expr/c) 1])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-diff [x (or/c series? col-expr/c)]
+                                  [#:n n int64/c 1]
+                                  [#:null-behavior null-behavior (or/c 'ignore 'drop) 'ignore])
+                       (or/c series? Expr-ptr?)])]{
+  @racket[list-shift] moves each list's elements @racket[n] places towards
+  its end, or its start when negative, and fills with nulls
+  (@tt{.list.shift}); a string names a column of shifts, and a null one makes
+  its row null. @racket[list-diff] subtracts from each element the one
+  @racket[n] before it (@tt{.list.diff}); the @racket[n] without one are
+  null, or absent with @racket[#:null-behavior 'drop]. Differences of dates
+  and datetimes are durations.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-shift "temps") "shifted")
+        (alias (list-shift "temps" -1) "back"))
+(select weather
+        (alias (list-diff "temps") "diff")
+        (alias (list-diff "temps" #:null-behavior 'drop) "dropped"))
+(eval:error (list-shift "temps" 1.5))]}
+
+@defproc[(list-join [x (or/c series? col-expr/c)]
                     [separator (or/c string? Expr-ptr?)]
                     [#:ignore-nulls ignore-nulls boolean? #t])
-         Expr-ptr?]{
+         (or/c series? Expr-ptr?)]{
   One string per list of strings, with @racket[separator] between the
   elements (@tt{.list.join}); an expression gives each row its own, and a
   one-row list column is joined once with each. A null element is skipped,
@@ -2508,7 +2645,8 @@ stations
 (select posts (~> (col "tags") list-sort (list-join ",")))
 (eval:error (select weather (list-join "temps" "-")))]}
 
-@deftogether[(@defproc[(list-eval [x col-expr/c] [evaluation Expr-ptr?]) Expr-ptr?]
+@deftogether[(@defproc[(list-eval [x (or/c series? col-expr/c)] [evaluation Expr-ptr?])
+                       (or/c series? Expr-ptr?)]
               @defproc[(element) Expr-ptr?])]{
   Runs @racket[evaluation] over the elements of each list
   (@tt{.list.eval}), where @racket[(element)] stands for them
@@ -2525,12 +2663,37 @@ stations
 (eval:error (select weather (element)))
 (eval:error (select weather (list-eval "temps" (col "city"))))]}
 
-@deftogether[(@defproc[(arr-len [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-sum [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-mean [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-min [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-max [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-n-unique [x col-expr/c]) Expr-ptr?])]{
+@deftogether[(@defproc[(list-agg [x (or/c series? col-expr/c)] [evaluation Expr-ptr?])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-filter [x (or/c series? col-expr/c)] [predicate Expr-ptr?])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(list-item [x (or/c series? col-expr/c)]
+                                  [#:allow-empty allow-empty boolean? #f])
+                       (or/c series? Expr-ptr?)])]{
+  @racket[list-agg] runs @racket[evaluation] over each list's elements,
+  @racket[(element)], and gives its value (@tt{.list.agg}), where
+  @racket[list-eval] gives a list of it. An @racket[evaluation] that is not
+  one value gives a list. @racket[list-filter] keeps the elements for which
+  @racket[predicate] is true (@tt{.list.filter}); it is
+  @racket[(list-eval x (filter (element) predicate))]. @racket[list-item] is
+  the only element of each list (@tt{.list.item}): a longer list raises when
+  the plan runs, and so does an empty one unless @racket[#:allow-empty #t]
+  makes it null.
+
+  @examples[#:eval ev
+(select weather
+        (alias (list-agg "temps" (- (max (element)) (min (element)))) "range")
+        (alias (list-filter "temps" (> (element) 5)) "warm"))
+(select weather (~> "temps" (list-filter (> (element) 21)) (list-item #:allow-empty #t)))
+(eval:error (select weather (list-item "temps")))
+(eval:error (select weather (list-filter "temps" (element))))]}
+
+@deftogether[(@defproc[(arr-len [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-sum [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-mean [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-min [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-max [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-n-unique [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
   One value per array of an Array column (@tt{.arr.len} to
   @tt{.arr.n_unique}), as the @racket[list-len] family gives per list. A
   null array gives null. Only @racket[arr-len] and @racket[arr-n-unique]
@@ -2552,12 +2715,12 @@ stations
         (alias (arr-n-unique "temps") "distinct"))
 (eval:error (select readings (arr-len "station")))]}
 
-@deftogether[(@defproc[(arr-get [x col-expr/c]
+@deftogether[(@defproc[(arr-get [x (or/c series? col-expr/c)]
                                 [index (or/c int64/c col-expr/c)]
                                 [#:null-on-oob null-on-oob boolean? #f])
-                       Expr-ptr?]
-              @defproc[(arr-first [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-last [x col-expr/c]) Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)]
+              @defproc[(arr-first [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-last [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
   The element of each array at @racket[index] (@tt{.arr.get},
   @tt{.arr.first}, @tt{.arr.last}), counting as @racket[list-get] does; a
   string names a column of indices. A literal index past the width raises,
@@ -2572,19 +2735,19 @@ stations
         (alias (arr-last "temps") "last"))
 (eval:error (select readings (arr-get "temps" 3)))]}
 
-@deftogether[(@defproc[(arr-head [x col-expr/c]
+@deftogether[(@defproc[(arr-head [x (or/c series? col-expr/c)]
                                  [n (or/c nonnegative-int64/c col-expr/c) 5]
                                  [#:as-array as-array boolean? #f])
-                       Expr-ptr?]
-              @defproc[(arr-tail [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(arr-tail [x (or/c series? col-expr/c)]
                                  [n (or/c nonnegative-int64/c col-expr/c) 5]
                                  [#:as-array as-array boolean? #f])
-                       Expr-ptr?]
-              @defproc[(arr-slice [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(arr-slice [x (or/c series? col-expr/c)]
                                   [offset (or/c int64/c col-expr/c)]
                                   [length (or/c #f nonnegative-int64/c col-expr/c) #f]
                                   [#:as-array as-array boolean? #f])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   Parts of each array, as @racket[list-head], @racket[list-tail] and
   @racket[list-slice] take them (@tt{.arr.head}, @tt{.arr.tail},
   @tt{.arr.slice}), as a List column. With @racket[#:as-array #t] they give
@@ -2598,16 +2761,16 @@ stations
 (select readings (arr-head "temps" 2 #:as-array #t))
 (eval:error (arr-head "temps" "n" #:as-array #t))]}
 
-@deftogether[(@defproc[(arr-contains [x col-expr/c]
+@deftogether[(@defproc[(arr-contains [x (or/c series? col-expr/c)]
                                      [item (or/c Expr-ptr? lit-value/c)]
                                      [#:nulls-equal nulls-equal boolean? #t])
-                       Expr-ptr?]
-              @defproc[(arr-any [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(arr-any [x (or/c series? col-expr/c)]
                                 [#:ignore-nulls ignore-nulls boolean? #t])
-                       Expr-ptr?]
-              @defproc[(arr-all [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(arr-all [x (or/c series? col-expr/c)]
                                 [#:ignore-nulls ignore-nulls boolean? #t])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   As @racket[list-contains], @racket[list-any] and @racket[list-all], on each
   array (@tt{.arr.contains}, @tt{.arr.any}, @tt{.arr.all}).
 
@@ -2619,14 +2782,14 @@ stations
         (alias (arr-all hot) "all"))
 (eval:error (select readings (arr-contains "temps" "21")))]}
 
-@deftogether[(@defproc[(arr-sort [x col-expr/c]
+@deftogether[(@defproc[(arr-sort [x (or/c series? col-expr/c)]
                                  [#:descending descending boolean? #f]
                                  [#:nulls-last nulls-last boolean? #f])
-                       Expr-ptr?]
-              @defproc[(arr-reverse [x col-expr/c]) Expr-ptr?]
-              @defproc[(arr-unique [x col-expr/c]
+                       (or/c series? Expr-ptr?)]
+              @defproc[(arr-reverse [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(arr-unique [x (or/c series? col-expr/c)]
                                    [#:maintain-order maintain-order boolean? #f])
-                       Expr-ptr?])]{
+                       (or/c series? Expr-ptr?)])]{
   Each array sorted, reversed, or without its repeated elements
   (@tt{.arr.sort}, @tt{.arr.reverse}, @tt{.arr.unique}), as the
   @racket[list-sort] family. The first two keep the width;
@@ -2639,10 +2802,10 @@ stations
         (alias (arr-unique "temps" #:maintain-order #t) "distinct"))
 (eval:error (select readings (arr-sort "station")))]}
 
-@defproc[(arr-join [x col-expr/c]
+@defproc[(arr-join [x (or/c series? col-expr/c)]
                    [separator (or/c string? Expr-ptr?)]
                    [#:ignore-nulls ignore-nulls boolean? #t])
-         Expr-ptr?]{
+         (or/c series? Expr-ptr?)]{
   One string per array of strings (@tt{.arr.join}), as @racket[list-join].
 
   @examples[#:eval ev
@@ -2652,10 +2815,10 @@ stations
 (select codes (arr-join "c" "-") (alias (arr-join "c" "-" #:ignore-nulls #f) "strict"))
 (eval:error (select readings (arr-join "temps" "-")))]}
 
-@defproc[(arr-eval [x col-expr/c]
+@defproc[(arr-eval [x (or/c series? col-expr/c)]
                    [evaluation Expr-ptr?]
                    [#:as-list as-list boolean? #f])
-         Expr-ptr?]{
+         (or/c series? Expr-ptr?)]{
   Runs @racket[evaluation] over the elements of each array
   (@tt{.arr.eval}), where @racket[(element)] stands for them. The result is
   an Array of the same width, so @racket[evaluation] must keep the length;
@@ -2666,8 +2829,9 @@ stations
 (select readings (arr-eval "temps" (filter (element) (> (element) 5)) #:as-list #t))
 (eval:error (select readings (arr-eval "temps" (sum (element)))))]}
 
-@deftogether[(@defproc[(arr->list [x col-expr/c]) Expr-ptr?]
-              @defproc[(list->array [x col-expr/c] [width size/c]) Expr-ptr?])]{
+@deftogether[(@defproc[(arr->list [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
+              @defproc[(list->array [x (or/c series? col-expr/c)] [width size/c])
+                       (or/c series? Expr-ptr?)])]{
   An Array column as a List one, and a List column as an Array of
   @racket[width] (@tt{.arr.to_list}, @tt{.list.to_array}), which raises
   unless every list has that length. @racket[cast] to a full nested dtype does
@@ -2678,19 +2842,20 @@ stations
 (select readings (list->array (arr->list "temps") 3))
 (eval:error (select readings (list->array "temps" 3)))]}
 
-@defproc[(list->struct [x col-expr/c]
+@defproc[(list->struct [x (or/c series? col-expr/c)]
                        [#:fields fields
                         (or/c #f (listof string?) (-> exact-nonnegative-integer? string?)) #f]
-                       [#:upper-bound upper-bound (or/c #f size/c) #f])
-         Expr-ptr?]{
+                       [#:upper-bound upper-bound (or/c #f field-count/c) #f])
+         (or/c series? Expr-ptr?)]{
   A List column as a Struct (@tt{.list.to_struct}): field @racket[i] holds element
   @racket[i] of each list, null where the list is shorter or null, and later elements are
   dropped. The dtype must be known before the data, so the fields are either
   @racket[fields], distinct names, or @racket[upper-bound] of them, named
   @racket[(fields i)] for each index from 0, called once each, in order, at the call, or
-  @racket["field_0"], @racket["field_1"], … without @racket[fields]. A null list gives a
+  @racket["field_0"], @racket["field_1"], … without @racket[fields]. @racket[upper-bound] is
+  at most 1024, since Polars allocates every field first. A null list gives a
   struct of nulls, not a null struct, as in Python. Python's @tt{n_field_strategy} is
-  deprecated and has no keyword. A series receiver comes with #431.
+  deprecated and has no keyword.
 
   @examples[#:eval ev
 (select weather (list->struct "temps" #:fields '("first" "second")))
@@ -2698,21 +2863,23 @@ stations
 (select weather (list->struct "temps" #:fields (lambda (i) (format "t~a" i)) #:upper-bound 2))
 (eval:error (list->struct "temps"))]}
 
-@deftogether[(@defproc[(struct-field [x col-expr/c]
+@deftogether[(@defproc[(struct-field [x (or/c series? col-expr/c)]
                                      [spec (or/c string? regexp? (listof (or/c string? regexp?)) int64/c)]
                                      ...+)
-                       Expr-ptr?]
+                       (or/c series? Expr-ptr?)]
               @defproc[(struct-unnest [x (or/c struct-series/c col-expr/c)])
                        (or/c dataframe? Expr-ptr?)])]{
   The fields of a Struct column as columns (@tt{.struct.field},
   @tt{.struct.unnest}). A @racket[spec] is a field name, @racket["*"], a
-  @tt{^...$} pattern or a regexp, as @racket[col] takes them, and a list of
-  them is spliced; an integer alone picks a field by position, negative from
-  the end (@tt{s.struct[i]}). Several fields come in the struct's order, not
-  the arguments'. A field named as a column beside it clashes in
-  @racket[select]. On a struct series, a series whose dtype is a Struct
-  (@racket[struct-series/c]), @racket[struct-unnest] gives a frame.
-  @racket["*"] is the wildcard even beside a field named @racket["*"].
+  @tt{^...$} pattern or a regexp, as @racket[col] takes them, and a list of them
+  is spliced; an integer alone picks a field by position, negative from the end
+  (@tt{s.struct[i]}). Several fields come in the struct's order, not the
+  arguments'. A field named as a column beside it clashes in @racket[select]. A
+  @elemref["series-receivers"]{series} takes one name or index, and the result
+  has the field's name; @racket["*"] or a pattern gives its first field. On a struct series, a
+  series whose dtype is a Struct (@racket[struct-series/c]),
+  @racket[struct-unnest] gives a frame. @racket["*"] is the wildcard even beside
+  a field named @racket["*"].
 
   @examples[#:eval ev
 (define people
@@ -2722,6 +2889,8 @@ stations
 (select people (struct-unnest "person"))
 (select people (struct-field "person" #rx"^n"))
 (struct-unnest (ref people "person"))
+(struct-field (ref people "person") "name")
+(struct-field (ref people "person") -1)
 (eval:error (select people (struct-field "person" "height")))]}
 
 @defproc[(struct-fields [s struct-series/c]) (listof string?)]{
@@ -2733,7 +2902,8 @@ stations
 (struct-fields (ref people "person"))
 (eval:error (struct-fields (series '(1))))]}
 
-@defproc[(struct-rename-fields [x col-expr/c] [names (listof string?)]) Expr-ptr?]{
+@defproc[(struct-rename-fields [x (or/c series? col-expr/c)] [names (listof string?)])
+         (or/c series? Expr-ptr?)]{
   The struct with its fields renamed in order (@tt{.struct.rename_fields}).
   @racket[names] are distinct, one per field: a different count raises when
   the plan runs.
@@ -2742,7 +2912,7 @@ stations
 (select people (struct-rename-fields "person" '("years" "who")))
 (eval:error (struct-rename-fields "person" '("x" "x")))]}
 
-@defproc[(struct-json-encode [x col-expr/c]) Expr-ptr?]{
+@defproc[(struct-json-encode [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]{
   Each row as a JSON string (@tt{.struct.json_encode}): an object per
   struct, @racket["null"] for a null row, and @tt{null} for NaN. A binary
   field raises, as JSON has no encoding for it.
@@ -2751,11 +2921,11 @@ stations
 (select people (struct-json-encode "person"))
 (eval:error (struct-json-encode 'person))]}
 
-@deftogether[(@defproc[(struct-with-fields [x col-expr/c]
+@deftogether[(@defproc[(struct-with-fields [x (or/c series? col-expr/c)]
                                            [spec (or/c string? Expr-ptr?
                                                        (listof (or/c string? Expr-ptr?)))]
                                            ...)
-                       Expr-ptr?]
+                       (or/c series? Expr-ptr?)]
               @defproc[(field [name (or/c string? (listof string?))] ...+) Expr-ptr?])]{
   The struct with fields added or replaced (@tt{.struct.with_fields}). An
   expression @racket[spec] gives the field of its output name, so Python's
@@ -3262,9 +3432,12 @@ last one is dropped, so each conversion fetches the strings afresh.
   (eval:error (series '(info fatal) #:dtype log-levels))]}
 
 A @racket['(decimal precision scale)] column holds exact decimals, which
-@racket[ref] and the conversions read as exact rationals. Decimal columns
-come from Parquet; @racket[cast] reads them into other dtypes. API gap: no
-@racket[#:dtype] or @racket[cast] to a Decimal.
+@racket[ref] and the conversions read as exact rationals. It comes from
+Parquet, from @racket[cast], or from @racket[str-json-decode];
+@racket[series] does not build one, so cast a column of strings.
+
+@examples[#:eval ev #:label #f
+(for/sum ([price (cast (series '("0.10" "0.20")) '(decimal 4 2))]) price)]
 
 @examples[#:eval ev #:label #f
 (define logs
@@ -3291,13 +3464,14 @@ A cast or a selection names one by its spelling; @racket[dtype] returns the
 canonical datum, with string field names and canonical leaves.
 
 @racketgrammar*[
-  #:literals (list array struct binary duration)
+  #:literals (list array struct binary duration decimal)
   [nested-dtype (list dtype) (array dtype width) (struct [name dtype] ...)]
-  [dtype flat-dtype binary duration nested-dtype]
+  [dtype flat-dtype binary duration (decimal precision scale) nested-dtype]
   [name symbol string]]
 
-Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value and
-@racket[width] a natural number. Field names, after a symbol is read as its
+Here @racket[flat-dtype] is any non-nested @racket[dtype-spec?] value,
+@racket[width] a natural number, and @racket[precision] and @racket[scale]
+as for @racket[cast]. Field names, after a symbol is read as its
 string, must be distinct. A cast of a list column to an @racket[array]
 fails unless every row has @racket[width] elements; a struct cast matches
 fields by name, so a field the source lacks is null. @racket[series] and the
@@ -3317,7 +3491,7 @@ dtype but a struct with no fields; NDJSON keeps lists and structs and reads
 an Array back as a List. Values read back as in @secref["ref-series-convert"].
 @racket[as-struct], @racket[concat-list] and @racket[implode] build one from
 flat columns; @racket[explode] and @racket[unnest] flatten it. The functions
-from @racket[list-len] to @racket[list-eval] work on the lists of a List
+from @racket[list-len] to @racket[list-item] work on the lists of a List
 column, those from @racket[arr-len] to @racket[arr->list] on the arrays of an
 Array column, and those from @racket[struct-field] to
 @racket[name-suffix-fields] on the fields of a Struct column. The arithmetic
@@ -3470,7 +3644,7 @@ renders it with no separate display call.
                                    (code:line #:dtype dtype-expr)])
          #:contracts ([values-expr (or/c list? vector? Series-ptr? sequence?)]
                       [name-expr (or/c symbol? utf-8-name/c)]
-                      [dtype-expr (or/c #f dtype-spec? 'binary 'duration)]
+                      [dtype-expr (or/c #f dtype-spec? decimal-spec/c 'binary 'duration)]
                       [part-expr (or/c Series-ptr? (listof Series-ptr?))])]{
   Builds a dataframe, one column per @racket[column], left to right, each
   built before the next clause is evaluated. A clause of the first form is a column named by its @racket[#:name], which it must have;
@@ -4050,7 +4224,9 @@ temps
       (ref "v")))
 (eval:error (series-quantile grouped 0.5))]}
 
-@defproc[(series-cast [s Series-ptr?] [dtype (or/c dtype-spec? 'binary 'duration)]) Series-ptr?]{
+@defproc[(series-cast [s Series-ptr?]
+                      [dtype (or/c dtype-spec? decimal-spec/c 'binary 'duration)])
+         Series-ptr?]{
   Returns a copy of @racket[s] converted to @racket[dtype], given as a canonical
   dtype symbol (@racket['int8] through @racket['int64], @racket['uint8] through
   @racket['uint64], @racket['float32], @racket['float64], @racket['boolean],
@@ -4066,8 +4242,8 @@ temps
   @racket['milliseconds]. Bare @racket['datetime] and @racket['duration]
   default to microseconds. A zoned datetime is
   @racket['(datetime unit "Zone/Name")], with an explicit unit, whose zone
-  is a @racket[time-zone-name/c]. A @tech{nested dtype} is taken as
-  @racket[cast] takes it. Any other @racket[dtype] is a contract
+  is a @racket[time-zone-name/c]. @racket['(decimal precision scale)] and a
+  @tech{nested dtype} are taken as @racket[cast] takes them. Any other @racket[dtype] is a contract
   violation. Raises an error when Polars cannot perform the cast, as for a
   zone it does not know. The fluent @racket[cast] wraps this for the
   generic layer.

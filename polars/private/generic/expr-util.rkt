@@ -9,20 +9,21 @@
 ;; define-expr-unop / define-math-unop generate the two common unary wrapper
 ;; shapes on top of it.
 
-(require (only-in racket/contract/base and/c flat-named-contract listof or/c)
+(require (only-in racket/contract/base and/c flat-named-contract integer-in listof or/c)
          (only-in racket/list append-map check-duplicates)
          (only-in racket/match match)
          polars/private/foreign
          polars/private/expr
          (only-in polars/private/generic/core series?)
+         (only-in polars/private/generic/operands series-through-expr)
          syntax/parse/define
          (for-syntax racket/base
                      racket/syntax
                      (only-in syntax/parse/lib/function-header formals)))
 
-(provide ->col-expr ->operand-expr col-expr/c
-         define-column-op define-expr-unop define-math-unop define-named field-names/c
-         series-or-expr/c spliced spliced-of? spliced/c)
+(provide ->col-expr ->operand-expr col-expr/c column-result/c column/c
+         define-column-op define-column-unops define-expr-unop define-math-unop define-named
+         field-count/c field-names/c series-or-expr/c spliced spliced-of? spliced/c)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -36,9 +37,15 @@
 (define col-expr/c
   (flat-named-contract 'col-expr/c (or/c string? Expr-ptr?)))
 
+(define column/c (or/c series? col-expr/c))
+(define column-result/c (or/c series? Expr-ptr?))
+
 (define field-names/c
   (flat-named-contract 'field-names/c
                        (and/c (listof string?) (lambda (names) (not (check-duplicates names))))))
+
+(define field-count/c
+  (flat-named-contract 'field-count/c (integer-in 0 1024)))
 
 (define (series-or-expr/c x on-series)
   (if (series? x) on-series Expr-ptr?))
@@ -55,14 +62,19 @@
     [_ #f]))
 
 (define-syntax-parse-rule (define-column-op (name:id e:id . options)
-                            (~optional (~seq #:series on-series:expr))
+                            (~optional (~seq #:series on-series:expr)
+                                       #:defaults ([on-series #'series-through-expr]))
                             body:expr ...+)
   #:with who (datum->syntax #'name 'who)
   (define (name x . options)
-    (let ([who 'name])
-      (~? (let ([build (lambda (e) body ...)])
-            (if (series? x) (on-series who x build) (build (->col-expr who x))))
-          (let ([e (->col-expr who x)]) body ...)))))
+    (let* ([who 'name]
+           [build (lambda (e) body ...)])
+      (if (series? x)
+          (on-series who x build)
+          (build (->col-expr who x))))))
+
+(define-syntax-parse-rule (define-column-unops [name:id expr-op:expr] ...)
+  (begin (define-column-op (name e) (expr-op e)) ...))
 
 ;; unary, non-shadowing (Polars-only): Expr/colname -> Expr.
 (define-syntax-parse-rule (define-expr-unop name:id who:expr expr-op:expr)

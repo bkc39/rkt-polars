@@ -44,15 +44,13 @@
                            #:name "ratings")))
 
 ;; --- extracting individual values of a Struct ----------------------------
-;; API gap: struct-field takes no series (#431).
-(displayln (select (dataframe rating-series) (struct-field "ratings" "Movie")))
+(displayln (struct-field rating-series "Movie"))
 
 ;; --- renaming the fields of a Struct -------------------------------------
-(define renamed
-  (select (dataframe rating-series) (struct-rename-fields "ratings" '("Film" "State" "Value"))))
+(define renamed (struct-rename-fields rating-series '("Film" "State" "Value")))
 (displayln renamed)
 
-(displayln (unnest renamed "ratings"))
+(displayln (unnest (dataframe renamed) "ratings"))
 
 ;; --- identifying duplicate rows ------------------------------------------
 (displayln (filter ratings (is-duplicated (as-struct "Movie" "Theatre"))))

@@ -8,9 +8,9 @@ library. Racket calls a Rust `cdylib`, `libcompat` (`rust/`, polars crate
 Linux arm64 and macOS arm64 ship as the native packages `polars-x86_64-linux`,
 `polars-aarch64-linux` (#377) and `polars-aarch64-macosx` (#254), so users
 need no Rust toolchain. The
-`dtype-decimal` feature is on for Decimal columns, which are read (from
-Parquet), not built, and because 0.55.2's `sign` does not compile without
-it (#106; upstream gates that arm on the feature since
+`dtype-decimal` feature is on for Decimal columns, which come from Parquet,
+a cast or `str-json-decode`, not from `series`, and because 0.55.2's `sign`
+does not compile without it (#106; upstream gates that arm on the feature since
 pola-rs/polars#29539, commit c24f464).
 `dtype-categorical` carries Categorical and Enum, and `dtype-struct` and
 `dtype-array` the nested dtypes, List aside, which needs no feature
@@ -137,10 +137,33 @@ an unbalanced bracket or quote, no value, or a raw NUL byte (fork 080ab4b)
 raises "row i is not a single JSON value", `i` counting the rows of the
 column the expression is given (after a filter, the rows kept); other text
 that is not one value, such as `1 2`, raises simd_json's own message, whose
-`character N` counts into the joined `[r0,r1,...]` buffer. Its polars-expr
-and polars-parquet also carry upstream fixes (the `SortExpr` and `write-parquet` facts). The `polars-fork`
-flake check holds `Cargo.toml` and `Cargo.lock` to the one rev, and
-`polars/native-libs/BUILDING.md` has the mechanics.
+`character N` counts into the joined `[r0,r1,...]` buffer. For #444,
+`Expr / Expr` (`RustDivide`) of two structs is true division (polars-plan's
+`schema.rs`, polars-expr's `binary.rs`), where upstream floors integer
+fields; `TrueDivide`, which Python's `/` builds, is upstream's. For #446,
+polars-compute's `f64_to_dec128` (F-D1) checks the scaled value against the
+precision: upstream, and Python 1.42.1, check the unscaled one, so a float
+between 10^(p-s) and 10^p decoded to a decimal outside its precision, and a
+non-strict cast of it raised for the whole column instead of giving null.
+A cast between List and Array, or of a flat column to a List, casts the
+leaves logically and then changes the container (polars-core's `cast.rs`):
+upstream, and Python 1.42.1, cast them to the physical type and relabel the
+result, so `(1 2)` became `#(1/10 1/5)` at `(array (decimal 5 1) 2)`, and an
+integer column cast to `(list date)` a `(list int32)`.
+The strict-cast check nulls the elements an Array keeps below a null row
+before it compares, and skips the null rows of lists whose offsets differ
+(polars-compute's `find_validity_mismatch.rs`): upstream reports such a row
+as a failed conversion, or panics.
+For #431, `list.agg` (and `arr.agg`) of a literal gives one value per list
+(F-A1, polars-expr's `eval.rs`), where upstream gives one per element or
+panics; `deposit` puts null rows back in a Null (F-A2) and a Struct (F-A3)
+column, where upstream panics; `diff` with `'drop` past a series' end drops
+every element (F-A4), where upstream raises; and `list.diff` gives the dtype
+its schema names for an all-null, empty or Decimal column (F-A5). Its
+polars-expr and polars-parquet also carry upstream fixes (the `SortExpr` and
+`write-parquet` facts). The `polars-fork` flake check holds `Cargo.toml` and
+`Cargo.lock` to the one rev, and `polars/native-libs/BUILDING.md` has the
+mechanics.
 
 The published package is the **`polars/` subdirectory** (the catalog source is
 this repo with `?path=polars`). Package metadata lives in `polars/info.rkt`,
@@ -286,12 +309,15 @@ Three macros cover the nested namespaces. `define-reasoned-expr`
 variant from the module's `internal` submodule, so a namespace's module
 requires that submodule whole; `define-unary-exprs` binds several
 one-argument ones at once, as `expr_list_len` or `expr_arr_sum`.
-`define-column-op` (`generic/expr-util.rkt`) defines a `list-`, `arr-` or
-`struct-` function whose first argument is an expression or a column name: the
-body sees `e`, the argument as an expression, and `who`, the function's name.
-With `#:series on-series` it also takes a series, calling
-`(on-series who s build)` with the body as `build`, a procedure of `e`
-(`series-through-expr` runs it over the series as a one-column frame).
+`define-column-op` (`generic/expr-util.rkt`) defines a namespace function
+whose first argument is a series, an expression or a column name: the body
+sees `e`, the argument as an expression, and `who`, the function's name. On a
+series it calls `(on-series who s build)` with the body as `build`, a
+procedure of `e`; `on-series` is `#:series`'s, by default
+`series-through-expr`, which runs `build` over the series as a one-column
+frame. The contract alone decides whether a function takes a series:
+`column/c` does and `col-expr/c` does not. `define-column-unops` defines
+several one-argument ones at once.
 `define-nested-namespace` (`generic/nested-namespace.rkt`) defines and
 provides, under its prefix, the functions `list-` and `arr-` share, from the
 prefix's `expr-<prefix>-.../who` entries; `#:eval` and `#:eval-to-list` give
@@ -390,7 +416,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   verbs (`lazyframe_explode`, `lazyframe_unnest`, `expr_explode`,
   `expr_implode`, `expr_as_struct`, `expr_concat_list`, `series_explode`,
   `series_implode`), the list namespace (`expr_element`,
-  `expr_list_{eval,agg,len,sum,mean,min,max,get,slice,tail,contains,sort,join}`)
+  `expr_list_{eval,agg,item,len,sum,mean,min,max,median,std,var,arg_min,arg_max}`,
+  `expr_list_{get,slice,tail,shift,diff,contains,sort,join}`)
   and the element reductions it is composed with (`expr_unique`,
   `expr_bool_any`, `expr_bool_all`), the array namespace
   (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
@@ -400,7 +427,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   `expr_rle`, `expr_rle_id`, `expr_str_extract_groups`,
   `expr_list_to_struct`), the string splits and JSON decode
   (`expr_str_split`, `expr_str_split_exact`, `expr_str_splitn`,
-  `expr_str_json_decode`),
+  `expr_str_json_decode`, and `series_str_json_decode`, which infers),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,
@@ -691,8 +718,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `polars/native-libs/BUILDING.md`.
 - **An export never changes its signature under the same symbol.** A new
   signature gets a new symbol (`dataframe_read_csv` became
-  `dataframe_read_csv_with_options`, then `dataframe_read_csv_v2`, then
-  `dataframe_read_csv_v3`), so a stale library fails at load, when
+  `dataframe_read_csv_with_options`, then `dataframe_read_csv_v2`, `_v3` and
+  `dataframe_read_csv_v4`), so a stale library fails at load, when
   `define-compat` cannot resolve the symbol (`libcompat lacks the export
   for <binding>`, through `#:default-make-fail`), instead of misreading its
   arguments.
@@ -766,10 +793,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   literal, which keeps `(/ u8 3)` UInt8.
 - `read-csv` and `scan-csv`:
   - `read-csv` returns what `(collect (scan-csv ...))` returns for the same
-    keywords, as Python's `read_csv` does: `dataframe_read_csv_v3` reads a
-    glob pattern, or a regular file given `#:n-rows` or `#:comment-prefix`,
-    by scan and collect, and any other single file with 0.55's eager
-    `CsvReader`, about three times faster on nycflights. A path that is not
+    keywords, as Python's `read_csv` does: `dataframe_read_csv_v4` reads a
+    glob pattern, or a regular file given `#:n-rows`, `#:comment-prefix` or
+    an empty `#:columns` (which the eager reader calls malformed), by scan
+    and collect, and any other single file with 0.55's eager `CsvReader`,
+    about three times faster on nycflights. A path that is not
     a regular file (a named pipe, a device) reads eagerly whatever the
     keywords, since the scan memory-maps a single file, so what follows
     holds for regular files. Given `n_rows`, the eager reader stops spawning
@@ -857,11 +885,22 @@ it. Racket side: `define-compat` with `#:c-id`.
     quote, as Python 1.42.1 does.
   - `#:columns` is `read-csv`'s alone, as `columns` is Python's
     `read_csv`'s; the scan entry point applies it too, so the test covers it.
+  - `read-csv` and `read-parquet` share one `#:columns` (#215): `columns/c`
+    and `columns->arguments` (`io-contracts.rkt`), then `ColumnsArg` and
+    `ColumnSelection` (`lazyframe/selection.rs`), which also give both the
+    same error texts. `#f` is every column and `'()` none, where Python's
+    `read_csv` reads every column for `[]`. As in Python, CSV keeps the
+    file's order and always the row index, which positions do not count;
+    Parquet keeps the order given and treats the row index as a column.
+    Names go through `Expr::Column`, never `col`, which reads `*` and
+    `^...$` as patterns. A pipe's header cannot be read twice, so a pipe
+    parses every column and then selects.
   - Every keyword that names a column names it as `#:new-columns` leaves it,
     as Python's `scan_csv` does; Python's `read_csv` selects and applies a
     `null_values` mapping by the file's names and renames afterwards.
-    `#:new-columns` reads the header, translates every by-name keyword back
-    to the file's names, reads, and renames (`df.set_column_names` eagerly,
+    `#:new-columns` reads the header, finds `#:columns` in the renamed one,
+    translates every other by-name keyword back to the file's names, reads,
+    and renames (`df.set_column_names` eagerly,
     `LazyFrame::rename` in a scan), with any row index added after the
     rename. So a per-column null marker counts during type inference, and
     the eager and scan paths stay independent for the parity test. A row
@@ -872,7 +911,7 @@ it. Racket side: `define-compat` with `#:c-id`.
     offsets unchecked and wraps past `u32::MAX`, and the streaming row-index
     node panics.
   - The separator guard is the one read/scan difference: when
-    `#:separator`, `#:new-columns` and `#:columns` are not given, a
+    `#:separator` and `#:columns` are `#f` and `#:new-columns` is empty, a
     one-column result (a row index aside) whose header splits on a tab, `;`
     or `|` (and whose first row agrees) raises.
   - The eager readers glob like the scans, CSV, Parquet and NDJSON (#44);
@@ -1188,7 +1227,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   `scripts/operand-audit-deviations.rkt` records ours, for each row where it
   differs, in `polars/tests/generic/operand-deviations.rktd`, under the first
   class of `polars/tests/generic/operand-audit-classes.rkt` that holds;
-  `operand-audit-table.rkt` beside it reads both records, and the library
+  `operand-audit-table.rkt` beside it reads both records,
+  `operand-audit-record.rkt` holds what this audit and the nested one share
+  (the record format, the checks and the recorder's verdict), and the library
   requires none of them. Each class is a predicate on the row, Python's
   outcome (with its expression and `//` forms) and ours, which says what
   kind of outcome the class admits; the record, not the predicate, says
@@ -1208,6 +1249,27 @@ it. Racket side: `define-compat` with `#:c-id`.
   forged-outcome row in the test that the predicate refuses). On a row not
   recorded, fix ours, or rerun with `--accept` and review the diff of the
   recorded rows and the class counts it prints.
+- The rows with a List, Array or Struct operand (#443) are a second audit with
+  records of its own, so a change to one leaves the other's alone:
+  `scripts/operand-audit-nested-expected.py` writes Python's outcomes to
+  `operand-audit-nested.rktd`, the same recorder ours to
+  `operand-deviations-nested.rktd` (one run, and one `--accept`, does both
+  audits), and `operand-audit-nested.rkt`, `-nested-table.rkt` and
+  `-nested-classes.rkt` read, run and classify them. Its fixtures have three
+  rows with lists of unequal length, or one row, which broadcasts. Beside the
+  flat audit's `series`, `right` and `left`, a side can be `columns` (two
+  columns in `select`, a one-row fixture read by `first`), `column-right` or
+  `column-left` (a column and a literal), since struct operands behave
+  differently in an expression. The operands are chosen, not a full product:
+  the script's `PAIRS`, `MASK_PAIRS` and label lists say which. A row's `leaves`
+  form is Python's `list.eval` or `arr.eval` of the operator, the flat
+  column's outcome over the leaves, and the `leaf-dtype` and `leaf-wraps`
+  classes admit only that. A class named `fault-<issue>` holds rows ours gets
+  wrong; fixing the issue empties it, so rerun with `--accept` and delete it.
+  `+`, `-`, `*` and `mod` of two `(list null)` series, or of a
+  `(list boolean)` one and `polars-null`, panic inside Polars in Python and
+  in ours, which raises the panic as its reason; the test holds our panics to
+  exactly Python's rows.
 - Eager reductions on a series return what Python 1.42.1's do (owner's
   decision, 2026-10-16; before it the typed paths gave `#f`): `polars-null`
   where the reduction is undefined (`mean`, `min`, `max`, `std`, `var` of an
@@ -1361,8 +1423,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   distinct ones). The message names no categories, since polars' reason
   carries none.
 - A Decimal is `'(decimal precision scale)`, which `CompatDType` carries in
-  `array_width` and `time_unit`; its values read as exact rationals. It has no
-  `#:dtype` or cast-target spelling.
+  `array_width` and `time_unit`; its values read as exact rationals. It is
+  spelled as a cast target, a nested leaf and a `str-json-decode` dtype
+  (`decimal-spec/c`: precision 1 to 38, scale 0 to the precision; #446);
+  `series #:dtype` does not build one. A cast to it goes through the dtype
+  text (`text-cast?`). It rounds half to even, a string from its digits and a
+  float once scaled as a double, so from a precision of 25 up a float at
+  10^(p-s) can land just inside the precision instead of overflowing, as in
+  Python (`decimal-casts.rkt`).
 - A nested dtype (#408) is spelled `(list T)`, `(array T width)` or
   `(struct [name T] ...)`, a name a symbol or a string, distinct once a
   symbol is read as its string, and `T` any flat spelling, `'binary`,
@@ -1433,8 +1501,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   leaf dtype and keeps only the flat table's `refuse` and
   `checked-expression`, so an eager integer past the leaf's range is checked
   over the exploded leaves (`series-extremes`) and refused as beside the
-  flat series; the operand audit has no nested-operand rows yet (#443). A
-  Racket list beside a series stays refused, as Python refuses a list. `/`
+  flat series; the nested operand audit (#443) holds every row to Python's
+  outcome or a recorded one. A Racket list or hash beside a series stays
+  refused, as Python refuses one under every operator but `=` and `!=`. `/`
   is true division with float leaves, unlike the flat integer `/` (#65),
   since flooring needs dtypes the plan does not know; `quotient_field`
   declares the float leaves Polars' `a / b` produces, where it declares the
@@ -1443,15 +1512,21 @@ it. Racket side: `define-compat` with `#:c-id`.
   `(list uint8)`), where Python 1.42.1 widens it to Int32 or Float64 in the
   nested case only; the parity rows `u8-add-1` and `f32-div-real` are
   recorded deviations (`deviations` in `nested-operators-table.rkt`).
-- A Struct series combines with a Struct series, by position. Its eager `/`
-  casts both to Float64 fields first (`series-true-div`), as Python's true
-  division does. Polars' struct `a / b` floors an integer field and the
-  operands are gone by the time `floor_if_integer` sees the quotient, so in
-  an expression `quotient_field` refuses `/` of a struct with an
-  integer-like field. Eagerly a plain value beside a Struct series is
-  refused, `polars-null` too, as Python's eager operator raises; in an
-  expression it goes to Polars, which casts it to each field's dtype
-  (`{a: -7} + 1.5` is `{a: -6}`), as Python's does.
+- A Struct series combines with a Struct series, by position. `/` is
+  true division, every leaf of the quotient a Float64. Eagerly
+  `series-true-div` casts both to a struct of Float64 leaves; in an
+  expression the fork's `RustDivide` does the same (#444), and
+  `get_struct_div_dtype` declares it at plan time and refuses a field that is
+  not a number or a Struct. Both cast to a struct dtype, never to Float64,
+  since polars casts an all-null or empty struct to a flat Float64 column:
+  Python 1.42.1 raises on an all-null operand and collects a Float64 column
+  from no rows (`deviations` in `nested-operators-table.rkt`). Nested structs
+  divide too, where Python's expression raises and its eager operator
+  divides. Eagerly a plain value beside a Struct series is refused,
+  `polars-null` too, as Python's eager operator raises; in an expression it
+  goes to Polars, which casts it to the first field's dtype
+  (`process_struct_numeric_arithmetic`; `{a: -7} + 1.5` is `{a: -6}`), as
+  Python's does.
 - `lit` of a list, vector or immutable hash builds that one row as `series`
   does (fields in `string<?` order, where Python keeps a dict's) and a
   scalar literal of it (`expr_lit_scalar`, Python's `lit` path), which
@@ -1478,8 +1553,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`selector_arg`), since Polars resolves a selector union by recursion and a
   chain of 14,000 overflowed the stack.
 - The `list-` functions, `list-eval` and `element` (#412) give Python 1.42.1's
-  columns, on an expression or a column name; a series is refused (#431), as
-  the `str-` functions refuse one. A string names a column as a position or a
+  columns, on a series too (the namespace fact below). A string names a
+  column as a position or a
   count (`list-get`, `list-head`, `list-tail`, `list-slice`) and is a literal
   as a value (`list-contains`, `list-join`), as in Python. A negative or null
   literal length, and a float index, are contract violations, where Python
@@ -1494,18 +1569,42 @@ it. Racket side: `define-compat` with `#:c-id`.
   `list-head` are `get` and `slice`. `list-sum` of Int8, Int16, UInt8 or
   UInt16 elements is Int64, and `list-n-unique` counts null as a value. Polars
   evaluates a nested `list-eval` by recursion: about 250 levels overflow the
-  stack and end the process, as in Python. `list-agg` and the rest of Python's
-  namespace are #431. Our fork fixes four of Polars' faults (#430), and the
+  stack and end the process, as in Python. `list-filter` is `list.eval` of a
+  filter, as Python's is, so its errors say `list.eval`, and `list-item` is
+  `list.agg` of `item`. An integer literal in `list-agg` is Int32, as in
+  Python. `list-arg-min` over nested lists counts a null inner list as the
+  least, `list-std` of dates is null Float64 though the lazy schema names a
+  temporal dtype, and `list-diff` of a UInt64 above 2^63-1 is null, all as in
+  Python. `list-agg` of `(std (element) #:ddof 0)` over a list of one null is
+  0.0, as in Python, where `list-std` gives null. Our fork fixes Polars'
+  faults here (#430, #431: F-A1 to F-A5, the fork paragraph), and the
   parity table, `list-namespace-expected.rktd`, asserts the right result where
   Python's differs: `list-min` and `list-max` compare categories by name, not
   code; `list-contains` of a list or struct beside a null row gives null, and
   of a null one-row item under `#:nulls-equal #f` gives all null, where
   upstream panics; `list-get` at -2^63 is out of bounds, where upstream
-  panics; and `list-join` broadcasts one row over several separators, where
+  panics; `list-agg` of a literal, and of an aggregate over Null or Struct
+  elements beside a null row, gives a value per list; `list-diff` with
+  `'drop` past a list's end gives `()`, and of all-null rows its schema's
+  dtype; and `list-join` broadcasts one row over several separators, where
   upstream keeps only the first.
-- The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns, on
-  an expression or a column name; `struct-fields` and `struct-unnest` also take
-  a series, and `struct-unnest` of one is `(unnest (dataframe s) name)`. A
+- Every `str-`, `dt-`, `list-`, `arr-` and `struct-` function takes a series
+  (#431), as Python's `Series.str` and the rest do, through
+  `series-through-expr`: the result keeps the series' name, one that reads as
+  a pattern too, where Python raises. A string argument names a column of a
+  frame that holds only the series, and a series as any other argument is a
+  contract violation, where Python lifts it. `struct-field` on a series takes
+  one name or index and gives the field's name; a pattern gives its first
+  field, as Python's does, and raises when no field matches.
+  `str-json-decode` on a series infers a missing dtype
+  (`series_str_json_decode`) from `#:infer-schema-length` rows, 100 by
+  default, so a float past row 100 is truncated in an integer column, as in
+  Python. `name-prefix-fields` and `name-suffix-fields` take no series. The
+  record is `series-receivers-expected.rktd`, and
+  `polars/tests/generic/series-receivers.rkt`'s table names every function of
+  the five namespaces: a new one needs a row.
+- The `arr-` and `struct-` functions (#413) give Python 1.42.1's columns;
+  `struct-unnest` of a series is `(unnest (dataframe s) name)`. A
   string names an index or count column (`arr-get`, `arr-head`, `arr-tail`,
   `arr-slice`) and is a literal as a value (`arr-contains`, `arr-join`), as
   for lists. `#:as-array` on `arr-head`, `arr-tail` and `arr-slice` needs
@@ -1560,8 +1659,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   `list->struct` resolves its names in Racket, so a repeated name from the
   `#:fields` procedure raises at the call, not when the plan runs; on a series
   the three counts run over `all()`, so a name that reads as a pattern is its
-  name, and `rle`/`rle-id` work where Python raises; `str-extract-groups` and
-  `list->struct` take no series yet (#431).
+  name, and `rle`/`rle-id` work where Python raises.
 - `str-split`, `str-split-exact`, `str-splitn` and `str-json-decode` (#414)
   give Python 1.42.1's columns: reference entries and
   `str-nested-expected.rktd`. A string `by` is the separator itself, a
@@ -1569,21 +1667,27 @@ it. Racket side: `define-compat` with `#:c-id`.
   ignores it. The struct of `str-split-exact` and `str-splitn` is never null:
   a null row gives null fields. A literal `#:inclusive` split of `""` is `()`
   where a regex one is `("")`, as in Python (`split-regex-inclusive`). A
-  number that does not fit `str-json-decode`'s integer dtype is null. Array
-  and binary dtypes are refused by `json-decode-dtype/c`, where Python panics,
-  and a count `n` above 1024 by `split-count/c`: Polars sets aside a column
+  number that does not fit `str-json-decode`'s integer dtype is null. An Array
+  at any depth is decoded as a List and strictly cast (#446), so a row of
+  another length raises and a scalar is an array of width 1; Python panics on
+  it, and the record's `jd-array` cases are its `json_decode` to lists and
+  `cast`. A Decimal that does not fit raises, a float too (F-D1, the fork
+  paragraph), where Python gives a value outside the precision
+  (`jd-decimal-float-overflow`). A binary dtype is refused by
+  `json-decode-dtype/c`, where Python panics, and a count `n` above 1024 by
+  `field-count/c`, as is `list->struct`'s
+  `#:upper-bound`: Polars sets aside a column
   of the frame's height per field before it splits. A row that is not one
   JSON value raises (F-J1, the fork paragraph), where Python moves values
   between rows (`jd-blank-row`, `jd-comma-row`, `jd-torn-rows` record
   Python's columns), as does a raw NUL byte, after which Python drops the
-  rest of the row (`jd-nul-in-number-raises` and its two neighbours). A
-  Decimal dtype is refused too, since `series` and `cast` do not spell one
-  (`jd-decimal` records Python's column), and so is a datetime zone other
-  than `"UTC"` and the spellings Polars reads as it (`"utc"`, `"+00:00"`,
+  rest of the row (`jd-nul-in-number-raises` and its two neighbours). Also
+  refused is a datetime zone other than `"UTC"` and the spellings Polars
+  reads as it (`"utc"`, `"+00:00"`,
   `"00:00"`): Polars decodes no other zone, and Python raises "timezone offset
   must be of the form" when the plan runs, even on an empty column
   (`jd-named-zone-raises`). A bare `'duration` is microseconds, as
-  `pl.Duration` is. None takes a series yet (#431).
+  `pl.Duration` is.
 - `ref` and the bulk conversions (`series->list`, `in-series`, …) return a
   datetime with its column's full precision (#100), as the gregor `datetime`
   of that instant, where Python's `to_list` stops at microseconds; `ref` reads
@@ -1743,7 +1847,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`tests/foreign.rkt`, `tests/expr.rkt`), but `compat-dtype.rkt` and
   `reason.rkt`, which have their own. Three have no library counterpart:
   `generic/csv-options.rkt`, `generic/verb-errors.rkt` and
-  `generic/operand-audit.rkt`; `scribblings/utils.rkt` tests the manual's
+  `generic/operand-audit.rkt` (with `generic/operand-audit-nested.rkt`); `scribblings/utils.rkt` tests the manual's
   helpers in `polars/scribblings/utils.rkt`. No module under `polars/private/` has a `test`
   submodule: the `no-inline-tests` gate (`scripts/no-inline-tests.sh`, a flake
   check and CI's Lint job) fails on one; it is a grep, which a form split
@@ -1760,8 +1864,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   provides those, only what a test uses; never `require/expose`. The test-only
   helpers, which test no module, live there too: `test-helpers.rkt`,
   `gc-pressure.rkt`, `generic/test-fixtures.rkt` (its `test` submodule holds
-  the reader checks), `generic/operand-audit-table.rkt` and
-  `generic/operand-audit-classes.rkt`. The `test` blocks of one file
+  the reader checks), `generic/operand-audit-record.rkt` and the
+  `-table.rkt` and `-classes.rkt` of each operand audit. The `test` blocks of one file
   **merge**: a definition name used in one block collides with the same name
   in another. Rust tests live in `rust/src/tests/`.
 - `raco test -e --timeout 600 -c polars` (Racket), `raco test -y -e user-guide` (the

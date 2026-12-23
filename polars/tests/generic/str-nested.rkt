@@ -4,16 +4,19 @@
   (require rackunit
            racket/match
            (only-in json jsexpr->string)
-           (only-in racket/list check-duplicates drop filter-map)
+           (only-in racket/format ~a)
+           (only-in racket/list check-duplicates drop filter-map shuffle)
            (only-in racket/random random-ref)
            (only-in racket/set list->seteq)
            (only-in racket/string string-join)
            (only-in polars
-                    as-struct col collect dataframe dataframe? dtype expr->string height
-                    lazy list-get list-join list-len lit meta-output-name polars-null
-                    polars-null? ref select series->list str-count-matches str-json-decode
-                    str-split str-split-exact str-splitn struct-field struct-json-encode ~>)
+                    alias arr->list as-struct cast col collect dataframe dataframe? dtype
+                    expr->string height lazy list-get list-join list-len lit meta-output-name
+                    polars-null polars-null? ref select series->list str-count-matches
+                    str-json-decode str-split str-split-exact str-splitn str-strip-prefix
+                    str-strip-suffix struct-field struct-json-encode ~>)
            (only-in polars/private/dtype-spelling normalize-dtype)
+           (only-in polars/private/dtype-text map-dtype-elements)
            (only-in polars/private/expr-core expr-drop expr-drop-count)
            (only-in (submod polars/private/expr-str internal)
                     expr-str-json-decode/who expr-str-split-exact/who expr-str-split/who
@@ -22,7 +25,7 @@
                     columns-of contract-refusal-checker recorded-columns refusal-checker)
            (only-in polars/tests/generic/str-nested-table cases deviations fixtures recorded run)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases)
-           (only-in polars/tests/test-helpers arity-refused-by drops-once raised-by))
+           (only-in polars/tests/test-helpers drops-once raised-by))
 
   (define N polars-null)
 
@@ -81,6 +84,13 @@
         (values (dataframe [s texts #:dtype 'str] [j (map json-text texts) #:dtype 'str])
                 (random-ref separators)
                 (random 5)))))
+
+  (define (random-cells count)
+    (for/list ([_ (in-range count)]) (if (zero? (random 5)) N (- (random 9) 4))))
+
+  (define (cells->json row)
+    (format "[~a]" (string-join (for/list ([v (in-list row)]) (if (polars-null? v) "null" (~a v)))
+                                ",")))
 
   (define samples (in-parallel sample-frames sample-separators sample-counts))
 
@@ -200,7 +210,15 @@
 
   (define json-cases
     (generated-cases 120 #:seed 414 #:leaves '(int64 float64 boolean string)
-                     #:kinds '(list struct) #:finite? #t))
+                     #:kinds '(list array struct) #:finite? #t))
+
+  (define (holds-array? d)
+    (match d
+      [(cons 'array _) #t]
+      [(? list?) (ormap holds-array? d)]
+      [_ #f]))
+
+  (define array-cases (filter (match-lambda [(list spelled _ _) (holds-array? spelled)]) json-cases))
 
   (test-case "L11: struct-json-encode and str-json-decode give back the column and its dtype"
     (for ([generated (in-list json-cases)])
@@ -221,8 +239,10 @@
       [_ #f]))
 
   (define dtype-cases
-    (generated-cases 120 #:seed 415 #:leaves (cons '(datetime milliseconds "UTC") build-leaves)
-                     #:kinds '(list struct) #:rows 0))
+    (generated-cases 120 #:seed 415
+                     #:leaves (list* '(datetime milliseconds "UTC") '(decimal 10 2) '(decimal 38 0)
+                                     build-leaves)
+                     #:kinds '(list array struct) #:rows 0))
 
   (test-case "L12: the dtype is the normalized one on an empty and an all-null column"
     (check-equal? (list->seteq (map (match-lambda [(list _ canonical _) (zone-of canonical)])
@@ -239,30 +259,94 @@
                          (format "~s ~s" spelled texts)))]
         [_ (check-contract-refused `(str-json-decode "j" ',spelled) "json-decode-dtype/c")])))
 
+  (define (arrays-as-lists d)
+    (match d
+      [(list 'array element _) (list 'list (arrays-as-lists element))]
+      [_ (map-dtype-elements arrays-as-lists d)]))
+
+  (test-case "A1: a dtype with arrays decodes as the one with lists, cast; A4: and to the column"
+    (check-equal? (list->seteq (map caar array-cases)) (list->seteq '(list array struct)))
+    (for ([generated (in-list array-cases)])
+      (match-define (list spelled canonical rows) generated)
+      (define message (format "~s ~s" spelled rows))
+      (define df (dataframe [x rows #:dtype spelled]))
+      (define texts
+        (select df (~> (as-struct "x")
+                       struct-json-encode
+                       (str-strip-prefix "{\"x\":")
+                       (str-strip-suffix "}")
+                       (alias "x"))))
+      (define decoded (select texts (str-json-decode "x" spelled)))
+      (check-equal? (columns-of decoded) (columns-of df) message)
+      (check-equal? (columns-of (select texts (~> "x"
+                                                  (str-json-decode (arrays-as-lists spelled))
+                                                  (cast spelled))))
+                    (columns-of decoded)
+                    message)
+      (check-equal? (dtype (ref decoded "x")) canonical message)))
+
+  (define width-samples
+    (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
+      (random-seed 446)
+      (for/list ([_ (in-range 200)])
+        (define width (random 4))
+        (define misfits (random-ref '(0 0 1 3)))
+        (define rows
+          (shuffle
+           (append (for/list ([_ (in-range (random 7))])
+                     (if (zero? (random 4)) N (random-cells width)))
+                   (for/list ([_ (in-range misfits)])
+                     (random-cells (random-ref (remv width '(0 1 2 3 4))))))))
+        (list width (zero? misfits) rows))))
+
+  (test-case "A3: an array is the list whose every row has the width; any other row raises"
+    (for ([sample (in-list width-samples)])
+      (match-define (list width fits? rows) sample)
+      (define texts (for/list ([row (in-list rows)]) (if (polars-null? row) N (cells->json row))))
+      (define df (dataframe [j texts #:dtype 'str]))
+      (define arrays (str-json-decode "j" (list 'array 'i64 width)))
+      (define message (format "~a ~s" width texts))
+      (cond
+        [fits?
+         (define lists (columns-of (select df (str-json-decode "j" '(list i64)))))
+         (check-equal? lists (list (list "j" '(list int64) rows)) message)
+         (check-equal? (columns-of (select df (arr->list arrays))) lists message)
+         (check-equal? (columns-of (collect (select (lazy df) (arr->list arrays)))) lists message)]
+        [else
+         (define text (format "not all elements have the specified width ~a" width))
+         (check-exn (raised-by 'select text) (lambda () (select df arrays)) message)
+         (check-exn (raised-by 'collect text) (lambda () (collect (select (lazy df) arrays)))
+                    message)])))
+
   (test-case "L13: a misused argument is the caller's contract violation, before any plan"
     (for ([row (in-list
                 '([(str-split "s" 1) "(or/c string? Expr-ptr?)"]
                   [(str-split "s" 's) "(or/c string? Expr-ptr?)"]
                   [(str-split "s" polars-null) "(or/c string? Expr-ptr?)"]
-                  [(str-split (ref words "s") " ") "col-expr/c"]
                   [(str-split 5 " ") "col-expr/c"]
                   [(str-split "s" " " #:inclusive 1) "boolean?"]
                   [(str-split "s" " " #:strict #f) "#:strict applies to a regular expression"]
                   [(str-split "s" " " #:literal #t #:strict #t)
                    "#:strict applies to a regular expression"]
-                  [(str-split-exact "s" " " -1) "split-count/c"]
-                  [(str-split-exact "s" " " 1.5) "split-count/c"]
-                  [(str-split-exact "s" " " 1025) "split-count/c"]
+                  [(str-split-exact "s" " " -1) "field-count/c"]
+                  [(str-split-exact "s" " " 1.5) "field-count/c"]
+                  [(str-split-exact "s" " " 1025) "field-count/c"]
                   [(str-split-exact "s" 1 1) "(or/c string? Expr-ptr?)"]
                   [(str-split-exact "s" " " 1 #:inclusive 'yes) "boolean?"]
-                  [(str-split-exact (ref words "s") " " 1) "col-expr/c"]
-                  [(str-splitn "s" " " -1) "split-count/c"]
-                  [(str-splitn "s" " " 1.5) "split-count/c"]
-                  [(str-splitn "s" " " 1025) "split-count/c"]
+                  [(str-splitn "s" " " -1) "field-count/c"]
+                  [(str-splitn "s" " " 1.5) "field-count/c"]
+                  [(str-splitn "s" " " 1025) "field-count/c"]
                   [(str-splitn "s" #\space 1) "(or/c string? Expr-ptr?)"]
-                  [(str-json-decode "j" '(array i64 2)) "json-decode-dtype/c"]
-                  [(str-json-decode "j" '(list (array i64 2))) "json-decode-dtype/c"]
+                  [(str-json-decode "j" 'binary) "json-decode-dtype/c"]
+                  [(str-json-decode "j" '(list binary)) "json-decode-dtype/c"]
+                  [(str-json-decode "j" '(array binary 2)) "json-decode-dtype/c"]
                   [(str-json-decode "j" '(struct [a binary])) "json-decode-dtype/c"]
+                  [(str-json-decode "j" '(array i64 -1)) "json-decode-dtype/c"]
+                  [(str-json-decode "j" '(decimal 5 6)) "json-decode-dtype/c"]
+                  [(str-json-decode "j" '(list decimal)) "json-decode-dtype/c"]
+                  [(str-json-decode "j" 5) "json-decode-dtype/c"]
+                  [(str-json-decode "j" '(array (datetime microseconds "Europe/London") 2))
+                   "json-decode-dtype/c"]
                   [(str-json-decode "j" 'bogus) "json-decode-dtype/c"]
                   [(str-json-decode "j" '(datetime microseconds "Europe/London"))
                    "json-decode-dtype/c"]
@@ -270,9 +354,8 @@
                    "json-decode-dtype/c"]
                   [(str-json-decode "j" '(struct [t (datetime nanoseconds "GMT")]))
                    "json-decode-dtype/c"]
-                  [(str-json-decode (ref objs "j") 'i64) "col-expr/c"]))])
-      (apply check-contract-refused row))
-    (check-exn (arity-refused-by 'str-json-decode) (lambda () (run '(str-json-decode "j")))))
+                  [(str-json-decode "j") "an expression needs the dtype"]))])
+      (apply check-contract-refused row)))
 
   (test-case "L14: a refusal at run time names the verb that ran the plan"
     (for ([row (in-list
@@ -316,7 +399,9 @@
                  (list (lambda () (expr-str-split/who 'test x by #f #t #t))
                        (lambda () (expr-str-split-exact/who 'test x by 1 #f))
                        (lambda () (expr-str-splitn/who 'test x by 1))
-                       (lambda () (expr-str-json-decode/who 'test x "(list int64)"))))])
+                       (lambda () (expr-str-json-decode/who 'test x "(list int64)"))
+                       (lambda () (expr-str-json-decode/who 'test x "(array int64 2)"))
+                       (lambda () (expr-str-json-decode/who 'test x "(decimal 10 2)"))))])
       (check-equal? (drops-once expr-drop-count expr-drop make) 1)))
 
   (test-case "L18: the result keeps its input's name"

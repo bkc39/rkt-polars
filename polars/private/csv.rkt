@@ -7,7 +7,7 @@
          (for-syntax racket/base)
          (only-in racket/contract/base
                   and/c cons/c contract-out flat-named-contract listof or/c)
-         (only-in racket/list index-of partition)
+         (only-in racket/list index-of)
          (only-in racket/string non-empty-string?)
          (only-in polars/private/c-integer uint16-max uint16/c)
          (only-in polars/private/expr-core
@@ -21,8 +21,8 @@
                   series-ref zoned-datetime-dtype?)
          (only-in polars/private/dtype-spelling flat-dtype-spec? normalize-dtype)
          (only-in polars/private/io-contracts
-                  column-name/c distinct-names? distinct? given positive-size/c row-index/c
-                  size/c)
+                  column-name/c columns->arguments columns/c distinct-names? distinct? given
+                  positive-size/c row-index/c size/c)
          (only-in polars/private/io-options define-io-options keyword-forwarder)
          (only-in polars/private/resource _str _str-list _str/null))
 
@@ -97,7 +97,7 @@
    [infer-schema-length _size]))
 
 (struct csv-call (options comment-prefix row-index-name null-values null-columns null-markers
-                          names dtypes new-columns columns projection guard?))
+                          names dtypes new-columns columns guard?))
 
 (define-io-options csv-options
   ([(csv-reader/c range/c) read-keywords ([path path-string?]) range/c
@@ -105,9 +105,7 @@
    [(csv-scanner/c range/c) scan-keywords ([path path-string?]) range/c
     #:arguments csv-scan-arguments #:omit (#:columns)])
   ([#:has-header has-header boolean? #t]
-   [#:columns columns
-              (or/c (and/c (listof column-name/c) distinct?) (and/c (listof size/c) distinct?))
-              '()]
+   [#:columns columns columns/c #f]
    [#:new-columns new-columns (and/c (listof column-name/c) distinct?) '()]
    [#:separator separator (or/c csv-char/c #f) #f]
    [#:comment-prefix comment-prefix (or/c non-empty-string? #f) #f]
@@ -151,7 +149,6 @@
         [(? string? marker) (values (list marker) '())]
         [(list (? string?) ...) (values null-values '())]
         [_ (values '() null-values)]))
-    (define-values (column-names column-indices) (partition string? columns))
     (csv-call (make-CompatCsvOptions has-header
                                      (char->byte (or separator #\,))
                                      quote-char
@@ -181,9 +178,8 @@
               (map car schema-overrides)
               (map (compose1 ->compat-dtype normalize-dtype cdr) schema-overrides)
               new-columns
-              column-names
-              column-indices
-              (and has-header (not separator) (null? new-columns) (null? columns)))))
+              columns
+              (and has-header (not separator) (null? new-columns) (not columns)))))
 
 (define-syntax-parse-rule (_csv-fun (~datum ->) result:expr)
   (_fun (path : _c-string)
@@ -197,28 +193,30 @@
         (dtypes : (_list i _CompatDType))
         (_size = (length names))
         (new-columns : _str-list)
-        (columns : _str-list)
-        (projection : (_list i _size))
-        (_size = (length projection))
+        (columns-kind : _uint8)
+        (column-names : _str-list)
+        (column-indices : (_list i _int64))
+        (_size = (+ (length column-names) (length column-indices)))
         -> result))
 
 (define-compat dataframe-read-csv/raw (_csv-fun -> _DataFrame-ptr/null)
-  #:c-id dataframe_read_csv_v3
+  #:c-id dataframe_read_csv_v4
   #:wrap (allocator dataframe-drop))
 
 (define-compat lazyframe-scan-csv/raw (_csv-fun -> _LazyFrame-ptr/null)
-  #:c-id lazyframe_scan_csv_v3
+  #:c-id lazyframe_scan_csv_v4
   #:wrap (allocator lazyframe-drop))
 
 (define (apply-csv who entry path call)
   (match-define (csv-call options comment-prefix row-index-name null-values null-columns
-                          null-markers names dtypes new-columns columns projection _)
+                          null-markers names dtypes new-columns columns _)
     call)
+  (define-values (columns-kind column-names column-indices) (columns->arguments columns))
   (define glob? (and (CompatCsvOptions-glob options) (glob-pattern? path)))
   (set-CompatCsvOptions-glob! options glob?)
   (entry (path->complete-string who path #:glob? glob?)
          options comment-prefix row-index-name null-values null-columns null-markers
-         names dtypes new-columns columns projection))
+         names dtypes new-columns columns-kind column-names column-indices))
 
 (define (csv-scanner who)
   (keyword-forwarder

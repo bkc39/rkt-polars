@@ -1,7 +1,7 @@
 #lang racket/base
 
 (module+ test
-  (require (prefix-in base: (only-in racket/base list-tail))
+  (require (prefix-in base: (only-in racket/base list-tail max min))
            (only-in gregor date<?)
            rackunit
            racket/match
@@ -13,9 +13,10 @@
            (only-in racket/string string-join string-contains?)
            (only-in threading ~>)
            (only-in polars
-                    * + > = agg alias cast col collect dataframe element explode expr->string
-                    filter first group-by implode is-null last lazy len list-eval list-tail max
-                    meta-output-name meta-root-names min mod n-unique polars-null polars-null?
+                    * + > = agg alias cast col collect dataframe dtype element explode
+                    expr->string filter first group-by implode is-null last lazy len list-agg
+                    list-diff list-eval list-first list-item list-tail max meta-output-name
+                    meta-root-names min mod n-unique polars-null polars-null?
                     ref select series series->list slice sort sum vstack with-columns)
            (only-in polars/tests/generic/frame-table columns-of recorded-columns refusal-checker)
            (only-in polars/tests/generic/list-namespace-table
@@ -88,7 +89,7 @@
       (check-equal? (columns-of (run form)) expected)
       (check-equal? (columns-of (run (lazily form))) expected)))
 
-  ;; Python 1.42.1 gives wrong rows or panics on these (#430).
+  ;; Python 1.42.1 gives wrong rows, raises or panics on these (#430, #431).
   (define fixed-cases
     `([(select cats (list-min "v")) (("v" categorical (heron auk)))]
       [(select cats (list-max "v")) (("v" categorical (tern tern)))]
@@ -105,7 +106,13 @@
       [(select one-row (list-join "t" (explode (concat-list (lit "-") (lit "+")))))
        (("t" string ("a-b" "a+b")))]
       [(select main (list-get "v" (- (expt 2 63)) #:null-on-oob #t))
-       (("v" int64 (,N ,N ,N ,N)))]))
+       (("v" int64 (,N ,N ,N ,N)))]
+      [(select main (list-agg "v" (lit 5))) (("v" int32 (5 5 ,N 5)))]
+      [(select nulls (list-agg "v" (min (element)))) (("v" null (,N ,N ,N)))]
+      [(select deep (list-agg "s" (first (element))))
+       (("s" (struct ("a" int64)) (,(hash "a" 2) ,N ,(hash "a" 3) ,N)))]
+      [(select short (list-diff "v" #:n 3 #:null-behavior 'drop)) (("v" (list int64) (() (4))))]
+      [(select no-lists (list-diff "v")) (("v" (list int64) (,N ,N)))]))
 
   (for ([row (in-list fixed-cases)])
     (match-define (list form expected) row)
@@ -182,9 +189,37 @@
     (define nulls (filter polars-null? cell))
     (if nulls-last (append values nulls) (append nulls values)))
 
+  (define (wrapped bits n)
+    (define low (modulo n (expt 2 bits)))
+    (if (< low (expt 2 (sub1 bits))) low (- low (expt 2 bits))))
+
   (define ((wrapped-sum bits) cell)
-    (define total (modulo (apply + (present cell)) (expt 2 bits)))
-    (if (< total (expt 2 (sub1 bits))) total (- total (expt 2 bits))))
+    (wrapped bits (apply + (present cell))))
+
+  (define ((shifted n) cell)
+    (define gap (make-list (base:min (abs n) (length cell)) N))
+    (if (negative? n)
+        (append (drop cell (length gap)) gap)
+        (append gap (drop-right cell (length gap)))))
+
+  (define ((differences n) cell)
+    (for/list ([x (in-list cell)] [earlier (in-list ((shifted n) cell))])
+      (if (or (polars-null? x) (polars-null? earlier)) N (wrapped 64 (- x earlier)))))
+
+  (define ((dropped-differences n) cell)
+    (define gap (base:min (abs n) (length cell)))
+    ((if (negative? n) drop-right drop) ((differences n) cell) gap))
+
+  (define ((kept holds?) cell)
+    (filter holds? (present cell)))
+
+  (define (comparisons item)
+    (list (list '= (lambda (x) (equal? x item)))
+          (list '> (lambda (x) (before? item x)))
+          (list '<= (lambda (x) (not (before? item x))))))
+
+  (define shifts (range -3 4))
+  (define far-shifts (list (- (expt 2 63)) -100 100 (sub1 (expt 2 63))))
 
   (define (rounded-mean xs)
     (exact->inexact (/ (apply + xs) (length xs))))
@@ -266,7 +301,22 @@
      (for*/list ([leaf (in-list leaves)]
                  [item (in-list (cons N (vector->list (leaf-pool leaf))))])
        (list `(list-contains "v" ',item) (lambda (cell) (and (member item cell) #t))
-             (list leaf)))))
+             (list leaf)))
+     (for*/list ([leaf (in-list leaves)]
+                 [item (in-vector (leaf-pool leaf))]
+                 [comparison (in-list (comparisons item))])
+       (match-define (list op holds?) comparison)
+       (list `(list-filter "v" (,op (element) ',item)) (kept holds?) (list leaf)))
+     (append-map
+      (lambda (n)
+        (list (list `(list-shift "v" ,n) (shifted n) leaves)
+              (list `(list-diff "v" #:n ,n) (differences n) '(int64))
+              (list `(list-diff "v" #:n ,n #:null-behavior 'drop) (dropped-differences n)
+                    '(int64))))
+      (append shifts far-shifts))
+     (for/list ([n (in-list shifts)])
+       (list `(list-shift (list-shift "v" ,n) (- ,n)) (compose1 (shifted (- n)) (shifted n))
+             leaves))))
 
   (for ([row (in-list counterparts)])
     (match-define (list form counterpart defined) row)
@@ -382,6 +432,126 @@
                       (columns-of (select df other-e))
                       (format "~s" (columns-of df))))))
 
+  (define same-on-leaves
+    (append
+     `([(list-agg "v" (min (element))) (list-min "v") ,leaves]
+       [(list-agg "v" (max (element))) (list-max "v") ,leaves]
+       [(list-agg "v" (n-unique (element))) (list-n-unique "v") ,leaves]
+       [(list-agg "v" (sum (element))) (list-sum "v") (int64)]
+       [(list-get "v" (list-arg-min "v") #:null-on-oob #t) (list-min "v")
+        ,(append integers '(string date))]
+       [(list-get "v" (list-arg-max "v") #:null-on-oob #t) (list-max "v")
+        ,(append integers '(string date))])
+     (for*/list ([leaf (in-list leaves)]
+                 [item (in-vector (leaf-pool leaf))]
+                 [op (in-list '(= > <=))])
+       (define predicate `(,op (element) ',item))
+       `[(list-filter "v" ,predicate) (list-eval "v" (filter (element) ,predicate)) (,leaf)])))
+
+  (for ([row (in-list same-on-leaves)])
+    (match-define (list form other defined) row)
+    (test-case (format "~s equals ~s, stacked, sliced and filtered too" form other)
+      (define e (run form))
+      (define other-e (run other))
+      (for ([copy (in-list (of-leaves defined copies))])
+        (match-define (list leaf df cells) copy)
+        (check-equal? (columns-of (select df e)) (columns-of (select df other-e))
+                      (format "~s ~s" leaf cells)))))
+
+  (define (within-a-trillionth? a b)
+    (match* (a b)
+      [((? flonum?) (? flonum?)) (<= (abs (- a b)) (* 1e-12 (base:max (abs a) (abs b))))]
+      [(_ _) (equal? a b)]))
+
+  (for ([row (in-list '([(list-median "v") (median (element))]
+                        [(list-std "v") (std (element))]
+                        [(list-std "v" #:ddof 0) (std (drop-nulls (element)) #:ddof 0)]
+                        [(list-var "v") (var (element))]
+                        [(list-var "v" #:ddof 2) (var (element) #:ddof 2)]))])
+    (match-define (list form evaluation) row)
+    (test-case (format "~s is list-agg of ~s, within 1e-12" form evaluation)
+      (define e (run form))
+      (define aggregated (list-agg "v" (run evaluation)))
+      (for ([copy (in-list (of-leaves integers copies))])
+        (match-define (list leaf df cells) copy)
+        (define values (values-of df e))
+        (define expected (values-of df aggregated))
+        (check-equal? (length values) (length expected))
+        (for ([value (in-list values)] [other (in-list expected)] [cell (in-list cells)])
+          (check within-a-trillionth? value other (format "~s ~s" leaf cell))))))
+
+  (define shapes
+    (let ([whole (run '(dataframe [v (list '(3 1) '() polars-null (list polars-null 2))]))])
+      (list whole
+            (vstack whole whole)
+            (slice (vstack whole whole) 1 5)
+            (slice whole 0 1)
+            (slice whole 1 1)
+            (slice whole 2 1)
+            (slice whole 0 0)
+            (run '(dataframe [v (list polars-null polars-null) #:dtype '(list i64)])))))
+
+  (define smallest (of-present (compose1 first (sorted #f #f))))
+
+  (for ([row (in-list
+              `([(lit 5) ,(lambda (_cell) 5)]
+                [(cast (lit polars-null) 'i64) ,(lambda (_cell) N)]
+                [(~> (when (lit #t)) (then "yes") (otherwise "no")) ,(lambda (_cell) "yes")]
+                [(first (lit 5)) ,(lambda (_cell) 5)]
+                [(min (element)) ,smallest]))])
+    (match-define (list evaluation counterpart) row)
+    (test-case (format "list-agg of ~s gives a value per list, and null for a null one" evaluation)
+      (define e (list-agg "v" (run evaluation)))
+      (for ([df (in-list shapes)])
+        (define cells (values-of df "v"))
+        (define expected
+          (for/list ([cell (in-list cells)]) (if (polars-null? cell) N (counterpart cell))))
+        (check-equal? (values-of df e) expected (format "~s" cells))
+        (check-equal? (series->list (ref (with-columns df (alias e "w")) "w")) expected
+                      (format "~s" cells)))))
+
+  (test-case "a literal in list-agg is the first of it, in every context"
+    (for ([context (in-list
+                    '((lambda (e) (select main e))
+                      (lambda (e) (with-columns main e))
+                      (lambda (e) (sort (agg (group-by keyed "g") e) "g"))
+                      (lambda (e) (select keyed (over e "g")))
+                      (lambda (e) (collect (select (lazy main) e)))))])
+      (check-equal? (columns-of (run `(,context (list-agg "v" (lit 5)))))
+                    (columns-of (run `(,context (list-agg "v" (first (lit 5))))))
+                    (format "~s" context))))
+
+  (test-case "list-diff has one dtype for a column, for none of its rows and for its nulls"
+    (for ([row (in-list
+                '([(i8 i16 i32 i64 f32 f64) #f]
+                  [(u8) (list int16)]
+                  [(u16) (list int32)]
+                  [(u32 u64) (list int64)]
+                  [((decimal 10 2)) (list (decimal 38 2))]
+                  [(date) (list (duration microseconds))]))]
+          #:do [(match-define (list inners expected) row)]
+          [inner (in-list inners)])
+      (define df
+        (run `(select (dataframe [v (list '(1 2) '() polars-null)]) (cast "v" '(list ,inner)))))
+      (for ([rows (in-list (list df (slice df 0 0) (slice df 2 1)))])
+        (check-equal? (dtype (ref (select rows (list-diff "v")) "v"))
+                      (or expected (dtype (ref df "v")))
+                      (format "~s ~s" inner (columns-of rows))))))
+
+  (test-case "list-item of one-element lists is list-first, and one longer list raises"
+    (for ([column (in-list list-columns)])
+      (match-define (list leaf cells) column)
+      (define singletons (append-map (lambda (cell) (if (pair? cell) (map list cell) '())) cells))
+      (define df (list-frame leaf (cons N singletons)))
+      (check-equal? (columns-of (select df (list-item "v")))
+                    (columns-of (select df (list-first "v")))
+                    (format "~s ~s" leaf singletons))
+      (define pool (vector->list (leaf-pool leaf)))
+      (check-exn #rx"^select: .*expected a single value"
+                 (lambda ()
+                   (select (list-frame leaf (cons (take pool 2) singletons)) (list-item "v")))
+                 (format "~s" leaf))))
+
   (test-case "list-any is the negation of list-all on the negated elements"
     (for* ([ignore-nulls (in-list flags)]
            [copy (in-list (of-leaves '(boolean) copies))])
@@ -473,7 +643,7 @@
   (for ([row (in-list list-functions)])
     (match-define (list _ (list verb _ arguments ...) _) row)
     (test-case (format "~a refuses a receiver that is not a column" verb)
-      (for ([receiver (in-list (append '((ref main "v") 5 'v main)
+      (for ([receiver (in-list (append '(5 'v main)
                                        (if (eq? verb 'list-tail) '() '('(1 2)))))])
         (check-contract-refusal `(,verb ,receiver ,@arguments) "col-expr/c"))))
 
@@ -507,7 +677,20 @@
                   [(list-join "v" polars-null) "expected: separator/c"]
                   [(list-join "v" "-" #:ignore-nulls 1) "expected: boolean?"]
                   [(list-eval "v" "x") "expected: Expr-ptr?"]
-                  [(list-eval "v" (lambda (x) x)) "expected: Expr-ptr?"]))])
+                  [(list-eval "v" (lambda (x) x)) "expected: Expr-ptr?"]
+                  [(list-agg "v" "x") "expected: Expr-ptr?"]
+                  [(list-filter "v" "x") "expected: Expr-ptr?"]
+                  [(list-filter "v" #t) "expected: Expr-ptr?"]
+                  [(list-item "v" #:allow-empty 1) "expected: boolean?"]
+                  [(list-std "v" #:ddof 256) "expected: (integer-in 0 255)"]
+                  [(list-std "v" #:ddof -1) "expected: (integer-in 0 255)"]
+                  [(list-var "v" #:ddof 256) "expected: (integer-in 0 255)"]
+                  [(list-var "v" #:ddof -1) "expected: (integer-in 0 255)"]
+                  [(list-shift "v" 1.5) "expected: list-index/c"]
+                  [(list-shift "v" polars-null) "expected: list-index/c"]
+                  [(list-diff "v" #:n (expt 2 63)) "expected: (integer-in"]
+                  [(list-diff "v" #:null-behavior 'keep)
+                   "expected: (or/c (quote ignore) (quote drop))"]))])
       (apply check-contract-refusal row)))
 
   (test-case "a flat column, an Array column or a missing one raises under the verb that ran the plan"
@@ -523,7 +706,7 @@
                      "unable to find column \"zz\""))
     (for ([form (in-list '((list-get "v" "zz") (list-head "v" "zz") (list-tail "v" "zz")
                            (list-slice "v" "zz") (list-slice "v" 0 "zz")
-                           (list-contains "v" (col "zz"))))])
+                           (list-contains "v" (col "zz")) (list-shift "v" "zz")))])
       (check-refused `(select main ,form) 'select "unable to find column \"zz\"")))
 
   (test-case "element raises outside list-eval"
@@ -550,8 +733,9 @@
       (run '(lambda (v i n separator evaluation)
               (list (list-len v) (list-get v i) (list-first v) (list-head v n) (list-tail v n)
                     (list-slice v i n) (list-contains v i) (list-any v) (list-sort v)
-                    (list-unique v) (list-join v separator) (list-eval v evaluation)))))
-    (check-equal? (length (apply build arguments)) 12)
+                    (list-unique v) (list-join v separator) (list-eval v evaluation)
+                    (list-shift v i) (list-agg v evaluation) (list-filter v evaluation)))))
+    (check-equal? (length (apply build arguments)) 15)
     (check-equal? (map expr->string arguments) printed))
 
   (test-case "element prints as itself, and a list-eval is rooted at its column"
@@ -570,8 +754,15 @@
          (series->list (ref (select (dataframe [v '((2 1) (3))])
                                     (list-eval "v" (* (element) 2)))
                             "v"))
+         (series->list
+          (ref (select (dataframe [v (list (list polars-null) polars-null) #:dtype '(list null)])
+                       (list-agg "v" (min (element))))
+               "v"))
          (with-handlers ([exn:fail? (lambda (e) 'raised)])
            (select (dataframe [v '((2000000000)) #:dtype '(list i32)])
                    (list-eval (cast "v" '(list date)) (dt-strftime (element) "%Y")))))))
     (check-equal? (list status runs)
-                  '(0 ((((1 2) (3)) "") (((4 2) (6)) "") (raised ""))))))
+                  '(0 ((((1 2) (3)) "")
+                       (((4 2) (6)) "")
+                       ((polars-null polars-null) "")
+                       (raised ""))))))

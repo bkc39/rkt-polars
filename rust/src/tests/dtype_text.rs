@@ -326,6 +326,166 @@ fn a_target_holding_an_enum_casts_strictly() {
     series_drop(s);
 }
 
+/// Casts `values` to each dtype text in turn, and prints the last column.
+fn cast_chain(values: Series, texts: &[&str]) -> String {
+    let mut s = boxed(values);
+    for text in texts {
+        let next = cast_text(s, text);
+        assert_eq!(take_str(series_dtype_text(next)), *text);
+        series_drop(s);
+        s = next;
+    }
+    let shown = unsafe { &*s }
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    series_drop(s);
+    shown
+}
+
+/// Upstream casts the leaves of these to the physical type and relabels them.
+#[test]
+fn a_cast_that_changes_the_container_casts_the_leaves() {
+    let ints = || Series::new("s".into(), &[1i64, 2]);
+    let texts = || Series::new("s".into(), &["1.5", "x"]);
+    let cases: [(Series, &[&str], &[&str]); 5] = [
+        (
+            ints(),
+            &["(list int64)", "(array (decimal 5 1) 1)"],
+            &[
+                "(list int64)",
+                "(list (decimal 5 1))",
+                "(array (decimal 5 1) 1)",
+            ],
+        ),
+        (
+            ints(),
+            &["(list int64)", "(array int64 1)", "(list (decimal 5 1))"],
+            &["(list int64)", "(list (decimal 5 1))"],
+        ),
+        (
+            texts(),
+            &["(list string)", "(array (decimal 5 1) 1)"],
+            &[
+                "(list string)",
+                "(list (decimal 5 1))",
+                "(array (decimal 5 1) 1)",
+            ],
+        ),
+        (
+            ints(),
+            &["(list (decimal 5 1))"],
+            &["(list int64)", "(list (decimal 5 1))"],
+        ),
+        (ints(), &["(list date)"], &["(list int64)", "(list date)"]),
+    ];
+    for (values, direct, by_list) in cases {
+        assert_eq!(
+            cast_chain(values.clone(), direct),
+            cast_chain(values, by_list),
+            "{direct:?}"
+        );
+    }
+}
+
+/// Upstream's strict check reads the elements an Array keeps below a null row
+/// as failures.
+#[test]
+fn a_strict_cast_of_nested_arrays_keeps_a_null_row() {
+    let list = |inner| DataType::List(Box::new(inner));
+    let pair = |inner| DataType::Array(Box::new(inner), 2);
+    let row = Series::new("".into(), &[1i64, 2]).implode().unwrap();
+    let mut rows = row.clone().into_series();
+    rows.append(&row.into_series()).unwrap();
+    let ints = DataType::Int64;
+    let floats = DataType::Float64;
+    let sources = [
+        list(list(ints.clone())),
+        list(pair(ints.clone())),
+        pair(list(ints.clone())),
+        pair(pair(ints)),
+    ];
+    let targets = [
+        list(list(floats.clone())),
+        list(pair(floats.clone())),
+        pair(list(floats.clone())),
+        pair(pair(floats)),
+    ];
+    for cells in [[Some(rows.clone()), None], [None, Some(rows)]] {
+        let nested = Series::new("s".into(), &cells);
+        for source in &sources {
+            let from = nested.strict_cast(source).unwrap();
+            for target in &targets {
+                let out = from.strict_cast(target);
+                let out = out.unwrap_or_else(|e| {
+                    panic!("{source:?} to {target:?}: {e}")
+                });
+                assert_eq!(out.dtype(), target);
+                assert_eq!(out.null_count(), 1);
+                let shown = out.strict_cast(&targets[0]).unwrap();
+                let want = nested.strict_cast(&targets[0]).unwrap();
+                assert!(shown.equals_missing(&want), "{source:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_strict_cast_reports_a_value_that_does_not_fit_beside_a_null_row() {
+    let shapes = |leaf: DataType| {
+        let list = |inner| DataType::List(Box::new(inner));
+        let pair = |inner| DataType::Array(Box::new(inner), 2);
+        [
+            list(list(leaf.clone())),
+            list(pair(leaf.clone())),
+            pair(list(leaf.clone())),
+            pair(pair(leaf)),
+        ]
+    };
+    let row = |values: [i64; 2]| {
+        Series::new("".into(), &values)
+            .implode()
+            .unwrap()
+            .into_series()
+    };
+    let mut rows = row([1, 2]);
+    rows.append(&row([3, 300])).unwrap();
+    for cells in [[Some(rows.clone()), None], [None, Some(rows)]] {
+        let nested = Series::new("s".into(), &cells);
+        for source in shapes(DataType::Int64) {
+            let from = nested.strict_cast(&source).unwrap();
+            for target in shapes(DataType::Int8) {
+                let failed = from.strict_cast(&target).unwrap_err().to_string();
+                assert!(
+                    failed.contains("failed"),
+                    "{source:?} to {target:?}: {failed}"
+                );
+            }
+        }
+    }
+    let texts = Series::new("s".into(), &["1", "x"]);
+    for leaf in [DataType::Int64, DataType::Decimal(5, 1)] {
+        let target = DataType::List(Box::new(leaf));
+        assert!(texts.strict_cast(&target).is_err(), "{target:?}");
+    }
+}
+
+#[test]
+fn a_flat_column_cast_to_a_list_keeps_only_its_own_null_rows() {
+    let texts = Series::new("s".into(), &[Some("1.5"), None, Some("x")]);
+    for leaf in [DataType::Float64, DataType::Decimal(5, 1), DataType::Date] {
+        let out = texts.cast(&DataType::List(Box::new(leaf.clone()))).unwrap();
+        let out = out.list().unwrap();
+        assert_eq!(out.inner_dtype(), &leaf);
+        let rows: Vec<Option<usize>> = (0..3)
+            .map(|i| out.get_as_series(i).map(|row| row.len()))
+            .collect();
+        assert_eq!(rows, [Some(1), None, Some(1)], "{leaf:?}");
+        assert_eq!(out.get_as_series(2).unwrap().null_count(), 1, "{leaf:?}");
+    }
+}
+
 fn null_frame() -> DataFrame {
     DataFrame::new_infer_height(vec![Series::new_null("n".into(), 2).into()])
         .unwrap()

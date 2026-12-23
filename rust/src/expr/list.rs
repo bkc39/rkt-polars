@@ -163,3 +163,68 @@ pub extern "C" fn expr_list_to_struct(
             .to_struct(names.into_iter().map(PlSmallStr::from).collect()))
     })
 }
+
+#[no_mangle]
+pub extern "C" fn expr_list_median(e: *const Expr) -> *mut Expr {
+    of_lists(e, ListNameSpace::median)
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_arg_min(e: *const Expr) -> *mut Expr {
+    of_lists(e, ListNameSpace::arg_min)
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_arg_max(e: *const Expr) -> *mut Expr {
+    of_lists(e, ListNameSpace::arg_max)
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_std(e: *const Expr, ddof: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().list().std(ddof))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_var(e: *const Expr, ddof: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().list().var(ddof))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_shift(e: *const Expr, n: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let n = unsafe { deref_arg(n, "n") }?;
+        Ok(e.clone().list().shift(n.clone()))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_diff(
+    e: *const Expr,
+    n: i64,
+    null_behavior: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let null_behavior = if null_behavior == 1 {
+            polars::series::ops::NullBehavior::Drop
+        } else {
+            polars::series::ops::NullBehavior::Ignore
+        };
+        Ok(e.clone().list().diff(n, null_behavior))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_list_item(e: *const Expr, allow_empty: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().list().agg(element().item(allow_empty != 0)))
+    })
+}

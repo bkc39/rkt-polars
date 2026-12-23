@@ -82,9 +82,6 @@
                                    (hash "name" "Dina" "age" 18)))
                        #:dtype '(list (struct [name str] [age i64]))]))
 
-;; API gap: no list.agg (#431); list-min and list-max take the ages instead.
-(define ages (list-eval "children" (struct-field (element) "age")))
-
 (displayln
  (select families
          (~> "children"
@@ -92,8 +89,8 @@
                             (sort-by #:by (struct-field (element) "age") #:descending #t)
                             (struct-field "name")))
              (alias "names_by_age"))
-         (alias (list-min ages) "min_age")
-         (alias (list-max ages) "max_age")))
+         (~> "children" (list-agg (min (struct-field (element) "age"))) (alias "min_age"))
+         (~> "children" (list-agg (max (struct-field (element) "age"))) (alias "max_age"))))
 
 ;; API gap: no entropy, so the list-entropy example is left out.
 

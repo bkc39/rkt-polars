@@ -28,8 +28,16 @@ fn str_values(s: &Series) -> Vec<Option<String>> {
 }
 
 fn decode_failure(rows: &[Option<&str>]) -> String {
+    decode_failure_as("int64", rows)
+}
+
+fn decoded(dtype: &str, rows: &[Option<&str>]) -> Series {
+    selected(vec![strings(rows)], built(json_decode_by(&col("s"), dtype)))
+}
+
+fn decode_failure_as(dtype: &str, rows: &[Option<&str>]) -> String {
     plan_of(vec![strings(rows)])
-        .select([built(json_decode_by(&col("s"), "int64"))])
+        .select([built(json_decode_by(&col("s"), dtype))])
         .collect()
         .unwrap_err()
         .to_string()
@@ -194,4 +202,98 @@ fn json_decode_refuses_a_row_that_is_not_one_value() {
     let rows = strings(&[Some(r#""a,b""#), Some(r#""x\"]""#)]);
     let got = selected(vec![rows], built(json_decode_by(&col("s"), "string")));
     assert_eq!(str_values(&got), [Some("a,b".into()), Some("x\"]".into())]);
+}
+
+fn pairs(inner: DataType) -> DataType {
+    DataType::Array(Box::new(inner), 2)
+}
+
+#[test]
+fn json_decode_casts_lists_to_arrays() {
+    let got = decoded(
+        "(array int64 2)",
+        &[Some("[1,2]"), None, Some("null"), Some("[3,null]")],
+    );
+    assert_eq!(got.dtype(), &pairs(DataType::Int64));
+    assert_eq!(got.null_count(), 2);
+    let rows: Vec<Option<Vec<Option<i64>>>> = (0..got.len())
+        .map(|i| got.array().unwrap().get_as_series(i))
+        .map(|row| row.map(|cells| i64_values(&cells)))
+        .collect();
+    let want = [Some(vec![Some(1), Some(2)]), None, None];
+    assert_eq!(rows[..3], want);
+    assert_eq!(rows[3], Some(vec![Some(3), None]));
+}
+
+#[test]
+fn json_decode_casts_an_array_at_any_depth() {
+    let ints = || pairs(DataType::Int64);
+    let field = Field::new("a".into(), ints());
+    for (text, row, want) in [
+        (
+            "(list (array int64 2))",
+            "[[1,2],[3,4]]",
+            DataType::List(Box::new(ints())),
+        ),
+        ("(array (array int64 2) 2)", "[[1,2],[3,4]]", pairs(ints())),
+        (
+            r#"(struct ("a" (array int64 2)))"#,
+            r#"{"a":[1,2]}"#,
+            DataType::Struct(vec![field]),
+        ),
+    ] {
+        for rows in [&[Some(row), None][..], &[None], &[]] {
+            assert_eq!(decoded(text, rows).dtype(), &want, "{text}");
+        }
+    }
+}
+
+#[test]
+fn json_decode_refuses_an_array_of_another_length() {
+    for rows in [
+        &[Some("[1,2]"), Some("[1]")][..],
+        &[Some("[1]"), Some("[1,2,3]")],
+    ] {
+        let reason = decode_failure_as("(array int64 2)", rows);
+        assert!(
+            reason.contains("not all elements have the specified width 2"),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn json_decode_without_an_array_adds_no_cast() {
+    let s = col("s");
+    let ints = DataType::List(Box::new(DataType::Int64));
+    assert_eq!(
+        built(json_decode_by(&s, "(list int64)")),
+        s.clone().str().json_decode(ints)
+    );
+}
+
+#[test]
+fn json_decode_reads_decimals() {
+    let got = decoded(
+        "(decimal 10 2)",
+        &[Some("1.25"), Some(r#""1.255""#), Some("-2"), None],
+    );
+    assert_eq!(got.dtype(), &DataType::Decimal(10, 2));
+    let unscaled: Vec<Option<i128>> =
+        got.decimal().unwrap().physical().iter().collect();
+    assert_eq!(unscaled, [Some(125), Some(126), Some(-200), None]);
+}
+
+/// The fork checks a float against the precision after scaling it.
+#[test]
+fn a_float_past_a_decimals_precision_does_not_fit() {
+    for row in ["1234.5", "12345.0", "999.995"] {
+        let reason = decode_failure_as("(decimal 5 2)", &[Some(row)]);
+        assert!(reason.contains("error deserializing"), "{row}: {reason}");
+    }
+    let floats = Series::new("x".into(), [1.0f64, 1e9, 99999999.995]);
+    let got = selected(vec![floats], col("x").cast(DataType::Decimal(10, 2)));
+    let unscaled: Vec<Option<i128>> =
+        got.decimal().unwrap().physical().iter().collect();
+    assert_eq!(unscaled, [Some(100), None, None]);
 }

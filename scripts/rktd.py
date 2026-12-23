@@ -90,7 +90,7 @@ def cell(v, categorical):
 def outcome(f):
     try:
         s = f()
-    except Exception as e:
+    except (Exception, pl.exceptions.PanicException) as e:
         return [Sym("raises"), Sym(type(e).__name__)]
     if not isinstance(s, pl.Series):
         return [Sym("value"), s]

@@ -289,22 +289,6 @@ fn struct_of(name: &str, fields: &[Series]) -> Series {
 }
 
 #[test]
-fn struct_quotient_with_an_integer_field_is_refused() {
-    let s = struct_of(
-        "s",
-        &[
-            Series::new("a".into(), [-7i64]),
-            Series::new("b".into(), [1.5f64]),
-        ],
-    );
-    let err = plan_of(vec![s])
-        .select(vec![div(col("s"), col("s"))])
-        .collect()
-        .unwrap_err();
-    assert!(err.to_string().contains("non-float field"), "{err}");
-}
-
-#[test]
 fn struct_quotient_of_float_fields_divides() {
     let s = struct_of(
         "s",
@@ -328,4 +312,115 @@ fn struct_quotient_of_float_fields_divides() {
         ],
     );
     assert_quotients(vec![s, t], vec![div(col("s"), col("t"))], &[want]);
+}
+
+fn xy<T>(name: &str, x: [Option<T>; 3], y: [Option<T>; 3]) -> Series
+where
+    Series: NamedFrom<[Option<T>; 3], [Option<T>]>,
+{
+    struct_of(
+        name,
+        &[Series::new("x".into(), x), Series::new("y".into(), y)],
+    )
+}
+
+fn dividends() -> Series {
+    xy(
+        "s",
+        [Some(-7i64), Some(7), None],
+        [Some(9i64), Some(-1), Some(5)],
+    )
+}
+
+fn divisors() -> Series {
+    xy(
+        "t",
+        [Some(2i64), Some(0), Some(4)],
+        [Some(4i64), Some(0), Some(2)],
+    )
+}
+
+fn quotients(name: &str) -> Series {
+    xy(
+        name,
+        [Some(-3.5f64), Some(f64::INFINITY), None],
+        [Some(2.25f64), Some(f64::NEG_INFINITY), Some(2.5)],
+    )
+}
+
+#[test]
+fn struct_quotient_of_integer_fields_is_true_division() {
+    assert_quotients(
+        vec![dividends(), divisors()],
+        vec![
+            div(col("s"), col("t")),
+            div(col("s") + col("t") - col("t"), col("t")).alias("compound"),
+        ],
+        &[quotients("s"), quotients("compound")],
+    );
+}
+
+#[test]
+fn struct_quotient_of_no_values_keeps_its_dtype() {
+    let (s, t) = (dividends(), divisors());
+    let none = Series::full_null("n".into(), 3, s.dtype());
+    let nulls =
+        |name: &str| Series::full_null(name.into(), 3, quotients("q").dtype());
+    assert_quotients(
+        vec![t.clone(), none],
+        vec![
+            div(col("n"), col("t")).alias("left"),
+            div(col("t"), col("n")).alias("right"),
+            div(col("t"), lit(Null {})).alias("literal"),
+        ],
+        &[nulls("left"), nulls("right"), nulls("literal")],
+    );
+    assert_quotients(
+        vec![s.clear(), t.clear()],
+        vec![div(col("s"), col("t"))],
+        &[quotients("s").clear()],
+    );
+}
+
+#[test]
+fn struct_quotient_has_float64_leaves() {
+    let f = struct_of("f", &[Series::new("x".into(), [1.0f32])]);
+    let u = struct_of("u", &[Series::new("x".into(), [2u8])]);
+    let n =
+        struct_of("n", &[struct_of("p", &[Series::new("x".into(), [2i64])])]);
+    let x =
+        |name: &str, v: f64| struct_of(name, &[Series::new("x".into(), [v])]);
+    assert_quotients(
+        vec![f, u, n],
+        vec![
+            div(col("f"), col("f")),
+            div(col("u"), lit(4)),
+            div(col("n"), col("n")),
+        ],
+        &[x("f", 1.0), x("u", 0.5), struct_of("n", &[x("p", 1.0)])],
+    );
+}
+
+#[test]
+fn struct_quotient_refuses_what_python_refuses() {
+    let k = struct_of("k", &[Series::new("x".into(), [2i64])]);
+    let b = struct_of("b", &[Series::new("x".into(), [true])]);
+    let w = struct_of(
+        "w",
+        &[
+            Series::new("x".into(), [1i64]),
+            Series::new("y".into(), [2i64]),
+        ],
+    );
+    for (e, text) in [
+        (div(col("k"), col("b")), "non-numeric fields"),
+        (div(col("k"), col("w")), "different length"),
+        (div(lit(2), col("w")), "different length"),
+    ] {
+        let err = plan_of(vec![k.clone(), b.clone(), w.clone()])
+            .select([e])
+            .collect()
+            .unwrap_err();
+        assert!(err.to_string().contains(text), "{err}");
+    }
 }

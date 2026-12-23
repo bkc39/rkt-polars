@@ -346,11 +346,10 @@
 (define ((collect-for who) plan)
   (call/foreign-error who (lambda () (lazyframe-collect/raw plan))))
 
-(define (series-through-expr who s build)
-  (wrap-series (series-through-expr/raw who s build)))
+(define (series-through-expr who s build #:name [name (series-name s)])
+  (wrap-series (series-through-expr/raw who s build #:name name)))
 
-(define (series-through-expr/raw who s build)
-  (define name (series-name s))
+(define (series-through-expr/raw who s build #:name [name (series-name s)])
   (with-release ([frame (dataframe-new (list s)) dataframe-drop]
                  [all (expr-all) expr-drop]
                  [built (build all) expr-drop]

@@ -30,7 +30,10 @@
                        (select (+ (col "u") (cast (lit 1) 'int32))))
                    (("u" (list int32) ((251))))]
                   [(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))
-                   (("" (struct ("a" float64) ("b" float64)) (,(hash "a" -3.5 "b" 3.0))))]))])
+                   (("" (struct ("a" float64) ("b" float64)) (,(hash "a" -3.5 "b" 3.0))))]
+                  [(~> (dataframe [s (list (hash "a" -7 "b" 9))] [t (list (hash "a" 2 "b" 0))])
+                       (select (/ (col "s") (col "t"))))
+                   (("s" (struct ("a" float64) ("b" float64)) (,(hash "a" -3.5 "b" +inf.0))))]))])
       (match-define (list form expected) row)
       (test-case (format "~s" form)
         (check-equal? (columns-of (run form)) expected))))
@@ -74,5 +77,7 @@
                    '+ "add operation not supported for dtypes: list[i64] != array[i64, 2]")
     (check-refused '(+ (series '((1 2))) (series '((1)))) '+
                    "list lengths differed at index 0: 2 != 1")
+    (check-refused '(select (dataframe [s (list (hash "a" "x"))]) (/ (col "s") 2)) 'select
+                   "cannot div two structs with non-numeric fields")
     (check-refused '(min (series '((1 2) (3)))) 'min
                    "`min` operation not supported for dtype `list[i64]`")))

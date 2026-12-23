@@ -1,8 +1,9 @@
 use crate::prelude::*;
 use crate::{
     is_pattern, offset_frame_rows, offset_rows, optional_name,
-    polars_dtype_from_compat, read_path, require_path, scan, str_list_arg,
-    zero_based, CompatCsvOptions, CompatDType, PathRules, StrArg, StrListArg,
+    polars_dtype_from_compat, read_path, require_path, scan, select_names,
+    str_list_arg, zero_based, ColumnSelection, ColumnsArg, CompatCsvOptions,
+    CompatDType, PathRules, StrArg, StrListArg,
 };
 use polars::io::path_utils::{decode_file_uri_paths, expand_paths};
 use polars::io::utils::compression::SupportedCompression;
@@ -26,9 +27,7 @@ struct CsvArrays {
     override_dtypes: *const CompatDType,
     overrides_len: usize,
     new_columns: StrListArg,
-    columns: StrListArg,
-    projection: *const usize,
-    projection_len: usize,
+    columns: ColumnsArg,
 }
 
 fn decode_strings(p: StrListArg) -> PolarsResult<Vec<PlSmallStr>> {
@@ -93,36 +92,6 @@ fn decode_overrides(
         })
         .collect::<PolarsResult<Vec<_>>>()?;
     Ok(Some(Arc::new(Schema::from_iter(fields))))
-}
-
-#[derive(Clone)]
-enum Selection {
-    Every,
-    Names(Vec<PlSmallStr>),
-    Indices(Vec<usize>),
-}
-
-fn decode_selection(arrays: &CsvArrays) -> PolarsResult<Selection> {
-    let names = decode_strings(arrays.columns)?;
-    let indices = match arrays.projection_len {
-        0 => Vec::new(),
-        len => {
-            polars_ensure!(
-                !arrays.projection.is_null(),
-                ComputeError: "column indices are null"
-            );
-            unsafe { std::slice::from_raw_parts(arrays.projection, len) }
-                .to_vec()
-        }
-    };
-    Ok(match (names.is_empty(), indices.is_empty()) {
-        (true, true) => Selection::Every,
-        (false, true) => Selection::Names(names),
-        (true, false) => Selection::Indices(indices),
-        (false, false) => polars_bail!(
-            ComputeError: "columns are given both by name and by index"
-        ),
-    })
 }
 
 pub(crate) const FREE_RESERVATION: usize = 1 << 20;
@@ -238,7 +207,15 @@ struct CsvRequest {
     null_values: Option<NullValues>,
     overrides: Option<SchemaRef>,
     new_columns: Vec<PlSmallStr>,
-    selection: Selection,
+    selection: Option<ColumnSelection>,
+}
+
+impl CsvRequest {
+    fn reads_no_columns(&self) -> bool {
+        self.selection
+            .as_ref()
+            .is_some_and(ColumnSelection::is_empty)
+    }
 }
 
 fn comment_prefix(prefix: PlSmallStr) -> CommentPrefix {
@@ -277,7 +254,7 @@ fn decode(
             arrays.overrides_len,
         )?,
         new_columns: decode_strings(arrays.new_columns)?,
-        selection: decode_selection(arrays)?,
+        selection: arrays.columns.decode()?,
     })
 }
 
@@ -446,15 +423,6 @@ impl Renaming {
             )),
             other => other.clone(),
         };
-        let selection = match &request.selection {
-            Selection::Names(names) => Selection::Names(
-                names
-                    .iter()
-                    .map(|name| self.file_name(name))
-                    .collect::<PolarsResult<Vec<_>>>()?,
-            ),
-            other => other.clone(),
-        };
         Ok(CsvRequest {
             infer_schema_length: request.infer_schema_length,
             comment_prefix: request.comment_prefix.clone(),
@@ -462,7 +430,7 @@ impl Renaming {
             null_values,
             overrides,
             new_columns: Vec::new(),
-            selection,
+            selection: None,
         })
     }
 }
@@ -503,38 +471,28 @@ fn require_free_row_index(
     Ok(())
 }
 
+fn file_order(
+    selection: &ColumnSelection,
+    header: &Schema,
+) -> PolarsResult<Vec<usize>> {
+    let mut positions = selection.positions(header)?;
+    positions.sort_unstable();
+    Ok(positions)
+}
+
 fn select(lf: LazyFrame, request: &CsvRequest) -> PolarsResult<LazyFrame> {
-    if matches!(request.selection, Selection::Every) {
+    let Some(selection) = &request.selection else {
         return Ok(lf);
-    }
+    };
     let mut schema = (*lf.clone().collect_schema()?).clone();
     let index_name = request.row_index.as_ref().map(|ri| ri.name.clone());
     if let Some(name) = &index_name {
         schema.shift_remove(name);
     }
-    let mut picked = match &request.selection {
-        Selection::Every => unreachable!(),
-        Selection::Names(names) => names
-            .iter()
-            .map(|name| schema.try_index_of(name))
-            .collect::<PolarsResult<Vec<_>>>()?,
-        Selection::Indices(indices) => indices.clone(),
-    };
-    picked.sort_unstable();
-    if let Some(&last) = picked.last() {
-        polars_ensure!(
-            last < schema.len(),
-            OutOfBounds: "projection index: {} is out of bounds for csv schema with length: {}",
-            last,
-            schema.len()
-        );
-    }
-    let columns = index_name.into_iter().chain(
-        picked
-            .into_iter()
-            .map(|i| schema.get_at_index(i).unwrap().0.clone()),
-    );
-    Ok(lf.select(columns.map(col).collect::<Vec<_>>()))
+    let picked = file_order(selection, &schema)?
+        .into_iter()
+        .map(|at| schema.get_at_index(at).unwrap().0.clone());
+    Ok(select_names(lf, index_name.into_iter().chain(picked)))
 }
 
 fn reads_header_at_scan(request: &CsvRequest) -> bool {
@@ -550,10 +508,7 @@ fn renamed_scan(
         &header_names(path, options, request)?,
         &request.new_columns,
     )?;
-    let plain = CsvRequest {
-        selection: Selection::Every,
-        ..renaming.in_file_names(request)?
-    };
+    let plain = renaming.in_file_names(request)?;
     let (from, to) = renaming.changes();
     let lf = lazy_reader(path, options, read_options(options, &plain))
         .finish()?
@@ -566,13 +521,26 @@ fn renamed_scan(
     })
 }
 
+/// Polars checks these names as it reads a column, so a read of none would
+/// miss one the file lacks.
+fn require_null_columns(
+    header: &Schema,
+    request: &CsvRequest,
+) -> PolarsResult<()> {
+    let Some(NullValues::Named(pairs)) = &request.null_values else {
+        return Ok(());
+    };
+    pairs
+        .iter()
+        .try_for_each(|(name, _)| header.try_index_of(name).map(drop))
+}
+
 fn csv_scan(
     path: &str,
     options: &CompatCsvOptions,
-    arrays: &CsvArrays,
+    request: &CsvRequest,
 ) -> PolarsResult<LazyFrame> {
-    let request = decode(path, options, arrays)?;
-    if reads_header_at_scan(&request) {
+    if reads_header_at_scan(request) {
         require_path(
             path,
             &PathRules {
@@ -582,40 +550,45 @@ fn csv_scan(
         )?;
     }
     let lf = if request.new_columns.is_empty() {
-        let lf = lazy_reader(path, options, read_options(options, &request))
+        let lf = lazy_reader(path, options, read_options(options, request))
             .finish()?;
-        if request.overrides.is_some() {
-            require_override_columns(
-                &header_names(path, options, &request)?,
-                &request,
-            )?;
+        let reads_none = request.reads_no_columns();
+        if request.overrides.is_some() || reads_none {
+            let header = header_names(path, options, request)?;
+            require_override_columns(&header, request)?;
+            if reads_none {
+                require_null_columns(&header, request)?;
+            }
         }
         offset_rows(lf, &request.row_index)
     } else {
-        renamed_scan(path, options, &request)?
+        renamed_scan(path, options, request)?
     };
-    select(lf, &request)
+    select(lf, request)
 }
 
 fn eager_plain(
     path: &str,
     options: &CompatCsvOptions,
     request: &CsvRequest,
+    projection: Option<Vec<usize>>,
 ) -> PolarsResult<DataFrame> {
-    let read = read_options(options, request);
-    let read = match &request.selection {
-        Selection::Every => read,
-        Selection::Names(names) => {
-            read.with_columns(Some(names.clone().into_boxed_slice().into()))
-        }
-        Selection::Indices(indices) => {
-            read.with_projection(Some(Arc::new(indices.clone())))
-        }
-    };
-    let df = read
+    let df = read_options(options, request)
+        .with_projection(projection.map(Arc::new))
         .try_into_reader_with_file_path(Some(path.into()))?
         .finish()?;
     offset_frame_rows(df, &request.row_index)
+}
+
+fn projection(
+    request: &CsvRequest,
+    header: &Schema,
+) -> PolarsResult<Option<Vec<usize>>> {
+    request
+        .selection
+        .as_ref()
+        .map(|selection| file_order(selection, header))
+        .transpose()
 }
 
 fn eager_renamed(
@@ -627,7 +600,9 @@ fn eager_renamed(
         &header_names(path, options, request)?,
         &request.new_columns,
     )?;
-    let mut df = eager_plain(path, options, &renaming.in_file_names(request)?)?;
+    let plain = renaming.in_file_names(request)?;
+    let picked = projection(request, &renaming.named)?;
+    let mut df = eager_plain(path, options, &plain, picked)?;
     let names: Vec<PlSmallStr> = df
         .get_column_names()
         .into_iter()
@@ -647,35 +622,47 @@ fn eager_read(
     path: &str,
     options: &CompatCsvOptions,
     request: &CsvRequest,
+    regular: bool,
 ) -> PolarsResult<DataFrame> {
     if !request.new_columns.is_empty() {
         return eager_renamed(path, options, request);
     }
-    if request.overrides.is_some() || request.row_index.is_some() {
+    let selects = request.selection.is_some();
+    if request.overrides.is_some()
+        || request.row_index.is_some()
+        || (regular && selects)
+    {
         let header = header_names(path, options, request)?;
         require_override_columns(&header, request)?;
         require_free_row_index(&header, request)?;
+        let picked = projection(request, &header)?;
+        return eager_plain(path, options, request, picked);
     }
-    eager_plain(path, options, request)
+    let df = eager_plain(path, options, request, None)?;
+    if selects {
+        // A pipe is read once, so its header is known only with its rows.
+        select(df.lazy(), request)?.collect()
+    } else {
+        Ok(df)
+    }
 }
 
 fn csv_read(
     path: &str,
     options: &CompatCsvOptions,
-    arrays: &CsvArrays,
+    request: &CsvRequest,
 ) -> PolarsResult<DataFrame> {
-    // The eager reader's n_rows stop races its chunk workers (#147), and its chunk splitter
-    // counts the quotes in comment lines (#341); the scan memory-maps a single file, which a
-    // pipe or a device refuses.
-    let scanned_options =
-        options.has_n_rows || optional_name(arrays.comment_prefix)?.is_some();
-    if is_pattern(path, options.glob)
-        || (scanned_options
-            && std::fs::metadata(path).is_ok_and(|m| m.is_file()))
-    {
-        return csv_scan(path, options, arrays)?.collect();
+    // The eager reader's n_rows stop races its chunk workers (#147), its chunk splitter
+    // counts the quotes in comment lines (#341), and it calls a read of no columns malformed;
+    // the scan memory-maps a single file, which a pipe or a device refuses.
+    let scanned_options = options.has_n_rows
+        || request.comment_prefix.is_some()
+        || request.reads_no_columns();
+    let regular = std::fs::metadata(path).is_ok_and(|m| m.is_file());
+    if is_pattern(path, options.glob) || (scanned_options && regular) {
+        return csv_scan(path, options, request)?.collect();
     }
-    eager_read(path, options, &decode(path, options, arrays)?)
+    eager_read(path, options, request, regular)
 }
 
 macro_rules! csv_entry {
@@ -694,9 +681,10 @@ macro_rules! csv_entry {
             override_dtypes: *const CompatDType,
             overrides_len: usize,
             new_columns: StrListArg,
-            columns: StrListArg,
-            projection: *const usize,
-            projection_len: usize,
+            columns_kind: u8,
+            column_names: StrListArg,
+            column_indices: *const i64,
+            columns_len: usize,
         ) -> *mut $out {
             let $arrays = CsvArrays {
                 comment_prefix,
@@ -708,26 +696,31 @@ macro_rules! csv_entry {
                 override_dtypes,
                 overrides_len,
                 new_columns,
-                columns,
-                projection,
-                projection_len,
+                columns: ColumnsArg {
+                    kind: columns_kind,
+                    names: column_names,
+                    indices: column_indices,
+                    len: columns_len,
+                },
             };
             $body
         }
     };
 }
 
-csv_entry!(lazyframe_scan_csv_v3 -> LazyFrame, |path, options, arrays| {
-    scan(path, |path| csv_scan(path, &options, &arrays))
+csv_entry!(lazyframe_scan_csv_v4 -> LazyFrame, |path, options, arrays| {
+    scan(path, |path| {
+        csv_scan(path, &options, &decode(path, &options, &arrays)?)
+    })
 });
 
-csv_entry!(dataframe_read_csv_v3 -> DataFrame, |path, options, arrays| {
+csv_entry!(dataframe_read_csv_v4 -> DataFrame, |path, options, arrays| {
     read_path(
         path,
         PathRules {
             glob: options.glob,
             directory: false,
         },
-        |path| csv_read(path, &options, &arrays),
+        |path| csv_read(path, &options, &decode(path, &options, &arrays)?),
     )
 });

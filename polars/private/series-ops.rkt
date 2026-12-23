@@ -22,7 +22,8 @@
                      define-typed-reduction define-typed-reductions series-explode series-head
                      series-implode series-n-unique
                      series-n-unique/raw series-quantile series-quantile/raw series-slice
-                     series-sort series-sort/who series-std series-std/raw series-str-op
+                     series-sort series-sort/who series-std series-std/raw
+                     series-str-json-decode series-str-op
                      series-tail series-var series-var/raw typed-reductions
                      series-add-i32 series-sub-i32 series-mul-i32 series-div-i32 series-mod-i32
                      series-add-i64 series-sub-i64 series-mul-i64 series-div-i64 series-mod-i64
@@ -34,7 +35,7 @@
                      series-lt-f64 series-le-f64 series-gt-f64 series-ge-f64 series-eq-f64
                      series-ne-f64
                      (matching-identifiers-out
-                      #rx"^series-(?:(?:sum|min|max|mean)-[iuf][0-9]+|head|tail|slice|reverse|drop-nulls|unique|n-unique|std|var|explode|implode)/who$"
+                      #rx"^series-(?:(?:sum|min|max|mean)-[iuf][0-9]+|head|tail|slice|reverse|drop-nulls|unique|n-unique|std|var|explode|implode|str-json-decode)/who$"
                       (all-defined-out)))
          (contract-out
           [series-sort (->* (Series-ptr?) (#:descending boolean? #:nulls-last boolean?)
@@ -122,6 +123,9 @@
 
 (define-reasoned (series-implode s) #:who-variant series-implode/who
   (_fun _Series-ptr -> _Series-ptr/null))
+
+(define-reasoned (series-str-json-decode s has-rows rows) #:who-variant series-str-json-decode/who
+  (_fun _Series-ptr _stdbool _size -> _Series-ptr/null))
 
 (define-compat series-sort/raw
   (_fun _Series-ptr _stdbool _stdbool -> _Series-ptr/null)
@@ -268,8 +272,8 @@
 (module+ internal
   (provide series-drop-nulls/who series-explode/who series-head/who series-implode/who
            series-n-unique/who series-reverse/who
-           series-slice/who series-sort/who series-std/who series-tail/who series-unique/who
-           series-var/who typed-reductions
+           series-slice/who series-sort/who series-std/who series-str-json-decode/who
+           series-tail/who series-unique/who series-var/who typed-reductions
            series-add-i32 series-add-i64 series-add-u32 series-add-u64
            series-div-i32 series-div-i64 series-div-u32 series-div-u64 series-eq-i32
            series-ge-i32 series-gt-i32 series-head series-le-i32 series-lt-i32 series-mod-i32
