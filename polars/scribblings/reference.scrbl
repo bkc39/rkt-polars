@@ -424,11 +424,14 @@ total
   @racket[*] of an integer the leaf dtype cannot hold raises unless every
   result fits, as beside a flat series.
 
-  A Struct series combines with another, field by position, and @racket[/]
-  divides as Python's does, every field cast to @racket['float64]; in an
-  expression, @racket[/] of a Struct with a non-float field raises. A plain
-  value beside a Struct series raises; in an expression it goes to Polars,
-  which casts it to each field's dtype, as in Python.
+  A Struct series or column combines with another, field by position.
+  @racket[/] is true division, as Python's is: every field of the quotient is
+  @racket['float64], whatever the operands' fields. In an expression a field
+  that is neither a number nor a Struct makes @racket[/] raise, and so does a
+  Struct field without a Struct field to divide it. A plain value
+  beside a Struct series raises; in an expression a number goes to Polars,
+  which casts it to the first field's dtype before it combines with each
+  field, as in Python: beside an integer first field, 2.5 is 2.
 
   @examples[#:eval ev #:label #f
 (- 5)
@@ -465,7 +468,11 @@ total
 (eval:error (+ (series '((1 2))) (series '((1)))))
 (~> (dataframe [u '((250)) #:dtype '(list u8)])
     (select (+ (col "u") (cast (lit 1) 'int32))))
-(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))]}
+(/ (series (list (hash "a" -7 "b" 1.5))) (series (list (hash "a" 2 "b" 0.5))))
+(~> (dataframe [s (list (hash "a" -7 "b" 9))] [t (list (hash "a" 2 "b" 0))])
+    (select (/ (col "s") (col "t"))))
+(eval:error (~> (dataframe [s (list (hash "a" "x"))])
+                (select (/ (col "s") 2))))]}
 
 @defproc[(filter [d dataframe?] [predicate any/c]) dataframe?]{
   Keeps the rows of @racket[d] matching @racket[predicate], which may be a
