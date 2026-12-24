@@ -1012,15 +1012,23 @@ by-quarter
 
   @racket[new-columns] renames the file's first columns, header or
   @racket["column_1"]-style names alike; more names than the file has
-  columns, or a name that ends up twice, is an error. @racket[columns] reads
-  only the named columns, or those at the given zero-based positions, in the
-  file's order; the empty list reads them all. @racket[row-index-name] adds
-  a first column, @racket['uint32], numbering the rows from
-  @racket[row-index-offset]; a name the file already uses is an error, and so
-  is a row number past @racket[#xFFFFFFFF]. Every keyword that names a
+  columns, or a name that ends up twice, is an error.
+  @racket[row-index-name] adds a first column, @racket['uint32], numbering
+  the rows from @racket[row-index-offset]; a name the file already uses is an
+  error, and so is a row number past @racket[#xFFFFFFFF]. Every keyword that names a
   column --- @racket[columns], @racket[schema-overrides], a per-column
   @racket[null-values] --- names it as @racket[new-columns] leaves it, and a
   marker so named also counts when the column's type is inferred.
+
+  @racket[columns], a @racket[columns/c], is @racket[#f] for every column, or
+  a list of distinct names or of distinct positions (@racket[column-index/c],
+  zero-based, negative from the end). @racket[read-csv] returns them in the
+  file's order, after any row index column, which positions do not count.
+  @racket['()] reads no columns: the frame is empty, or holds the row index
+  alone, and no field is parsed, so malformed quoting is not reported. Python's @tt{read_csv} reads every column for @tt{[]}, and refuses a
+  negative index. A name is matched literally. A name the file lacks, a
+  position out of range or a column picked twice, as by @racket['(2 -1)], is
+  an error.
 
   A gzip, zlib or zstd file is decompressed as it is read, judged by its
   first four bytes, so a plain file that starts like a zlib stream (a header
@@ -1032,15 +1040,17 @@ by-quarter
   For a regular file the result is @racket[(collect (scan-csv path ....))]
   with the same keywords but @racket[#:columns], which @racket[scan-csv]
   lacks: @racket[select] from the plan instead. A single file read without
-  @racket[n-rows] or @racket[comment-prefix] is read eagerly rather than
-  through a plan, which is faster. A path that is not a regular file, such
-  as a named pipe, is read eagerly whatever the keywords, since a plan maps
-  its file into memory. With @racket[comment-prefix], a regular file with a quote in
-  a comment line reads, where Python's @tt{read_csv} fails on it. One check
-  is @racket[read-csv]'s own. When @racket[separator] is
-  @racket[#f], @racket[new-columns] and @racket[columns] are empty and the
-  file reads as one column, a row index aside, whose header splits on a tab, @litchar{;} or
-  @litchar{|}, @racket[read-csv] raises an error naming the separator to
+  @racket[n-rows], @racket[comment-prefix] or an empty @racket[columns] is
+  read eagerly rather than through a plan, which is faster. A path that is
+  not a regular file, such as a named pipe, is read eagerly whatever the
+  keywords, since a plan maps its file into memory; with @racket[columns],
+  every column of it is parsed before the others are dropped. With
+  @racket[comment-prefix], a regular file with a quote in a comment line
+  reads, where Python's @tt{read_csv} fails on it. One check is
+  @racket[read-csv]'s own. When @racket[separator] is @racket[#f],
+  @racket[new-columns] is empty, @racket[columns] is @racket[#f] and the
+  file reads as one column, a row index aside, whose header splits on a tab,
+  @litchar{;} or @litchar{|}, @racket[read-csv] raises an error naming the separator to
   pass --- unless the first row is not a string, or splits into a different
   number of fields. Passing a @racket[separator], even @racket[#\,], turns
   the check off.
@@ -1145,7 +1155,10 @@ by-quarter
           #:columns '("carrier" "flight" "dep_delay")
           #:row-index-name "row" #:row-index-offset 1 #:n-rows 3)
 (read-csv "flights.tsv" #:separator #\tab #:columns '(9 10) #:n-rows 2)
+(read-csv "flights.tsv" #:separator #\tab #:columns '(0 -1) #:n-rows 2)
 (eval:error (read-csv "flights.tsv" #:separator #\tab #:columns '(42)))
+(shape (read-csv "parts/part-1.csv" #:columns '()))
+(read-csv "parts/part-1.csv" #:columns '() #:row-index-name "row")
 (read-csv "parts/part-1.csv" #:has-header #f #:skip-rows 1
           #:new-columns '("from" "to" "delay"))
 (eval:error (read-csv "parts/part-1.csv" #:new-columns '("a" "b" "c" "d")))
@@ -1318,9 +1331,11 @@ stations
   is skipped by an extension pattern such as @litchar{dir/*.parquet}, read
   by a bare @litchar{dir/*}, and makes a read of the directory fail.
 
-  @racket[columns] picks columns by name, or by position from 0 (negative
-  counts from the end), in the order given; a name the file lacks, a position out of
-  range or a column picked twice is an error. A name is matched literally.
+  @racket[columns], a @racket[columns/c] as in @racket[read-csv], picks
+  columns in the order given; @racket['()] picks none. A row index or file
+  path column counts as a column: a position counts it, and it is dropped
+  unless picked. A name the file lacks, a position out of range or a column
+  picked twice is an error. A name is matched literally.
   @racket[n-rows] caps the rows read. @racket[row-index-name] adds a first
   column numbering the rows from @racket[row-index-offset]; a row number
   past @racket[#xFFFFFFFF] is an error.
@@ -1361,6 +1376,7 @@ stations
 (read-parquet "flights.parquet" #:columns '("carrier" "dep_delay") #:n-rows 3)
 (read-parquet "flights.parquet" #:columns '(0 1 -1) #:n-rows 2
               #:row-index-name "row" #:row-index-offset 1)
+(shape (read-parquet "produce.parquet" #:columns '()))
 (column-names (read-parquet "produce.parquet" #:include-file-paths "file"))
 (shape (read-parquet "flights.parquet" #:parallel 'row-groups #:use-statistics #f
                      #:low-memory #t #:rechunk #t))

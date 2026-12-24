@@ -4,12 +4,14 @@
   (require rackunit
            racket/file
            racket/runtime-path
+           (only-in racket/dict in-dict)
            (only-in racket/list range second)
            (only-in racket/string string-contains?)
            (only-in gregor moment)
            (only-in racket/match match-define)
            (only-in threading ~>)
            (prefix-in contracted: polars/private/generic/parquet)
+           (prefix-in raw: polars/private/parquet)
            (only-in (submod polars/private/generic/parquet internal)
                     read-parquet scan-parquet write-parquet)
            (only-in polars/private/bulk series->list)
@@ -26,8 +28,8 @@
            (only-in polars/private/generic/reshape
                     collect explain lazy select slice [filter frame-filter])
            (only-in polars/tests/generic/test-fixtures
-                    apply-keywords column contains-all? dtypes-of explain-failure frame frame=?
-                    keyword-rejected? message-of polars-null)
+                    apply-keywords cause-of column contains-all? contract-violation-of dtypes-of
+                    explain-failure frame frame=? keyword-rejected? message-of polars-null)
            (only-in polars/tests/generic/nested-fixtures
                     corpus-column corpus-entry corpus-source)
            (only-in (submod polars/tests/generic/test-fixtures test)
@@ -126,6 +128,72 @@
                                                        #:columns '("item" "colour"))))
                   (string-append "read-parquet: failed to read parquet from produce.parquet: "
                                  "columns not in the file: \"colour\"")))
+
+  (check-equal? (shape (read-parquet (data "produce.parquet") #:columns '())) '(0 0))
+
+  (define abc (dataframe [a '(1 2)] [b '(3 4)] [c '(5 6)]))
+  (define pattern-names (dataframe ["*" '(1)] ["^a.*$" '(2)] ["ab" '(3)]))
+  (define abc-csv (pq-file "abc.csv"))
+  (define abc-parquet (pq-file "abc.parquet"))
+  (define patterns-csv (pq-file "patterns.csv"))
+  (define patterns-parquet (pq-file "patterns.parquet"))
+  (for ([written (list abc pattern-names)]
+        [csv (list abc-csv patterns-csv)]
+        [parquet (list abc-parquet patterns-parquet)])
+    (write-csv written csv)
+    (write-parquet written parquet))
+
+  (test-case "CSV picks in the file's order after the row index, Parquet in the order given"
+    (check-true (frame=? (read-parquet abc-parquet #:columns #f) (read-parquet abc-parquet)))
+    (for ([row '((#f #f ("a" "b" "c") ("a" "b" "c"))
+                 (#f () () ())
+                 (#f ("c" "a") ("a" "c") ("c" "a"))
+                 (#f (2 0) ("a" "c") ("c" "a"))
+                 (#f (-1) ("c") ("c"))
+                 ("i" #f ("i" "a" "b" "c") ("i" "a" "b" "c"))
+                 ("i" () ("i") ())
+                 ("i" ("c" "a") ("i" "a" "c") ("c" "a"))
+                 ("i" (0) ("i" "a") ("i"))
+                 ("i" (-1) ("i" "c") ("c")))])
+      (match-define (list index columns from-csv from-parquet) row)
+      (for ([frame (list (read-csv abc-csv #:columns columns #:row-index-name index)
+                         (read-parquet abc-parquet #:columns columns #:row-index-name index))]
+            [names (list from-csv from-parquet)])
+        (check-equal? (column-names frame) names (format "~s" row))
+        (check-equal? (height frame) (if (null? names) 0 2) (format "~s" row))))
+    (check-equal? (column-names (read-parquet abc-parquet #:columns '("i") #:row-index-name "i"))
+                  '("i"))
+    (check-equal? (cause-of (message-of (lambda () (read-csv abc-csv #:columns '("i")
+                                                             #:row-index-name "i"))))
+                  "columns not in the file: \"i\""))
+
+  (test-case "a column name is never a pattern"
+    (for* ([name '("*" "^a.*$")]
+           [frame (list (read-csv patterns-csv #:columns (list name))
+                        (read-parquet patterns-parquet #:columns (list name)))])
+      (check-equal? (column-names frame) (list name))))
+
+  (test-case "both readers refuse a selection with the same words"
+    (for ([(columns reason)
+           (in-dict '((("zzz") . "columns not in the file: \"zzz\"")
+                      (("a" "zzz" "yyy") . "columns not in the file: \"zzz\", \"yyy\"")
+                      ((7) . "column index 7 is out of range for 3 columns")
+                      ((-4) . "column index -4 is out of range for 3 columns")
+                      ((2 -1) . "column \"c\" is selected more than once")))])
+      (define from-csv (message-of (lambda () (read-csv abc-csv #:columns columns))))
+      (define from-parquet (message-of (lambda () (read-parquet abc-parquet #:columns columns))))
+      (check-equal? (cause-of from-csv) (cause-of from-parquet))
+      (check-equal? (cause-of from-parquet) reason)))
+
+  (define bad-columns
+    `((#:columns . ("a" "a")) (#:columns . (0 0)) (#:columns . ("a" 0)) (#:columns . (1.0))
+      (#:columns . (,(expt 2 63))) (#:columns . "a") (#:columns . 0)))
+  (for* ([reader (list contracted:read-parquet raw:dataframe-read-parquet)]
+         [kv (in-list bad-columns)])
+    (define name (object-name reader))
+    (check-exn (contract-violation-of name)
+               (lambda () (apply-keywords reader (list kv) abc-parquet))
+               (format "~a ~s" name kv)))
 
   (make-directory* (pq-file "mixed"))
   (write-parquet produce (pq-file "mixed/a.parquet"))

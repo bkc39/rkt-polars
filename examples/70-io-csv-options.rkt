@@ -20,6 +20,10 @@
 (displayln (read-csv (data "flights.tsv") #:separator #\tab #:null-values "NA"
                      #:columns '("carrier" "flight" "dep_delay")
                      #:row-index-name "row" #:row-index-offset 1 #:n-rows 3))
+(displayln "the first and last columns, #:columns '(0 -1):")
+(displayln (read-csv (data "flights.tsv") #:separator #\tab #:columns '(0 -1) #:n-rows 2))
+(displayln "the shape of a read of no columns, #:columns '():")
+(displayln (shape (read-csv (data "flights.tsv") #:separator #\tab #:columns '())))
 (displayln "#:new-columns on a file read without its header:")
 (displayln (read-csv (data "parts/part-1.csv") #:has-header #f #:skip-rows 1
                      #:new-columns '("from" "to" "delay")))

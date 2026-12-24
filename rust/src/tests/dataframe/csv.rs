@@ -7,6 +7,20 @@ mod pipes;
 mod unterminated_quotes;
 
 #[derive(Clone, Default)]
+enum Picked {
+    #[default]
+    All,
+    Names(Vec<Vec<u8>>),
+    Indices(Vec<i64>),
+}
+
+impl Picked {
+    fn names(names: &[&str]) -> Self {
+        Picked::Names(names.iter().map(|name| bytes_of(name)).collect())
+    }
+}
+
+#[derive(Clone, Default)]
 struct Csv {
     options: CompatCsvOptions,
     comment_prefix: Option<Vec<u8>>,
@@ -15,8 +29,7 @@ struct Csv {
     named_nulls: Vec<(Vec<u8>, Vec<u8>)>,
     overrides: Vec<(Vec<u8>, CompatDType)>,
     new_columns: Vec<Vec<u8>>,
-    columns: Vec<Vec<u8>>,
-    projection: Vec<usize>,
+    columns: Picked,
 }
 
 type CsvEntry<T> = extern "C" fn(
@@ -31,8 +44,9 @@ type CsvEntry<T> = extern "C" fn(
     *const CompatDType,
     usize,
     StrListArg,
+    u8,
     StrListArg,
-    *const usize,
+    *const i64,
     usize,
 ) -> *mut T;
 
@@ -80,7 +94,13 @@ impl Csv {
         let dtypes: Vec<CompatDType> =
             self.overrides.iter().map(|(_, d)| *d).collect();
         let new_columns = bytes_list_block(&self.new_columns);
-        let columns = bytes_list_block(&self.columns);
+        let (kind, picked, indices): (u8, &[Vec<u8>], &[i64]) =
+            match &self.columns {
+                Picked::All => (0, &[], &[]),
+                Picked::Names(names) => (1, names, &[]),
+                Picked::Indices(indices) => (2, &[], indices),
+            };
+        let columns = bytes_list_block(picked);
         entry(
             p.as_ptr(),
             self.options,
@@ -93,32 +113,33 @@ impl Csv {
             dtypes.as_ptr(),
             dtypes.len(),
             new_columns.as_ptr(),
+            kind,
             columns.as_ptr(),
-            self.projection.as_ptr(),
-            self.projection.len(),
+            indices.as_ptr(),
+            picked.len() + indices.len(),
         )
     }
 
     fn read(&self, path: &Path) -> DataFrame {
-        let out = self.call(path, dataframe_read_csv_v3);
+        let out = self.call(path, dataframe_read_csv_v4);
         assert!(!out.is_null(), "read failed: {:?}", recorded_error());
         unsafe { *Box::from_raw(out) }
     }
 
     fn read_err(&self, path: &Path) -> String {
-        let out = self.call(path, dataframe_read_csv_v3);
+        let out = self.call(path, dataframe_read_csv_v4);
         assert!(out.is_null(), "read unexpectedly succeeded");
         recorded_error().expect("a reason")
     }
 
     fn scan_err(&self, path: &Path) -> String {
-        let out = self.call(path, lazyframe_scan_csv_v3);
+        let out = self.call(path, lazyframe_scan_csv_v4);
         assert!(out.is_null(), "scan unexpectedly succeeded");
         recorded_error().expect("a reason")
     }
 
     fn scan(&self, path: &Path) -> LazyFrame {
-        let lf = self.call(path, lazyframe_scan_csv_v3);
+        let lf = self.call(path, lazyframe_scan_csv_v4);
         assert!(!lf.is_null(), "scan failed: {:?}", recorded_error());
         unsafe { *Box::from_raw(lf) }
     }
@@ -216,7 +237,7 @@ type Outcome = Result<DataFrame, String>;
 
 impl Csv {
     fn read_outcome(&self, path: &Path) -> Outcome {
-        let out = self.call(path, dataframe_read_csv_v3);
+        let out = self.call(path, dataframe_read_csv_v4);
         if out.is_null() {
             return Err(recorded_error().expect("a reason"));
         }
@@ -224,7 +245,7 @@ impl Csv {
     }
 
     fn scan_outcome(&self, path: &Path) -> Outcome {
-        let lf = self.call(path, lazyframe_scan_csv_v3);
+        let lf = self.call(path, lazyframe_scan_csv_v4);
         if lf.is_null() {
             return Err(recorded_error().expect("a reason"));
         }
@@ -272,6 +293,7 @@ const OPTION_FIXTURES: &[(&str, &[u8])] = &[
         b"junk \"quoted\nstill junk\na,b\n1,x\n2,y\n3,z\n",
     ),
     ("missing.csv", b"a,b\n1,\n,x\n"),
+    ("pattern-names.csv", b"*,^a.*$,ab\n1,2,3\n4,5,6\n"),
     ("nul.csv", b"a\0b,c\n1,N\0A\n#\0 note\n2,x\n"),
 ];
 
@@ -419,26 +441,56 @@ fn option_cases() -> Vec<(&'static str, Csv)> {
             c.new_columns = vec![bytes_of("x")];
             c.row_index_name = Some(bytes_of("i"));
         }),
-        case("columns b a", |c| {
-            c.columns = vec![bytes_of("b"), bytes_of("a")]
-        }),
-        case("columns zzz", |c| c.columns = vec![bytes_of("zzz")]),
-        case("columns 1 0", |c| c.projection = vec![1, 0]),
-        case("columns 7", |c| c.projection = vec![7]),
+        case("columns b a", |c| c.columns = Picked::names(&["b", "a"])),
+        case("columns zzz", |c| c.columns = Picked::names(&["zzz"])),
+        case("columns 1 0", |c| c.columns = Picked::Indices(vec![1, 0])),
+        case("columns 7", |c| c.columns = Picked::Indices(vec![7])),
         case("columns, row index and new columns", |c| {
-            c.columns = vec![bytes_of("x")];
+            c.columns = Picked::names(&["x"]);
             c.new_columns = vec![bytes_of("x")];
             c.row_index_name = Some(bytes_of("i"));
         }),
         case("columns 0 and row index", |c| {
-            c.projection = vec![0];
+            c.columns = Picked::Indices(vec![0]);
             c.row_index_name = Some(bytes_of("i"));
         }),
         case("columns and n rows", |c| {
-            c.projection = vec![0];
+            c.columns = Picked::Indices(vec![0]);
             c.options.has_n_rows = true;
             c.options.n_rows = 1;
         }),
+        case("columns none", |c| c.columns = Picked::names(&[])),
+        case("columns no indices", |c| {
+            c.columns = Picked::Indices(Vec::new())
+        }),
+        case("columns none and row index i from 10", |c| {
+            c.columns = Picked::names(&[]);
+            c.row_index_name = Some(bytes_of("i"));
+            c.options.row_index_offset = 10;
+        }),
+        case("columns none and new columns x", |c| {
+            c.columns = Picked::names(&[]);
+            c.new_columns = vec![bytes_of("x")];
+        }),
+        case("columns none and n rows", |c| {
+            c.columns = Picked::names(&[]);
+            c.options.has_n_rows = true;
+            c.options.n_rows = 1;
+        }),
+        case("columns -1", |c| c.columns = Picked::Indices(vec![-1])),
+        case("columns -1 0", |c| c.columns = Picked::Indices(vec![-1, 0])),
+        case("columns -99", |c| c.columns = Picked::Indices(vec![-99])),
+        case("columns -1, row index and new columns", |c| {
+            c.columns = Picked::Indices(vec![-1]);
+            c.new_columns = vec![bytes_of("x")];
+            c.row_index_name = Some(bytes_of("i"));
+        }),
+        case("columns -1, no header", |c| {
+            c.columns = Picked::Indices(vec![-1]);
+            c.options.has_header = false;
+        }),
+        case("columns *", |c| c.columns = Picked::names(&["*"])),
+        case("columns ^a.*$", |c| c.columns = Picked::names(&["^a.*$"])),
         case("comment #\\0", |c| c.comment_prefix = Some(bytes_of("#\0"))),
         case("null N\\0A", |c| c.null_values = vec![bytes_of("N\0A")]),
         case("null N\\0A in c", |c| {
@@ -453,7 +505,7 @@ fn option_cases() -> Vec<(&'static str, Csv)> {
         case("new columns x\\0y", |c| {
             c.new_columns = vec![bytes_of("x\0y")]
         }),
-        case("columns a\\0b", |c| c.columns = vec![bytes_of("a\0b")]),
+        case("columns a\\0b", |c| c.columns = Picked::names(&["a\0b"])),
     ];
     for (label, overrides) in [
         ("override a int32", vec![(bytes_of("a"), int32)]),
@@ -596,7 +648,7 @@ fn a_keyword_holding_a_nul_keeps_it_on_every_path() {
     assert_eq!(column_names(&df), ["i\0", "x\0y", "c"], "{:?}", df);
     assert_eq!(df.column("x\0y").unwrap().dtype(), &DataType::Float64);
     let selected = Csv {
-        columns: vec![bytes_of("a\0b")],
+        columns: Picked::names(&["a\0b"]),
         ..Default::default()
     };
     assert_eq!(column_names(&selected.read(&path)), ["a\0b"]);
@@ -867,7 +919,7 @@ fn a_glob_matching_nothing_says_so_at_collect() {
     let pattern = dir.path().join("*.csv");
     let msg = Csv::default().read_err(&pattern);
     assert!(empty_expansion(&msg), "{:?}", msg);
-    let lf = Csv::default().call(&pattern, lazyframe_scan_csv_v3);
+    let lf = Csv::default().call(&pattern, lazyframe_scan_csv_v4);
     assert!(!lf.is_null(), "{:?}", recorded_error());
     assert!(lazyframe_collect(lf).is_null());
     let msg = recorded_error().expect("a reason");
@@ -1073,7 +1125,6 @@ fn a_named_null_value_applies_to_its_column_only() {
     };
     let msg = absent.read_err(&path);
     assert!(msg.contains("unable to find column \"zzz\""), "{:?}", msg);
-
     let both = Csv {
         null_values: vec![bytes_of("x")],
         named_nulls: vec![(bytes_of("a"), bytes_of("-"))],
@@ -1098,7 +1149,7 @@ fn new_columns_rename_before_the_other_keywords_name_columns() {
             bytes_of("q"),
             dtype(CompatDTypeTag::Float64, CompatTimeUnit::None),
         )],
-        columns: vec![bytes_of("q"), bytes_of("p")],
+        columns: Picked::names(&["q", "p"]),
         ..Default::default()
     };
     let df = csv.read(&path);
@@ -1177,12 +1228,12 @@ fn a_selection_keeps_the_file_order_and_the_row_index() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = write(dir.path(), "s.csv", b"a,b,c\n1,2,3\n4,5,6\n");
     let by_name = Csv {
-        columns: vec![bytes_of("c"), bytes_of("a")],
+        columns: Picked::names(&["c", "a"]),
         row_index_name: Some(bytes_of("i")),
         ..Default::default()
     };
     let by_index = Csv {
-        projection: vec![2, 0],
+        columns: Picked::Indices(vec![2, 0]),
         row_index_name: Some(bytes_of("i")),
         ..Default::default()
     };
@@ -1191,13 +1242,6 @@ fn a_selection_keeps_the_file_order_and_the_row_index() {
         assert_eq!(df.get_column_names(), ["i", "a", "c"]);
         assert!(df.equals_missing(&csv.scan_collect(&path)));
     }
-    let both = Csv {
-        columns: vec![bytes_of("a")],
-        projection: vec![0],
-        ..Default::default()
-    };
-    let msg = both.read_err(&path);
-    assert!(msg.contains("both by name and by index"), "{:?}", msg);
 }
 
 #[test]
@@ -1675,5 +1719,143 @@ fn a_huge_infer_schema_length_reads_like_every_row() {
         assert!(huge
             .scan_collect(dir.path())
             .equals_missing(&whole_dir_expected));
+    }
+}
+
+const ABC: &[u8] = b"a,b,c\n1,2,3\n4,5,6\n";
+
+impl Csv {
+    fn on_every_path(&self, path: &Path) -> Vec<Outcome> {
+        let mut globbed = self.clone();
+        globbed.options.glob = true;
+        vec![
+            self.read_outcome(path),
+            globbed.read_outcome(&one_file_pattern(path)),
+            self.scan_outcome(path),
+        ]
+    }
+}
+
+#[test]
+fn a_selection_of_no_columns_reads_none() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let plain = write(dir.path(), "abc.csv", ABC);
+    let gzipped = write(dir.path(), "zipped.csv", &gzip_bytes(ABC));
+    for columns in [Picked::names(&[]), Picked::Indices(Vec::new())] {
+        let none = Csv {
+            columns,
+            ..Default::default()
+        };
+        let mut numbered = none.clone();
+        numbered.row_index_name = Some(bytes_of("i"));
+        numbered.options.row_index_offset = 5;
+        for path in [&plain, &gzipped] {
+            for got in none.on_every_path(path) {
+                assert_eq!(got.expect("a frame").shape(), (0, 0));
+            }
+            for got in numbered.on_every_path(path) {
+                let got = got.expect("a frame");
+                assert_eq!(column_names(&got), ["i"]);
+                let i = got.column("i").unwrap().u32().unwrap();
+                assert_eq!(i.to_vec(), [Some(5), Some(6)]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_selection_of_no_columns_still_checks_the_null_columns() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write(dir.path(), "abc.csv", ABC);
+    let mut csv = Csv {
+        columns: Picked::names(&[]),
+        named_nulls: vec![(bytes_of("a"), bytes_of("1"))],
+        ..Default::default()
+    };
+    for got in csv.on_every_path(&path) {
+        assert_eq!(got.expect("a frame").shape(), (0, 0));
+    }
+    csv.named_nulls = vec![(bytes_of("zz"), bytes_of("1"))];
+    for got in csv.on_every_path(&path) {
+        let reason = got.unwrap_err();
+        assert!(reason.contains("unable to find column \"zz\""), "{reason}");
+    }
+}
+
+#[test]
+fn a_position_and_its_negative_select_the_same_column() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write(dir.path(), "abc.csv", ABC);
+    let at = |index: i64| Csv {
+        columns: Picked::Indices(vec![index]),
+        row_index_name: Some(bytes_of("i")),
+        ..Default::default()
+    };
+    for (k, name) in ["a", "b", "c"].into_iter().enumerate() {
+        let k = k as i64;
+        for csv in [at(k), at(k - 3)] {
+            for got in csv.on_every_path(&path) {
+                assert_eq!(column_names(&got.unwrap()), ["i", name]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_refused_selection_reads_as_the_parquet_readers_does() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write(dir.path(), "abc.csv", ABC);
+    for (columns, reason) in [
+        (
+            Picked::names(&["a", "zzz", "yyy"]),
+            "columns not in the file: \"zzz\", \"yyy\"",
+        ),
+        (
+            Picked::Indices(vec![3]),
+            "column index 3 is out of range for 3 columns",
+        ),
+        (
+            Picked::Indices(vec![-4]),
+            "column index -4 is out of range for 3 columns",
+        ),
+        (
+            Picked::Indices(vec![i64::MIN]),
+            "column index -9223372036854775808 is out of range for 3 columns",
+        ),
+        (
+            Picked::Indices(vec![2, -1]),
+            "column \"c\" is selected more than once",
+        ),
+        (
+            Picked::names(&["b", "b"]),
+            "column \"b\" is selected more than once",
+        ),
+    ] {
+        let csv = Csv {
+            columns,
+            ..Default::default()
+        };
+        for got in csv.on_every_path(&path) {
+            assert_eq!(got.unwrap_err(), reason);
+        }
+    }
+}
+
+#[test]
+fn a_column_name_is_never_a_pattern() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write(dir.path(), "p.csv", b"*,^a.*$,ab\n1,2,3\n");
+    for (index, name) in ["*", "^a.*$"].into_iter().enumerate() {
+        for columns in
+            [Picked::names(&[name]), Picked::Indices(vec![index as i64])]
+        {
+            let csv = Csv {
+                columns,
+                ..Default::default()
+            };
+            for got in csv.on_every_path(&path) {
+                assert_eq!(column_names(&got.unwrap()), [name]);
+            }
+        }
     }
 }

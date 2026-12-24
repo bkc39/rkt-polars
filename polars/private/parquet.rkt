@@ -4,14 +4,14 @@
          ffi/unsafe/alloc
          racket/match
          (only-in racket/contract/base
-                  and/c contract-out flat-named-contract listof or/c)
+                  contract-out flat-named-contract listof or/c)
          (only-in polars/private/expr-core
                   _LazyFrame-ptr/null LazyFrame-ptr? define-compat lazyframe-drop)
          (only-in polars/private/foreign
                   _c-string _DataFrame-ptr _DataFrame-ptr/null DataFrame-ptr? call/foreign-error
                   dataframe-drop path->complete-string)
          (only-in polars/private/io-contracts
-                  column-index/c column-name/c given row-index/c size/c)
+                  column-name/c columns->arguments columns/c given row-index/c size/c)
          (only-in polars/private/io-options define-io-options keyword-forwarder)
          (only-in polars/private/resource _str-list _str/null))
 
@@ -99,7 +99,7 @@
     #:arguments parquet-read-arguments #:omit (#:cache)]
    [(parquet-scanner/c range/c) scan-keywords ([path path-string?]) range/c
     #:arguments parquet-scan-arguments #:omit (#:columns)])
-  ([#:columns columns (or/c (listof column-name/c) (listof column-index/c) #f) #f]
+  ([#:columns columns columns/c #f]
    [#:n-rows n-rows (or/c size/c #f) #f]
    [#:row-index-name row-index-name (or/c column-name/c #f) #f]
    [#:row-index-offset row-index-offset row-index/c 0]
@@ -160,25 +160,17 @@
 (define (read-path who path options)
   (path->complete-string who path #:glob? (CompatParquetReadOptions-glob options)))
 
-(define (columns-kind columns)
-  (match columns
-    [#f 0]
-    [(list (? string?) ...) 1]
-    [_ 2]))
-
 (define (parquet-reader who)
   (keyword-forwarder
    who parquet-read-options read-keywords 1
    (lambda (call path)
      (match-define (read-call options row-index-name include-file-paths columns) call)
-     (define kind (columns-kind columns))
+     (define-values (kind names indices) (columns->arguments columns))
      (call/foreign-error
       who
       (lambda ()
         (dataframe-read-parquet/raw (read-path who path options) options
-                                    row-index-name include-file-paths kind
-                                    (if (= kind 1) columns '())
-                                    (if (= kind 2) columns '())))
+                                    row-index-name include-file-paths kind names indices))
       "failed to read parquet from ~a" path))))
 
 (define (parquet-scanner who)

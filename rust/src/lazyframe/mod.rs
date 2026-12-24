@@ -6,6 +6,7 @@ mod ndjson;
 mod projection;
 mod rows;
 mod scan;
+mod selection;
 mod sort;
 
 pub use self::core::*;
@@ -16,4 +17,5 @@ pub use self::ndjson::*;
 pub use self::projection::*;
 pub use self::rows::*;
 pub use self::scan::*;
+pub use self::selection::*;
 pub use self::sort::*;
