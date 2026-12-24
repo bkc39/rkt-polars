@@ -10,17 +10,22 @@
                     expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
                     expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
                     expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
-                    expr-element/who expr-field/who expr-list-agg/who expr-list-contains/who
-                    expr-list-eval/who expr-list-get/who expr-list-join/who expr-list-len/who
-                    expr-list-max/who expr-list-mean/who expr-list-min/who expr-list-slice/who
-                    expr-list-sort/who expr-list-sum/who expr-list-tail/who expr-list-to-array/who
-                    expr-list-to-struct/who expr-name-prefix-fields/who
+                    expr-element/who expr-field/who expr-list-agg/who expr-list-arg-max/who
+                    expr-list-arg-min/who expr-list-contains/who expr-list-diff/who
+                    expr-list-eval/who expr-list-get/who expr-list-item/who expr-list-join/who
+                    expr-list-len/who expr-list-max/who expr-list-mean/who expr-list-median/who
+                    expr-list-min/who expr-list-shift/who expr-list-slice/who expr-list-sort/who
+                    expr-list-std/who expr-list-sum/who expr-list-tail/who expr-list-to-array/who
+                    expr-list-to-struct/who expr-list-var/who expr-name-prefix-fields/who
                     expr-name-suffix-fields/who expr-rle-id/who expr-rle/who
                     expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
                     expr-struct-rename-fields/who expr-struct-with-fields/who expr-unique/who
                     expr-value-counts/who)
            (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
+           (only-in polars/private/owned series-drop-count)
+           (only-in (submod polars/private/owned internal) series-drop)
+           (only-in (submod polars/private/series-ops internal) series-str-json-decode/who)
            (only-in polars series)
            (only-in polars/tests/test-helpers drops-during drops-once))
 
@@ -35,6 +40,14 @@
             (list expr-list-mean/who x)
             (list expr-list-min/who x)
             (list expr-list-max/who x)
+            (list expr-list-median/who x)
+            (list expr-list-arg-min/who x)
+            (list expr-list-arg-max/who x)
+            (list expr-list-std/who x 1)
+            (list expr-list-var/who x 1)
+            (list expr-list-shift/who x x)
+            (list expr-list-diff/who x -1 1)
+            (list expr-list-item/who x #t)
             (list expr-list-get/who x x #t)
             (list expr-list-slice/who x x x)
             (list expr-list-tail/who x x)
@@ -121,6 +134,18 @@
     (define (refuse-pattern)
       (check-exn #rx"^test: .*unclosed group" (lambda () (expr-str-extract-groups/who 'test x "("))))
     (check-equal? (drops-during expr-drop-count refuse-pattern) 0))
+
+  (test-case "series-str-json-decode releases its result once, and nothing when refused"
+    (define texts (series '("1" "2")))
+    (check-equal? (drops-once series-drop-count series-drop
+                              (lambda () (series-str-json-decode/who 'test texts #t 100)))
+                  1)
+    (define (refuse)
+      (check-exn #rx"^test: infer schema length must be positive"
+                 (lambda () (series-str-json-decode/who 'test texts #t 0)))
+      (check-exn #rx"^test: .*expected `String`, got `i64`"
+                 (lambda () (series-str-json-decode/who 'test (series '(1)) #f 0))))
+    (check-equal? (drops-during series-drop-count refuse) 0))
 
   (test-case "expr-lit-scalar releases a literal once, and nothing when refused"
     (define one-row (series '((1 2))))

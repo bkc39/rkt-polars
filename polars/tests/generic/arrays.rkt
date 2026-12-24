@@ -455,7 +455,7 @@
   (for ([row (in-list arr-functions)])
     (match-define (list _ (list verb _ arguments ...)) row)
     (test-case (format "~a refuses a receiver that is not a column" verb)
-      (for ([receiver (in-list '((ref main "v") 5 'v main '(1 2)))])
+      (for ([receiver (in-list '(5 'v main '(1 2)))])
         (check-contract-refusal `(,verb ,receiver ,@arguments) "col-expr/c"))))
 
   (test-case "a misused argument is the caller's contract violation"
@@ -489,7 +489,7 @@
                   [(arr-eval "v" (element) #:as-list 1) "expected: boolean?"]
                   [(list->array "l" -1) "expected: size/c"]
                   [(list->array "l" 2.0) "expected: size/c"]
-                  [(list->array 5 2) "expected: col-expr/c"]))])
+                  [(list->array 5 2) "expected: (or/c series? col-expr/c)"]))])
       (apply check-contract-refusal row)))
 
   (test-case "a flat column, a List column or a missing one raises under the verb that ran the plan"

@@ -1,16 +1,10 @@
 #lang racket/base
 
-;; Polars' `.str` namespace: string transforms and predicates over an Expr.
-;; Each mirrors pl.col(x).str.<method>(...).  The first argument is the column
-;; to operate on; a bare column-name string is auto-lifted via `col`, so both
-;;   (str-to-lowercase (col "name"))  and  (str-to-lowercase "name")
-;; work.
-
 (require racket/contract/base
          (only-in racket/match match)
          polars/private/foreign
          polars/private/expr
-         (only-in polars/private/c-integer int64/c nonnegative-int64/c size/c)
+         (only-in polars/private/c-integer int64/c nonnegative-int64/c positive-size/c size/c)
          (only-in polars/private/dtype-spelling
                   canonical-element cast-spelling? dtype-spec->text)
          (only-in polars/private/dtype-text dtype-elements)
@@ -20,13 +14,16 @@
                   expr-str->date/who expr-str->time/who expr-str-extract-groups/who
                   expr-str-json-decode/who expr-str-split-exact/who expr-str-split/who
                   expr-str-splitn/who)
+         (only-in polars/private/generic/core series? wrap-series)
+         (only-in polars/private/generic/operands series-through-expr)
          (only-in polars/private/resource utf-8-name/c)
+         (only-in (submod polars/private/series-ops internal) series-str-json-decode/who)
          polars/private/generic/expr-util)
 
 (define str-parse/c
-  (->* (col-expr/c)
+  (->* (column/c)
        (#:format (or/c #f utf-8-name/c) #:strict boolean? #:exact boolean? #:cache boolean?)
-       Expr-ptr?))
+       column-result/c))
 
 (define utc-zone-names '("UTC" "utc" "+00:00" "00:00"))
 
@@ -41,18 +38,33 @@
 
 (define json-decode-dtype/c (flat-named-contract 'json-decode-dtype/c json-decodable-dtype?))
 
-(provide str-to-lowercase str-to-uppercase
-         str-contains str-starts-with str-ends-with
-         str-strip-chars str-strip-prefix str-strip-suffix
-         str-replace str-replace-all
-         str-len-bytes str-len-chars str-head str-tail
-         str-find str-find-literal str-count-matches
-         (contract-out
+(define unary/c (-> column/c column-result/c))
+(define binary/c (-> column/c any/c column-result/c))
+(define replace/c (->* (column/c any/c any/c) (#:literal any/c) column-result/c))
+
+(provide (contract-out
+          [str-to-lowercase unary/c]
+          [str-to-uppercase unary/c]
+          [str-len-bytes unary/c]
+          [str-len-chars unary/c]
+          [str-contains binary/c]
+          [str-starts-with binary/c]
+          [str-ends-with binary/c]
+          [str-strip-chars (->* (column/c) (any/c) column-result/c)]
+          [str-strip-prefix binary/c]
+          [str-strip-suffix binary/c]
+          [str-replace replace/c]
+          [str-replace-all replace/c]
+          [str-head binary/c]
+          [str-tail binary/c]
+          [str-find (->* (column/c any/c) (#:strict any/c) column-result/c)]
+          [str-find-literal binary/c]
+          [str-count-matches (->* (column/c any/c) (#:literal any/c) column-result/c)]
           [str->date str-parse/c]
           [str->time str-parse/c]
-          [str-extract (->* (col-expr/c any/c) (#:group-index size/c) Expr-ptr?)]
-          [str-extract-groups (-> col-expr/c string? Expr-ptr?)]
-          [str-split (->i ([x col-expr/c] [by (or/c string? Expr-ptr?)])
+          [str-extract (->* (column/c any/c) (#:group-index size/c) column-result/c)]
+          [str-extract-groups (-> column/c string? column-result/c)]
+          [str-split (->i ([x column/c] [by (or/c string? Expr-ptr?)])
                           (#:inclusive [inclusive boolean?]
                            #:literal [literal boolean?]
                            #:strict [strict boolean?])
@@ -60,16 +72,27 @@
                           (or (unsupplied-arg? strict)
                               (and (not (unsupplied-arg? literal)) (not literal))
                               "#:strict applies to a regular expression; give #:literal #f")
-                          [result Expr-ptr?])]
-          [str-split-exact (->* (col-expr/c (or/c string? Expr-ptr?) field-count/c)
+                          [result column-result/c])]
+          [str-split-exact (->* (column/c (or/c string? Expr-ptr?) field-count/c)
                                 (#:inclusive boolean?)
-                                Expr-ptr?)]
-          [str-splitn (-> col-expr/c (or/c string? Expr-ptr?) field-count/c Expr-ptr?)]
-          [str-json-decode (-> col-expr/c json-decode-dtype/c Expr-ptr?)]
-          [str-slice (->* (col-expr/c (or/c Expr-ptr? int64/c))
+                                column-result/c)]
+          [str-splitn (-> column/c (or/c string? Expr-ptr?) field-count/c column-result/c)]
+          [str-json-decode
+           (->i ([x column/c])
+                ([dtype json-decode-dtype/c]
+                 #:infer-schema-length [rows (or/c #f positive-size/c)])
+                #:pre/desc (x dtype rows)
+                (cond
+                  [(not (unsupplied-arg? dtype))
+                   (or (unsupplied-arg? rows)
+                       "#:infer-schema-length infers a dtype; it takes none given")]
+                  [(series? x) #t]
+                  [else "an expression needs the dtype; only a series infers one"])
+                [result (x) (series-or-expr/c x series?)])]
+          [str-slice (->* (column/c (or/c Expr-ptr? int64/c))
                           ((or/c #f polars-null? Expr-ptr? nonnegative-int64/c))
-                          Expr-ptr?)]
-          [str->datetime (->* (col-expr/c)
+                          column-result/c)]
+          [str->datetime (->* (column/c)
                               (#:format (or/c #f utf-8-name/c)
                                #:unit time-unit/c
                                #:time-zone (or/c #f time-zone-name/c)
@@ -77,38 +100,30 @@
                                #:strict boolean?
                                #:exact boolean?
                                #:cache boolean?)
-                              Expr-ptr?)]))
+                              column-result/c)]))
 
-(define-expr-unop str-to-lowercase 'str-to-lowercase expr-str-to-lowercase)
-(define-expr-unop str-to-uppercase 'str-to-uppercase expr-str-to-uppercase)
-(define (str-contains x pattern)
-  (expr-str-contains (->col-expr 'str-contains x) (->expr/who 'str-contains pattern)))
-(define (str-starts-with x prefix)
-  (expr-str-starts-with (->col-expr 'str-starts-with x) (->expr/who 'str-starts-with prefix)))
-(define (str-ends-with x suffix)
-  (expr-str-ends-with (->col-expr 'str-ends-with x) (->expr/who 'str-ends-with suffix)))
+(define-column-unops
+  [str-to-lowercase expr-str-to-lowercase]
+  [str-to-uppercase expr-str-to-uppercase]
+  [str-len-bytes expr-str-len-bytes]
+  [str-len-chars expr-str-len-chars])
 
-;; strip whitespace (no chars) or the given chars from both ends; strip a fixed
-;; prefix / suffix.
-(define (str-strip-chars x [chars #f])
-  (expr-str-strip-chars (->col-expr 'str-strip-chars x)
-                        (and chars (->expr/who 'str-strip-chars chars))))
-(define (str-strip-prefix x prefix)
-  (expr-str-strip-prefix (->col-expr 'str-strip-prefix x) (->expr/who 'str-strip-prefix prefix)))
-(define (str-strip-suffix x suffix)
-  (expr-str-strip-suffix (->col-expr 'str-strip-suffix x) (->expr/who 'str-strip-suffix suffix)))
+(define-column-op (str-contains e pattern) (expr-str-contains e (->expr/who who pattern)))
+(define-column-op (str-starts-with e prefix) (expr-str-starts-with e (->expr/who who prefix)))
+(define-column-op (str-ends-with e suffix) (expr-str-ends-with e (->expr/who who suffix)))
 
-;; regex replace (first / all matches); `#:literal #t` treats pattern as plain
-;; text.  `str-extract` returns the `#:group-index` capture group (default 1).
-(define (str-replace x pat value #:literal [literal #f])
-  (expr-str-replace (->col-expr 'str-replace x) (->expr/who 'str-replace pat)
-                    (->expr/who 'str-replace value) #:literal literal))
-(define (str-replace-all x pat value #:literal [literal #f])
-  (expr-str-replace-all (->col-expr 'str-replace-all x) (->expr/who 'str-replace-all pat)
-                        (->expr/who 'str-replace-all value) #:literal literal))
-(define (str-extract x pat #:group-index [group-index 1])
-  (expr-str-extract (->col-expr 'str-extract x) (->expr/who 'str-extract pat)
-                    #:group-index group-index))
+(define-column-op (str-strip-chars e [chars #f])
+  (expr-str-strip-chars e (and chars (->expr/who who chars))))
+(define-column-op (str-strip-prefix e prefix) (expr-str-strip-prefix e (->expr/who who prefix)))
+(define-column-op (str-strip-suffix e suffix) (expr-str-strip-suffix e (->expr/who who suffix)))
+
+(define-column-op (str-replace e pat value #:literal [literal #f])
+  (expr-str-replace e (->expr/who who pat) (->expr/who who value) #:literal literal))
+(define-column-op (str-replace-all e pat value #:literal [literal #f])
+  (expr-str-replace-all e (->expr/who who pat) (->expr/who who value) #:literal literal))
+
+(define-column-op (str-extract e pat #:group-index [group-index 1])
+  (expr-str-extract e (->expr/who who pat) #:group-index group-index))
 
 (define-column-op (str-extract-groups e pattern)
   (expr-str-extract-groups/who who e pattern))
@@ -123,43 +138,35 @@
 (define-column-op (str-splitn e by n)
   (expr-str-splitn/who who e (->expr/who who by) n))
 
-(define-column-op (str-json-decode e dtype)
+(define ((json-decoded-series dtype rows) who s build)
+  (if dtype
+      (series-through-expr who s build)
+      (wrap-series (series-str-json-decode/who who s (and rows #t) (or rows 0)))))
+
+(define-column-op (str-json-decode e [dtype #f] #:infer-schema-length [rows 100])
+  #:series (json-decoded-series dtype rows)
   (expr-str-json-decode/who who e (dtype-spec->text dtype)))
 
-;; byte / char length; substring by (offset length); first / last n chars.
-;; These are the .str-namespaced analogues of the row-level slice / head / tail.
-(define-expr-unop str-len-bytes 'str-len-bytes expr-str-len-bytes)
-(define-expr-unop str-len-chars 'str-len-chars expr-str-len-chars)
-(define (str-slice x offset [length #f])
-  (expr-str-slice (->col-expr 'str-slice x) offset length))
-(define (str-head x n) (expr-str-head (->col-expr 'str-head x) (->expr/who 'str-head n)))
-(define (str-tail x n) (expr-str-tail (->col-expr 'str-tail x) (->expr/who 'str-tail n)))
+(define-column-op (str-slice e offset [length #f]) (expr-str-slice e offset length))
+(define-column-op (str-head e n) (expr-str-head e (->expr/who who n)))
+(define-column-op (str-tail e n) (expr-str-tail e (->expr/who who n)))
 
-;; find a regex (`#:strict` raises on invalid pattern) / a literal substring;
-;; count matches (`#:literal #t` counts a plain substring instead of a regex).
-(define (str-find x pat #:strict [strict #t])
-  (expr-str-find (->col-expr 'str-find x) (->expr/who 'str-find pat) #:strict strict))
-(define (str-find-literal x pat)
-  (expr-str-find-literal (->col-expr 'str-find-literal x) (->expr/who 'str-find-literal pat)))
-(define (str-count-matches x pat #:literal [literal #f])
-  (expr-str-count-matches (->col-expr 'str-count-matches x) (->expr/who 'str-count-matches pat)
-                          #:literal literal))
+(define-column-op (str-find e pat #:strict [strict #t])
+  (expr-str-find e (->expr/who who pat) #:strict strict))
+(define-column-op (str-find-literal e pat) (expr-str-find-literal e (->expr/who who pat)))
+(define-column-op (str-count-matches e pat #:literal [literal #f])
+  (expr-str-count-matches e (->expr/who who pat) #:literal literal))
 
-;; parse strings to Date / Datetime / Time.  #:strict #f turns unparseable
-;; values into null instead of raising; #:format is a chrono strptime pattern
-;; (inferred when omitted); #:exact #f allows surrounding text;
-;; str->datetime also takes #:unit ('milliseconds | 'microseconds | 'nanoseconds).
-(define (str->date x #:format [format #f] #:strict [strict #t]
-                   #:exact [exact #t] #:cache [cache #t])
-  (expr-str->date/who 'str->date (->col-expr 'str->date x) format strict exact cache))
-(define (str->datetime x #:format [format #f] #:unit [unit 'microseconds]
-                       #:time-zone [time-zone #f] #:ambiguous [ambiguous 'raise]
-                       #:strict [strict #t] #:exact [exact #t] #:cache [cache #t])
-  (parse-datetime 'str->datetime (->col-expr 'str->datetime x)
-                  format unit time-zone ambiguous strict exact cache))
-(define (str->time x #:format [format #f] #:strict [strict #t]
-                   #:exact [exact #t] #:cache [cache #t])
-  (expr-str->time/who 'str->time (->col-expr 'str->time x) format strict exact cache))
+(define-column-op (str->date e #:format [format #f] #:strict [strict #t]
+                             #:exact [exact #t] #:cache [cache #t])
+  (expr-str->date/who who e format strict exact cache))
+(define-column-op (str->datetime e #:format [format #f] #:unit [unit 'microseconds]
+                                 #:time-zone [time-zone #f] #:ambiguous [ambiguous 'raise]
+                                 #:strict [strict #t] #:exact [exact #t] #:cache [cache #t])
+  (parse-datetime who e format unit time-zone ambiguous strict exact cache))
+(define-column-op (str->time e #:format [format #f] #:strict [strict #t]
+                             #:exact [exact #t] #:cache [cache #t])
+  (expr-str->time/who who e format strict exact cache))
 
 (module+ internal
   (provide str->datetime str-extract str-slice))

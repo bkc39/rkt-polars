@@ -7,7 +7,6 @@
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? series?)
          (only-in polars/private/generic/expr-util col-expr/c define-column-op series-or-expr/c)
-         (only-in polars/private/generic/operands series-through-expr)
          (only-in polars/private/generic/reshape collect-frame)
          (only-in polars/private/resource with-release))
 
@@ -42,9 +41,7 @@
   (expr-value-counts/who who e sort parallel (count-name name normalize) normalize))
 
 (define-column-op (rle e)
-  #:series series-through-expr
   (expr-rle/who who e))
 
 (define-column-op (rle-id e)
-  #:series series-through-expr
   (expr-rle-id/who who e))

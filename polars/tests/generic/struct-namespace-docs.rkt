@@ -24,6 +24,9 @@
                   [(select people (struct-field "person" #rx"^n"))
                    (("name" string ("Ann" "Bob" ,N)))]
                   [(struct-unnest (ref people "person")) ,person-columns]
+                  [(struct-field (ref people "person") "name")
+                   (("name" string ("Ann" "Bob" ,N)))]
+                  [(struct-field (ref people "person") -1) (("name" string ("Ann" "Bob" ,N)))]
                   [(select people (struct-rename-fields "person" '("years" "who")))
                    (("person" (struct ("years" int64) ("who" string))
                               (,(hash "years" 31 "who" "Ann") ,(hash "years" N "who" "Bob") ,N)))]

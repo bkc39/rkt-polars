@@ -25,7 +25,7 @@
                     columns-of contract-refusal-checker recorded-columns refusal-checker)
            (only-in polars/tests/generic/str-nested-table cases deviations fixtures recorded run)
            (only-in polars/tests/generic/nested-gen build-leaves generated-cases)
-           (only-in polars/tests/test-helpers arity-refused-by drops-once raised-by))
+           (only-in polars/tests/test-helpers drops-once raised-by))
 
   (define N polars-null)
 
@@ -323,7 +323,6 @@
                 '([(str-split "s" 1) "(or/c string? Expr-ptr?)"]
                   [(str-split "s" 's) "(or/c string? Expr-ptr?)"]
                   [(str-split "s" polars-null) "(or/c string? Expr-ptr?)"]
-                  [(str-split (ref words "s") " ") "col-expr/c"]
                   [(str-split 5 " ") "col-expr/c"]
                   [(str-split "s" " " #:inclusive 1) "boolean?"]
                   [(str-split "s" " " #:strict #f) "#:strict applies to a regular expression"]
@@ -334,7 +333,6 @@
                   [(str-split-exact "s" " " 1025) "field-count/c"]
                   [(str-split-exact "s" 1 1) "(or/c string? Expr-ptr?)"]
                   [(str-split-exact "s" " " 1 #:inclusive 'yes) "boolean?"]
-                  [(str-split-exact (ref words "s") " " 1) "col-expr/c"]
                   [(str-splitn "s" " " -1) "field-count/c"]
                   [(str-splitn "s" " " 1.5) "field-count/c"]
                   [(str-splitn "s" " " 1025) "field-count/c"]
@@ -356,9 +354,8 @@
                    "json-decode-dtype/c"]
                   [(str-json-decode "j" '(struct [t (datetime nanoseconds "GMT")]))
                    "json-decode-dtype/c"]
-                  [(str-json-decode (ref objs "j") 'i64) "col-expr/c"]))])
-      (apply check-contract-refused row))
-    (check-exn (arity-refused-by 'str-json-decode) (lambda () (run '(str-json-decode "j")))))
+                  [(str-json-decode "j") "an expression needs the dtype"]))])
+      (apply check-contract-refused row)))
 
   (test-case "L14: a refusal at run time names the verb that ran the plan"
     (for ([row (in-list

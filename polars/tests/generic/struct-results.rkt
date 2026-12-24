@@ -397,7 +397,7 @@
                   [(rle-id 5) "(or/c series? col-expr/c)"]
                   [(rle (lazy ints)) "(or/c series? col-expr/c)"]
                   [(str-extract-groups 5 "(a)") "col-expr/c"]
-                  [(str-extract-groups (ref votes "url") "(a)") "col-expr/c"]
+                  [(str-extract-groups (lazy votes) "(a)") "(or/c series? col-expr/c)"]
                   [(str-extract-groups "url" #rx"(a)") "string?"]
                   [(str-extract-groups "url" (col "p")) "string?"]
                   [(list->struct "n") "needs #:fields as a list of names, or #:upper-bound"]
@@ -413,7 +413,7 @@
                   [(list->struct "n" #:fields number->string #:upper-bound 1025) "field-count/c"]
                   [(list->struct "n" #:fields (lambda () "a") #:upper-bound 1) "1"]
                   [(list->struct "n" #:fields (lambda (i) i) #:upper-bound 2) "string?"]
-                  [(list->struct (ref ns "n") #:fields '("a")) "col-expr/c"]
+                  [(list->struct (lazy ns) #:fields '("a")) "(or/c series? col-expr/c)"]
                   [(list->struct 5 #:fields '("a")) "col-expr/c"]))])
       (apply check-contract-refusal row)))
 

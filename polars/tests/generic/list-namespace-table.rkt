@@ -48,6 +48,10 @@
     [all-null-first (vstack (dataframe [v (list polars-null polars-null) #:dtype '(list i64)]
                                        [n '(1 2)])
                             (dataframe [v '((1 2 3) (4 5 6))] [n '(1 2)]))]
+    [singles (dataframe [v (list '(1) (list polars-null) polars-null)])]
+    [empty-first (dataframe [v '(() (1))])]
+    [short (dataframe [v '((1 2) (1 2 3 5))])]
+    [no-lists (dataframe [v (list polars-null polars-null) #:dtype '(list u32)])]
     [keyed (dataframe [g '("a" "b" "a")] [v (list '(2 1) '(3) (list polars-null 4))])]))
 
 (define (case-name name frame [suffix ""])
@@ -65,7 +69,12 @@
      [mean main floats dates nulls no-rows deep]
      [min main floats dates nulls no-rows]
      [max main floats dates nulls no-rows]
-     [n-unique main floats dates nulls no-rows deep])))
+     [n-unique main floats dates nulls no-rows deep]
+     [median main floats dates nulls no-rows deep]
+     [arg-min main floats dates nulls no-rows deep]
+     [arg-max main floats dates nulls no-rows deep]
+     [std main floats dates]
+     [var main floats])))
 
 (define selection-cases
   '([sum-bool (select bools (list-sum "b"))]
@@ -219,10 +228,70 @@
                                "named columns are not allowed in `eval` functions"]
     [eval-nested-flat-raises (select main (list-eval "v" (list-eval (element) (element))))
                              "list.eval operation not supported for dtype `i64`"]
+    [std-ddof-0 (select main (list-std "v" #:ddof 0))]
+    [var-ddof-0 (select main (list-var "v" #:ddof 0))]
+    [std-ddof-4 (select main (list-std "v" #:ddof 4))]
+    [std-ddof-0-one-null (select singles (list-std "v" #:ddof 0))]
+    [agg-std-ddof-0-one-null (select singles (list-agg "v" (std (element) #:ddof 0)))]
+    [std-int8 (select small (list-std "a"))]
+    [std-float32 (select small (list-std "f"))]
+    [var-dates-raises (select dates (list-var "v")) "variance of type date is not supported"]
+    [arg-min-enum (select enums (list-arg-min "v"))]
+    [arg-max-enum (select enums (list-arg-max "v"))]
+    [arg-min-strings (select tags (list-arg-min "t"))]
+    [arg-max-strings (select tags (list-arg-max "t"))]
+    [arg-min-categorical (select cats (list-arg-min "v"))]
+    [shift-default (select main (list-shift "v"))]
+    [shift-minus-1 (select main (list-shift "v" -1))]
+    [shift-0 (select main (list-shift "v" 0))]
+    [shift-100 (select main (list-shift "v" 100))]
+    [shift-column (select main (list-shift "v" "n"))]
+    [shift-negative-column (select main (list-shift "v" "i"))]
+    [shift-null (select main (list-shift "v" (cast (lit polars-null) 'i64)))]
+    [shift-length-raises (select main (list-shift "v" (head (col "i") 2)))
+                         "arguments for `list.shift` have different lengths (4 != 2)"]
+    [shift-strings (select tags (list-shift "t"))]
+    [diff-default (select main (list-diff "v"))]
+    [diff-drop (select main (list-diff "v" #:null-behavior 'drop))]
+    [diff-2 (select main (list-diff "v" #:n 2))]
+    [diff-minus-1 (select main (list-diff "v" #:n -1))]
+    [diff-0 (select main (list-diff "v" #:n 0))]
+    [diff-dates (select dates (list-diff "v"))]
+    [diff-uint32 (select small (list-diff "u"))]
+    [diff-strings-raises (select tags (list-diff "t"))
+                         "sub operation not supported for dtypes `str` and `str`"]
+    [diff-enum-raises (select enums (list-diff "v"))
+                      "`subtract` operation not supported for dtype `enum`"]
+    [item-raises (select main (list-item "v"))
+                 "aggregation 'item' expected a single value, got 4 values"]
+    [item-allow-empty-raises (select main (list-item "v" #:allow-empty #t))
+                             "expected no or a single value, got 4 values"]
+    [item-singletons (select singles (list-item "v"))]
+    [item-empty-raises (select empty-first (list-item "v")) "expected a single value, got none"]
+    [item-empty-allowed (select empty-first (list-item "v" #:allow-empty #t))]
+    [filter-greater (select main (list-filter "v" (> (element) 1)))]
+    [filter-not-null (select main (list-filter "v" (is-not-null (element))))]
+    [filter-true (select main (list-filter "v" (lit #t)))]
+    [filter-false (select main (list-filter "v" (lit #f)))]
+    [filter-equals-max (select main (list-filter "v" (= (element) (max (element)))))]
+    [filter-integer-raises (select main (list-filter "v" (element)))
+                           "invalid series dtype: expected `Boolean`, got `i64`"]
+    [filter-column-raises (select main (list-filter "v" (col "k")))
+                          "named columns are not allowed in `eval` functions"]
+    [agg-min-element (select main (list-agg "v" (min (element))))]
+    [agg-sum-element (select main (list-agg "v" (sum (element))))]
+    [agg-min-plus-max (select main (list-agg "v" (+ (min (element)) (max (element)))))]
+    [agg-element (select main (list-agg "v" (element)))]
+    [agg-when (select main (list-agg "v" (~> (when (> (sum (element)) 5))
+                                             (then "big")
+                                             (otherwise "small"))))]
     [over-len (select keyed (over (list-len "v") "g"))]
     [over-sum (select keyed (over (list-sum "v") "g"))]
     [over-sort (select keyed (over (list-sort "v") "g"))]
-    [over-eval (select keyed (over (list-eval "v" (* (element) 2)) "g"))]))
+    [over-eval (select keyed (over (list-eval "v" (* (element) 2)) "g"))]
+    [over-median (select keyed (over (list-median "v") "g"))]
+    [over-shift (select keyed (over (list-shift "v") "g"))]
+    [over-agg (select keyed (over (list-agg "v" (sum (element))) "g"))]))
 
 (define list-functions
   '([len (list-len "v") not-list]
@@ -245,7 +314,17 @@
     [unique (list-unique "v") no-eval]
     [drop-nulls (list-drop-nulls "v") no-eval]
     [join (list-join "v" "-") no-join]
-    [eval (list-eval "v" (element)) no-eval]))
+    [eval (list-eval "v" (element)) no-eval]
+    [median (list-median "v") flat-sum]
+    [std (list-std "v") not-list]
+    [var (list-var "v") not-list]
+    [arg-min (list-arg-min "v") not-list]
+    [arg-max (list-arg-max "v") not-list]
+    [shift (list-shift "v") not-list]
+    [diff (list-diff "v") no-diff]
+    [item (list-item "v") no-agg]
+    [agg (list-agg "v" (min (element))) no-agg]
+    [filter (list-filter "v" (> (element) 1)) no-eval]))
 
 (define (wrong-dtype-text reason frame)
   (match* (reason frame)
@@ -255,6 +334,7 @@
     [('flat-sum 'arrays) "invalid series dtype: expected `List`, got `array[i64, 2]`"]
     [('no-agg _) "list.agg operation not supported for dtype `"]
     [('no-eval _) "list.eval operation not supported for dtype `"]
+    [('no-diff _) "list.diff operation not supported for dtype `"]
     [('no-join _) "attempted list to_struct on non-list dtype: "]))
 
 (define wrong-dtype-cases
@@ -270,6 +350,11 @@
     [agg-sum (sort (agg (group-by keyed "g") (list-sum "v")) "g")]
     [agg-sort (sort (agg (group-by keyed "g") (list-sort "v")) "g")]
     [agg-eval (sort (agg (group-by keyed "g") (list-eval "v" (* (element) 2))) "g")]
+    [agg-median (sort (agg (group-by keyed "g") (list-median "v")) "g")]
+    [agg-shift (sort (agg (group-by keyed "g") (list-shift "v")) "g")]
+    [agg-agg (sort (agg (group-by keyed "g") (list-agg "v" (sum (element)))) "g")]
+    [agg-filter (sort (agg (group-by keyed "g") (list-filter "v" (> (element) 1))) "g")]
+    [agg-diff (sort (agg (group-by keyed "g") (list-diff "v")) "g")]
     [filter-len (filter main (> (list-len "v") 1))]
     [filter-sum (filter main (> (list-sum "v") 1))]
     [filter-sort (filter main (= (list-first (list-sort "v")) 2))]

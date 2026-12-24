@@ -21,7 +21,7 @@
          (only-in scribble/reader read-inside)
          syntax/parse/define)
 
-(provide apply-keywords arity-refused-by contains-all? contract-refused-by contract-violation-of
+(provide apply-keywords contains-all? contract-refused-by contract-violation-of
          drops-during drops-once explain-failure gzip-file keyword-rejected? make-moment
          make-native-package! message-of
          module-text native-package-main not-utf-8-expected not-utf-8-names polars-dir
@@ -113,10 +113,6 @@
 (define ((contract-refused-by who . parts) e)
   (and ((contract-violation-of who) e)
        (contains-all? (exn-message e) (cons "blaming: top-level" parts))))
-
-(define ((arity-refused-by who) e)
-  (and (exn:fail:contract:arity? e)
-       (regexp-match? (who-prefix who) (exn-message e))))
 
 (define (who-prefix who)
   (string-append "^" (regexp-quote (format "~a: " who))))
