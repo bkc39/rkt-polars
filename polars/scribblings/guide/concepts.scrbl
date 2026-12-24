@@ -99,7 +99,7 @@ Dtype spellings accepted by @racket[series]' @racket[#:dtype]:
         (list @racket['(list i64)] "List")
         (list @racket['(array f64 2)] "Array")
         (list @racket['(struct [a i64] ["b c" str])] "Struct")
-        (list "—" "Decimal, Binary"))]
+        (list "—" @elem{Decimal, Binary (@racket[cast] to @racket['(decimal 10 2)], @racket['binary])}))]
 
 @racket[series] builds the temporal dtypes from gregor @tt{date}, @tt{time},
 @tt{datetime}, @tt{moment} and @tt{period} values, and infers them from those
@@ -115,8 +115,13 @@ A list, vector or hash element makes a List, Array or Struct column; see
 ]
 
 Categorical and Enum values read back as symbols (@secref["ref-categorical"]).
-A Decimal column, read from Parquet, has dtype @racket['(decimal precision scale)]
-and exact rational values, but no @racket[#:dtype] spelling.
+A Decimal column has dtype @racket['(decimal precision scale)] and exact
+rational values. Read one from Parquet, decode one with
+@racket[str-json-decode], or cast strings; @racket[series] does not build one.
+
+@examples[#:eval ev #:label #f
+(series->list (cast (series '("19.99" "0.01")) '(decimal 10 2)))
+]
 
 Long spellings (@racket['int32], @racket['float64], @racket['string], …)
 are accepted too. Values that mix ints and floats promote to

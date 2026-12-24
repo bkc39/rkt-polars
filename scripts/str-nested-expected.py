@@ -74,6 +74,26 @@ FRAMES = {
     "nul-list": texts("[1\x002,3]"),
     "zulu-stamps": texts('"2024-01-02T03:04:05Z"'),
     "durations": texts("1000", "-5"),
+    "sizes": texts("[1,2]", None, "null", "[3,null]"),
+    "short": texts("[1,2]", "[1]"),
+    "long": texts("[1,2]", "[1,2,3]"),
+    "balanced": texts("[1]", "[1,2,3]"),
+    "widthless": texts("[]", None),
+    "one": texts("1"),
+    "grids": texts("[[1,2],[3,4]]", None, "[null,[5,6]]"),
+    "grid-lists": texts("[[1,2],[3,4]]", "[]", None, "[null]"),
+    "ragged": texts("[[1,2],[3]]", "[null,[]]", None),
+    "sized": texts('{"a":[1,2],"b":1}', None, '{"a":null}', '{"b":2}'),
+    "all-null": texts(None, None),
+    "halves": texts("1.255", "1.245", "1.235", "-1.255"),
+    "number-forms": texts("1", "-2", "1e2", "1.5e-1", None, "null"),
+    "quoted-decimals": texts('"1.25"', '"1.255"'),
+    "wide-integers": texts("9007199254740993", str(2**63), str(2**64)),
+    "word": texts('"x"'),
+    "truth": texts("true"),
+    "five-digits": texts("12345"),
+    "price-pair": texts("[1.25,2]"),
+    "wide-floats": texts("1234.5", "12345.0"),
 }
 FRAMES["stacked"] = pl.concat([frame("s", ["a b"]), frame("s", ["c", None])], rechunk=False)
 FRAMES["json-stacked"] = pl.concat([texts("1"), texts("2", None)], rechunk=False)
@@ -83,6 +103,15 @@ J = pl.col("j").str
 BY = pl.col("by")
 A = pl.Struct({"a": I64})
 AB = pl.Struct({"a": I64, "b": I64})
+PAIR = pl.Array(I64, 2)
+MONEY = pl.Decimal(10, 2)
+
+
+def via_lists(lists, arrays):
+    return J.json_decode(lists).cast(arrays)
+
+
+LISTS = pl.List(pl.List(I64))
 
 SELECTIONS = [
     ("split-space", "words", S.split(" ")),
@@ -144,7 +173,7 @@ SELECTIONS = [
     ("jd-date", "dates", J.json_decode(pl.Date)),
     ("jd-datetime", "stamps", J.json_decode(pl.Datetime("us"))),
     ("jd-time", "times", J.json_decode(pl.Time)),
-    ("jd-decimal", "decimals", J.json_decode(pl.Decimal(10, 2))),
+    ("jd-decimal", "decimals", J.json_decode(MONEY)),
     ("jd-categorical", "labels", J.json_decode(pl.Categorical)),
     ("jd-categorical-field", "labelled", J.json_decode(pl.Struct({"a": pl.Categorical}))),
     ("jd-enum-miss-raises", "labels", J.json_decode(pl.Enum(["a"]))),
@@ -177,6 +206,28 @@ SELECTIONS = [
     ("jd-nul-in-number-raises", "nul-number", J.json_decode(I64)),
     ("jd-nul-in-bool-raises", "nul-bool", J.json_decode(pl.Boolean)),
     ("jd-nul-in-list-raises", "nul-list", J.json_decode(pl.List(I64))),
+    ("jd-array", "sizes", via_lists(pl.List(I64), PAIR)),
+    ("jd-array-short-raises", "short", via_lists(pl.List(I64), PAIR)),
+    ("jd-array-long-raises", "long", via_lists(pl.List(I64), PAIR)),
+    ("jd-array-balanced-raises", "balanced", via_lists(pl.List(I64), PAIR)),
+    ("jd-array-width-0", "widthless", via_lists(pl.List(I64), pl.Array(I64, 0))),
+    ("jd-array-scalar", "one", via_lists(pl.List(I64), pl.Array(I64, 1))),
+    ("jd-array-of-array", "grids", via_lists(LISTS, pl.Array(PAIR, 2))),
+    ("jd-list-of-array", "grid-lists", via_lists(LISTS, pl.List(PAIR))),
+    ("jd-array-of-list", "ragged", via_lists(LISTS, pl.Array(pl.List(I64), 2))),
+    ("jd-struct-of-array", "sized",
+     via_lists(pl.Struct({"a": pl.List(I64), "b": I64}), pl.Struct({"a": PAIR, "b": I64}))),
+    ("jd-array-no-rows", "no-json", via_lists(pl.List(I64), PAIR)),
+    ("jd-array-all-null", "all-null", via_lists(pl.List(I64), PAIR)),
+    ("jd-decimal-rounds", "halves", J.json_decode(MONEY)),
+    ("jd-decimal-forms", "number-forms", J.json_decode(MONEY)),
+    ("jd-decimal-text", "quoted-decimals", J.json_decode(MONEY)),
+    ("jd-decimal-integers", "wide-integers", J.json_decode(pl.Decimal(38, 0))),
+    ("jd-decimal-word-raises", "word", J.json_decode(MONEY)),
+    ("jd-decimal-bool-raises", "truth", J.json_decode(MONEY)),
+    ("jd-decimal-overflow-raises", "five-digits", J.json_decode(pl.Decimal(5, 2))),
+    ("jd-array-of-decimal", "price-pair", via_lists(pl.List(MONEY), pl.Array(MONEY, 2))),
+    ("jd-decimal-float-overflow", "wide-floats", J.json_decode(pl.Decimal(5, 2))),
 ]
 
 

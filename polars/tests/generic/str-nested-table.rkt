@@ -59,7 +59,28 @@
     [nul-bool (dataframe [j '("true\u0000false" "true")])]
     [nul-list (dataframe [j '("[1\u00002,3]")])]
     [zulu-stamps (dataframe [j '("\"2024-01-02T03:04:05Z\"")])]
-    [durations (dataframe [j '("1000" "-5")])]))
+    [durations (dataframe [j '("1000" "-5")])]
+    [sizes (dataframe [j (list "[1,2]" N "null" "[3,null]")])]
+    [short (dataframe [j '("[1,2]" "[1]")])]
+    [long (dataframe [j '("[1,2]" "[1,2,3]")])]
+    [balanced (dataframe [j '("[1]" "[1,2,3]")])]
+    [widthless (dataframe [j (list "[]" N)])]
+    [one (dataframe [j '("1")])]
+    [grids (dataframe [j (list "[[1,2],[3,4]]" N "[null,[5,6]]")])]
+    [grid-lists (dataframe [j (list "[[1,2],[3,4]]" "[]" N "[null]")])]
+    [ragged (dataframe [j (list "[[1,2],[3]]" "[null,[]]" N)])]
+    [sized (dataframe [j (list "{\"a\":[1,2],\"b\":1}" N "{\"a\":null}" "{\"b\":2}")])]
+    [all-null (dataframe [j (list N N) #:dtype 'str])]
+    [halves (dataframe [j '("1.255" "1.245" "1.235" "-1.255")])]
+    [number-forms (dataframe [j (list "1" "-2" "1e2" "1.5e-1" N "null")])]
+    [quoted-decimals (dataframe [j '("\"1.25\"" "\"1.255\"")])]
+    [wide-integers
+     (dataframe [j '("9007199254740993" "9223372036854775808" "18446744073709551616")])]
+    [word (dataframe [j '("\"x\"")])]
+    [truth (dataframe [j '("true")])]
+    [five-digits (dataframe [j '("12345")])]
+    [price-pair (dataframe [j '("[1.25,2]")])]
+    [wide-floats (dataframe [j '("1234.5" "12345.0")])]))
 
 (define cases
   '([split-space (select words (str-split "s" " "))]
@@ -124,8 +145,7 @@
     [jd-date (select dates (str-json-decode "j" 'date))]
     [jd-datetime (select stamps (str-json-decode "j" '(datetime microseconds)))]
     [jd-time (select times (str-json-decode "j" 'time))]
-    [jd-decimal (select decimals (str-json-decode "j" '(decimal 10 2))) "json-decode-dtype/c"
-                str-json-decode]
+    [jd-decimal (select decimals (str-json-decode "j" '(decimal 10 2)))]
     [jd-categorical (select labels (str-json-decode "j" 'categorical))]
     [jd-categorical-field (select labelled (str-json-decode "j" '(struct [a categorical])))]
     [jd-enum-miss-raises (select labels (str-json-decode "j" '(enum a)))
@@ -171,12 +191,41 @@
                            "row 0 is not a single JSON value"]
     [jd-nul-in-list-raises (select nul-list (str-json-decode "j" '(list i64)))
                            "row 0 is not a single JSON value"]
+    [jd-array (select sizes (str-json-decode "j" '(array i64 2)))]
+    [jd-array-short-raises (select short (str-json-decode "j" '(array i64 2)))
+                           "not all elements have the specified width 2"]
+    [jd-array-long-raises (select long (str-json-decode "j" '(array i64 2)))
+                          "not all elements have the specified width 2"]
+    [jd-array-balanced-raises (select balanced (str-json-decode "j" '(array i64 2)))
+                              "not all elements have the specified width 2"]
+    [jd-array-width-0 (select widthless (str-json-decode "j" '(array i64 0)))]
+    [jd-array-scalar (select one (str-json-decode "j" '(array i64 1)))]
+    [jd-array-of-array (select grids (str-json-decode "j" '(array (array i64 2) 2)))]
+    [jd-list-of-array (select grid-lists (str-json-decode "j" '(list (array i64 2))))]
+    [jd-array-of-list (select ragged (str-json-decode "j" '(array (list i64) 2)))]
+    [jd-struct-of-array
+     (select sized (str-json-decode "j" '(struct [a (array i64 2)] [b i64])))]
+    [jd-array-no-rows (select no-json (str-json-decode "j" '(array i64 2)))]
+    [jd-array-all-null (select all-null (str-json-decode "j" '(array i64 2)))]
+    [jd-decimal-rounds (select halves (str-json-decode "j" '(decimal 10 2)))]
+    [jd-decimal-forms (select number-forms (str-json-decode "j" '(decimal 10 2)))]
+    [jd-decimal-text (select quoted-decimals (str-json-decode "j" '(decimal 10 2)))]
+    [jd-decimal-integers (select wide-integers (str-json-decode "j" '(decimal 38 0)))]
+    [jd-decimal-word-raises (select word (str-json-decode "j" '(decimal 10 2)))
+                            "error deserializing value"]
+    [jd-decimal-bool-raises (select truth (str-json-decode "j" '(decimal 10 2)))
+                            "error deserializing value"]
+    [jd-decimal-overflow-raises (select five-digits (str-json-decode "j" '(decimal 5 2)))
+                                "error deserializing value"]
+    [jd-array-of-decimal (select price-pair (str-json-decode "j" '(array (decimal 10 2) 2)))]
+    [jd-decimal-float-overflow (select wide-floats (str-json-decode "j" '(decimal 5 2)))
+                               "error deserializing"]
     [split-in-agg (sort (agg (group-by keyed "g") (str-split "s" " ")) "g")]
     [exact-unnest (unnest (select words (str-split-exact "s" " " 1)) "s")]
     [jd-in-agg (sort (agg (group-by json-keyed "g") (str-json-decode "j" 'i64)) "g")]))
 
 (define deviations
-  '([jd-decimal (("j" (decimal 10 2) (5/4)))]
+  '([jd-decimal-float-overflow (("j" (decimal 5 2) (2469/2 12345)))]
     [jd-blank-row (("j" int64 ()))]
     [jd-comma-row (("j" int64 (1 2 3)))]
     [jd-torn-rows (("j" string ("a,b")))]
