@@ -27,9 +27,6 @@
        (#:format (or/c #f utf-8-name/c) #:strict boolean? #:exact boolean? #:cache boolean?)
        Expr-ptr?))
 
-(define split-count/c
-  (flat-named-contract 'split-count/c (integer-in 0 1024)))
-
 (define utc-zone-names '("UTC" "utc" "+00:00" "00:00"))
 
 (define (json-decodable-element? d)
@@ -63,10 +60,10 @@
                               (and (not (unsupplied-arg? literal)) (not literal))
                               "#:strict applies to a regular expression; give #:literal #f")
                           [result Expr-ptr?])]
-          [str-split-exact (->* (col-expr/c (or/c string? Expr-ptr?) split-count/c)
+          [str-split-exact (->* (col-expr/c (or/c string? Expr-ptr?) field-count/c)
                                 (#:inclusive boolean?)
                                 Expr-ptr?)]
-          [str-splitn (-> col-expr/c (or/c string? Expr-ptr?) split-count/c Expr-ptr?)]
+          [str-splitn (-> col-expr/c (or/c string? Expr-ptr?) field-count/c Expr-ptr?)]
           [str-json-decode (-> col-expr/c json-decode-dtype/c Expr-ptr?)]
           [str-slice (->* (col-expr/c (or/c Expr-ptr? int64/c))
                           ((or/c #f polars-null? Expr-ptr? nonnegative-int64/c))

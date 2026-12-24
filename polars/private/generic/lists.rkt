@@ -10,7 +10,8 @@
          (only-in polars/private/expr Expr-ptr? expr-drop-nulls expr-lit-i64)
          (submod polars/private/expr-list internal)
          (only-in polars/private/generic/expr-util
-                  ->col-expr ->operand-expr col-expr/c define-column-op field-names/c)
+                  ->col-expr ->operand-expr col-expr/c define-column-op field-count/c
+                  field-names/c)
          (only-in polars/private/generic/nested-namespace
                   define-nested-namespace eval-elements slice-bounds))
 
@@ -24,7 +25,7 @@
           [list->struct
            (->i ([x col-expr/c])
                 (#:fields [fields (or/c #f field-names/c (-> exact-nonnegative-integer? string?))]
-                 #:upper-bound [upper-bound (or/c #f size/c)])
+                 #:upper-bound [upper-bound (or/c #f field-count/c)])
                 #:pre/desc (fields upper-bound)
                 (let ([bounded? (and (not (unsupplied-arg? upper-bound)) upper-bound #t)])
                   (cond
