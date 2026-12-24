@@ -423,7 +423,8 @@ total
   A number keeps the leaf dtype, as beside a flat column, where Python
   widens it to Int32 or Float64. Eagerly, @racket[+], @racket[-] or
   @racket[*] of an integer the leaf dtype cannot hold raises unless every
-  result fits, as beside a flat series.
+  result fits, as beside a flat series. A result past the leaf dtype wraps,
+  as it does there.
 
   A Struct series or column combines with another, field by position.
   @racket[/] is true division, as Python's is: every field of the quotient is

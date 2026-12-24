@@ -16,7 +16,8 @@ import zoneinfo
 import polars as pl
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from rktd import Sym, datum, outcome
+from operand_ops import OPS, floordiv, row, write_record
+from rktd import Sym, outcome
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "polars" / "scribblings" / "data"
@@ -73,32 +74,6 @@ def integer_like(v):
     return v is None or isinstance(v, int)
 
 
-def truediv(a, b):
-    return a / b
-
-
-def floordiv(a, b):
-    return a // b
-
-
-OPS = [
-    ("+", lambda a, b: a + b),
-    ("-", lambda a, b: a - b),
-    ("*", lambda a, b: a * b),
-    ("/", truediv),
-    ("mod", lambda a, b: a % b),
-    ("=", lambda a, b: a == b),
-    ("!=", lambda a, b: a != b),
-    ("<", lambda a, b: a < b),
-    (">", lambda a, b: a > b),
-    ("<=", lambda a, b: a <= b),
-    (">=", lambda a, b: a >= b),
-    ("and", lambda a, b: a & b),
-    ("or", lambda a, b: a | b),
-    ("xor", lambda a, b: a ^ b),
-]
-
-
 def forms(op, f, s, v, side):
     """The eager outcome first, then each other form that gives another."""
     plain = side != "series"
@@ -122,10 +97,6 @@ def forms(op, f, s, v, side):
     return [[Sym(name), got] for name, got in found]
 
 
-def row(op, label, side, operand, outcomes):
-    return datum([Sym(op), Sym(label), Sym(side), operand, *outcomes])
-
-
 rows = []
 for op, f in OPS:
     for label, s in SERIES:
@@ -142,10 +113,4 @@ for op, f in OPS[5:8]:
 for label, s in SERIES:
     rows.append(row("not", label, "unary", Sym("_"), [[Sym("eager"), outcome(lambda: ~s)]]))
 
-out = [f"((python-polars {datum(pl.__version__)})", " (series"]
-out.extend(f"  {datum([Sym(label), outcome(lambda: s)])}" for label, s in FIXTURES)
-out[-1] += ")"
-out.append(" (rows")
-out.extend(f"  {r}" for r in rows)
-out[-1] += "))"
-OUT.write_text("\n".join(out) + "\n")
+write_record(OUT, FIXTURES, rows)

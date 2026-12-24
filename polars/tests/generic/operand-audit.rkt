@@ -17,13 +17,13 @@
            (only-in polars/private/generic/core dtype series series? wrap-series)
            (only-in polars/private/generic/operators
                     != < <= = > >= mod otherwise p* p+ p- p-and p-not p-or p-when p-xor p/ then)
-           (only-in polars/tests/generic/operand-audit-classes
-                    classify-deviation operand-deviation-classes recorder-verdict
-                    unaccepted-report)
+           (only-in polars/tests/generic/operand-audit-classes flat-audit)
+           (only-in polars/tests/generic/operand-audit-record
+                    audit-classes audit-row-key check-audit classify python-outcome
+                    recorder-verdict unaccepted-report)
            (only-in polars/tests/generic/operand-audit-table
-                    audit-fixtures audit-operators audit-row-key audit-rows audit-series-outcomes
-                    deviation-classes deviations eager-outcome expected-outcome fixture-outcome
-                    python-outcome python-polars-version run-row)
+                    audit-fixtures audit-operators audit-rows audit-series-outcomes
+                    fixture-outcome python-polars-version)
            (only-in polars/tests/generic/test-fixtures
                     col datetime ints polars-null prices series-shape)
            (only-in threading ~>))
@@ -447,21 +447,7 @@
   (check-equal? (operand-sites u64-max) (operand-sites past-i64))
 
   (define rows-by-key (for/hash ([row (in-list audit-rows)]) (values (audit-row-key row) row)))
-  (check-equal? (hash-count rows-by-key) (length audit-rows))
-  (for ([row (in-list audit-rows)])
-    (define-values (got stray) (run-row row))
-    (check-equal? got (expected-outcome row) (format "~s" (audit-row-key row)))
-    (when stray (set! strays (cons (list (audit-row-key row) stray) strays))))
-
-  (check-equal? deviation-classes operand-deviation-classes)
-  (for ([(key deviation) (in-hash deviations)])
-    (match-define (list class got) deviation)
-    (match (hash-ref rows-by-key key #f)
-      [#f (fail (format "deviation ~s names no row" key))]
-      [row
-       (check-not-equal? got (python-outcome (eager-outcome row))
-                         (format "~s: the recorded outcome is Python's" key))
-       (check-equal? (classify-deviation row got) class (format "~s: recorded as ~a" key class))]))
+  (set! strays (append (check-audit flat-audit) strays))
 
   (for ([forged
          (list
@@ -500,7 +486,7 @@
           (list '(+ int64 series date) '(raises polars) 'temporal-physical)
           (list '(mod int64 left "x") '(raises polars) 'python-string-format))])
     (match-define (list key got class) forged)
-    (check-equal? (classify-deviation (hash-ref rows-by-key key) got) class
+    (check-equal? (classify (audit-classes flat-audit) (hash-ref rows-by-key key) got) class
                   (format "~s gives ~s" key got)))
   (define recorded (hash '(+ int64 right 1) '(bitwise (raises polars))))
   (define kept '((+ int64 right 1) bitwise (raises polars)))
