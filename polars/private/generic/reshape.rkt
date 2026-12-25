@@ -3,8 +3,8 @@
 (require racket/match
          syntax/parse/define
          (only-in racket/contract/base
-                  -> ->* ->i any/c contract-out flat-contract-predicate flat-named-contract listof none/c or/c
-                  unsupplied-arg?)
+                  -> ->* ->i any/c contract-out flat-contract-predicate flat-named-contract listof
+                  none/c or/c unsupplied-arg?)
          (prefix-in base: racket/base)
          (except-in racket/list drop)
          (only-in racket/list [drop list-drop])
@@ -35,7 +35,8 @@
           [head (-> rows-source/c size/c any/c)]
           [tail (-> rows-source/c size/c any/c)]
           [unique (->i ([x (or/c series? dataframe? col-expr/c)])
-                       (#:maintain-order [maintain-order (x) (if (dataframe? x) column-only/c boolean?)])
+                       (#:maintain-order
+                        [maintain-order (x) (if (dataframe? x) column-only/c boolean?)])
                        [result (x) (cond [(series? x) series?]
                                          [(dataframe? x) dataframe?]
                                          [else Expr-ptr?])])]

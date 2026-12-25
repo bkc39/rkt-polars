@@ -11,12 +11,13 @@
                   typed-reductions)
          (except-in polars/private/expr expr-std expr-var)
          (only-in (submod polars/private/expr internal)
-                  expr-corr/who expr-cov/who expr-len/who expr-quantile/who expr-row-count/who expr-std expr-var)
+                  expr-corr/who expr-cov/who expr-len/who expr-quantile/who
+                  expr-row-count/who expr-std expr-var)
          (only-in polars/private/c-integer uint8/c)
          (rename-in polars/private/generic/core [len sized-len])
          polars/private/generic/dtype
          (only-in polars/private/dtype-spelling nested-dtype?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c column/c)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c column/c define-column-op)
          (only-in polars/private/generic/literals literal->expr/who)
          (only-in (submod polars/private/bulk internal) series-plain-value)
          (only-in polars/private/generic/operands series-scalars)
@@ -60,7 +61,7 @@
     [((or 'mean 'min 'max) _) 'expr]
     [(_ _) #f]))
 
-(define (series-agg-via-expr who expr-op s)
+(define (series-agg-via-expr who s expr-op)
   (match-define (list v) (series-scalars who s (list expr-op)))
   v)
 
@@ -72,7 +73,7 @@
     ['dispersion (or (series-dispersion op s #:ddof ddof) polars-null)]
     ['float64 (with-release ([floats (series-cast s 'float64) series-drop])
                 (or (series-dispersion op floats #:ddof ddof) polars-null))]
-    ['expr (series-agg-via-expr op (lambda (e) (aggregation op e ddof)) s)]
+    ['expr (series-agg-via-expr op s (lambda (e) (aggregation op e ddof)))]
     ['null polars-null]
     [#f (error op "unsupported dtype for reduction: ~v" dt)]))
 
@@ -106,22 +107,22 @@
 (define (std x #:ddof [ddof 1]) (dispersion 'std x ddof))
 (define (var x #:ddof [ddof 1]) (dispersion 'var x ddof))
 
-(define (scalar who x build)
-  (match x
-    [(? series?) (series-agg-via-expr who build x)]
-    [_ (build (->col-expr who x))]))
+(define-column-op (count e)
+  #:series series-agg-via-expr
+  (expr-count e))
 
-(define (count x) (scalar 'count x expr-count))
-(define (median x) (scalar 'median x expr-median))
+(define-column-op (median e)
+  #:series series-agg-via-expr
+  (expr-median e))
 
-(define (quantile x q #:interpolation [method 'nearest])
-  (define at (literal->expr/who 'quantile q))
-  (scalar 'quantile x (lambda (e) (expr-quantile/who 'quantile e at method))))
+(define-column-op (quantile e q #:interpolation [method 'nearest])
+  #:series series-agg-via-expr
+  (expr-quantile/who who e (literal->expr/who who q) method))
 
 (define (paired who a b build)
   (if (series? a)
       (with-release ([other (expr-lit-series b) expr-drop])
-        (series-agg-via-expr who (lambda (e) (build e other)) a))
+        (series-agg-via-expr who a (lambda (e) (build e other))))
       (build (->col-expr who a) (->col-expr who b))))
 
 (define (corr a b #:method [method 'pearson])

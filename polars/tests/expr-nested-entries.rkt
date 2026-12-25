@@ -6,20 +6,23 @@
            (only-in racket/match match-define)
            (only-in polars/private/expr-core Expr-ptr? col expr-drop expr-drop-count)
            (only-in (submod polars/private/expr internal)
-                    expr-arr-agg/who expr-arr-contains/who expr-arr-eval/who expr-arr-get/who
-                    expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
-                    expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
-                    expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
-                    expr-element/who expr-field/who expr-list-agg/who expr-list-arg-max/who
-                    expr-list-arg-min/who expr-list-contains/who expr-list-diff/who
-                    expr-list-eval/who expr-list-get/who expr-list-item/who expr-list-join/who
-                    expr-list-len/who expr-list-max/who expr-list-mean/who expr-list-median/who
-                    expr-list-min/who expr-list-shift/who expr-list-slice/who expr-list-sort/who
-                    expr-list-std/who expr-list-sum/who expr-list-tail/who expr-list-to-array/who
-                    expr-list-to-struct/who expr-list-var/who expr-name-prefix-fields/who
-                    expr-name-suffix-fields/who expr-rle-id/who expr-rle/who
-                    expr-struct-field-by-index/who expr-struct-field/who expr-struct-json-encode/who
-                    expr-struct-rename-fields/who expr-struct-with-fields/who expr-unique/who
+                    expr-arg-sort/who expr-arr-agg/who expr-arr-contains/who expr-arr-eval/who
+                    expr-arr-get/who expr-arr-join/who expr-arr-len/who expr-arr-max/who
+                    expr-arr-mean/who expr-arr-min/who expr-arr-slice/who expr-arr-sort/who
+                    expr-arr-sum/who expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who
+                    expr-bool-any/who expr-bottom-k/who expr-coalesce/who expr-corr/who
+                    expr-cov/who expr-element/who expr-field/who expr-interpolate/who expr-len/who
+                    expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
+                    expr-list-contains/who expr-list-diff/who expr-list-eval/who expr-list-get/who
+                    expr-list-item/who expr-list-join/who expr-list-len/who expr-list-max/who
+                    expr-list-mean/who expr-list-median/who expr-list-min/who expr-list-shift/who
+                    expr-list-slice/who expr-list-sort/who expr-list-std/who expr-list-sum/who
+                    expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
+                    expr-list-var/who expr-mode/who expr-name-prefix-fields/who
+                    expr-name-suffix-fields/who expr-quantile/who expr-rle-id/who expr-rle/who
+                    expr-row-count/who expr-struct-field-by-index/who expr-struct-field/who
+                    expr-struct-json-encode/who expr-struct-rename-fields/who
+                    expr-struct-with-fields/who expr-top-k/who expr-unique/who
                     expr-value-counts/who)
            (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
@@ -28,6 +31,18 @@
            (only-in (submod polars/private/series-ops internal) series-str-json-decode/who)
            (only-in polars series)
            (only-in polars/tests/test-helpers drops-during drops-once))
+
+  (define (check-releases entries)
+    (for ([row (in-list entries)])
+      (match-define (list entry args ...) row)
+      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
+                    (format "~a" entry))
+      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
+        (define (refuse)
+          (check-exn exn:fail?
+                     (lambda () (apply entry 'test (list-set args position #f)))
+                     (format "~a ~a" entry position)))
+        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
 
   (test-case "the list entry points release their results once, and nothing when refused"
     (define x (col "x"))
@@ -96,22 +111,27 @@
             (list expr-struct-with-fields/who x (list x x))
             (list expr-name-prefix-fields/who x "a_")
             (list expr-name-suffix-fields/who x "_b")))
-    (for ([row (in-list entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry))
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
-          (check-exn exn:fail?
-                     (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
+    (check-releases entries)
     (check-exn #rx"^test: .*struct.field needs a name"
                (lambda () (expr-struct-field/who 'test x '())))
     (define (refuse-null-field)
       (check-exn exn:fail? (lambda () (expr-struct-with-fields/who 'test x (list x #f)))))
     (check-equal? (drops-during expr-drop-count refuse-null-field) 0)
     (check-exn #rx"^test: .*field needs a name" (lambda () (expr-field/who 'test '()))))
+
+  (test-case "the aggregation entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases (list (list expr-row-count/who)
+                          (list expr-len/who x)
+                          (list expr-quantile/who x x 'nearest)
+                          (list expr-mode/who x #t)
+                          (list expr-top-k/who x x)
+                          (list expr-bottom-k/who x x)
+                          (list expr-arg-sort/who x #t #f)
+                          (list expr-corr/who x x 'pearson)
+                          (list expr-cov/who x x 1)
+                          (list expr-coalesce/who (list x x))
+                          (list expr-interpolate/who x 'linear))))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))
@@ -121,16 +141,7 @@
             (list expr-rle-id/who x)
             (list expr-str-extract-groups/who x "(a)")
             (list expr-list-to-struct/who x '("a" "b"))))
-    (for ([row (in-list entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry))
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
-          (check-exn exn:fail?
-                     (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position))))
+    (check-releases entries)
     (define (refuse-pattern)
       (check-exn #rx"^test: .*unclosed group" (lambda () (expr-str-extract-groups/who 'test x "("))))
     (check-equal? (drops-during expr-drop-count refuse-pattern) 0))

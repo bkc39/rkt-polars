@@ -2,6 +2,7 @@
 
 (module+ test
   (require rackunit (only-in threading ~>)
+           (only-in polars Expr-ptr? dataframe->hash)
            racket/runtime-path
            (only-in racket/contract exn:fail:contract:blame?)
            (only-in racket/match match match* match-define)
@@ -520,4 +521,34 @@
     (check-exn #rx"^cast: " (lambda () (cast letter-lists '(list (enum a b)))))
     (define built (series '((1 2) (3)) #:dtype '(list i64)))
     (check-equal? (dtype built) '(list int64))
-    (check-equal? (series->list built) '((1 2) (3)))))
+    (check-equal? (series->list built) '((1 2) (3))))
+
+  (let ()
+    (define-check (check-column actual kind values)
+      (check-equal? (dtype actual) kind)
+      (check-equal? (series->list actual) values))
+
+    (define frame
+      (dataframe [g '("x" "x" "x" "y" "y")]
+                 [a (list 3 polars-null 3 1 2)]
+                 [b (list polars-null 5 polars-null 7 polars-null)]))
+    (define (only e) (ref (select frame (alias e "out")) "out"))
+
+    (test-case "unique of a column, by name or expression"
+      (for ([x (in-list (list "a" (col "a")))])
+        (check-pred Expr-ptr? (unique x))
+        (check-column (only (unique x #:maintain-order #t)) 'int64 (list 3 polars-null 1 2)))
+      (check-column (only (sort (unique "a"))) 'int64 (list polars-null 1 2 3))
+      (check-equal? (dataframe->hash
+                     (sort (agg (group-by frame "g") (unique "a" #:maintain-order #t)) "g"))
+                    (hash "g" '("x" "y") "a" (list (list 3 polars-null) '(1 2))))
+      (check-exn #rx"^with-columns: .*length 4" (lambda () (with-columns frame (unique "a")))))
+
+    (test-case "unique of a series can keep its order, a frame's cannot"
+      (define s (series (list 2 1 2 polars-null polars-null) #:name "s"))
+      (check-column (unique s #:maintain-order #t) 'int64 (list 2 1 polars-null))
+      (check-equal? (series-name (unique s #:maintain-order #t)) "s")
+      (check-column (sort (unique s)) 'int64 (list polars-null 1 2))
+      (check-exn #rx"^unique: contract violation.*column-only/c"
+                 (lambda () (unique frame #:maintain-order #t)))
+      (check-exn #rx"^unique: contract violation" (lambda () (unique '(1 1 2)))))))

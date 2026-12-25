@@ -4,9 +4,8 @@
   (require rackunit
            (only-in gregor date)
            (only-in polars
-                    Expr-ptr? agg alias coalesce col dataframe dataframe->hash dtype
-                    group-by interpolate lit over polars-null ref select series series->list
-                    series-name sort unique with-columns)
+                    alias coalesce dataframe dataframe->hash dtype interpolate lit over
+                    polars-null ref select series series->list series-name)
            (only-in threading ~>))
 
   (define-check (check-column actual kind values)
@@ -18,25 +17,6 @@
                [a (list 3 polars-null 3 1 2)]
                [b (list polars-null 5 polars-null 7 polars-null)]))
   (define (only e) (ref (select frame (alias e "out")) "out"))
-
-  (test-case "unique of a column, by name or expression"
-    (for ([x (in-list (list "a" (col "a")))])
-      (check-pred Expr-ptr? (unique x))
-      (check-column (only (unique x #:maintain-order #t)) 'int64 (list 3 polars-null 1 2)))
-    (check-column (only (sort (unique "a"))) 'int64 (list polars-null 1 2 3))
-    (check-equal? (dataframe->hash
-                   (sort (agg (group-by frame "g") (unique "a" #:maintain-order #t)) "g"))
-                  (hash "g" '("x" "y") "a" (list (list 3 polars-null) '(1 2))))
-    (check-exn #rx"^with-columns: .*length 4" (lambda () (with-columns frame (unique "a")))))
-
-  (test-case "unique of a series can keep its order, a frame's cannot"
-    (define s (series (list 2 1 2 polars-null polars-null) #:name "s"))
-    (check-column (unique s #:maintain-order #t) 'int64 (list 2 1 polars-null))
-    (check-equal? (series-name (unique s #:maintain-order #t)) "s")
-    (check-column (sort (unique s)) 'int64 (list polars-null 1 2))
-    (check-exn #rx"^unique: contract violation.*column-only/c"
-               (lambda () (unique frame #:maintain-order #t)))
-    (check-exn #rx"^unique: contract violation" (lambda () (unique '(1 1 2)))))
 
   (test-case "coalesce takes the first value that is not null"
     (check-column (only (coalesce "b" "a" 0)) 'int64 '(3 5 3 7 2))
@@ -55,6 +35,7 @@
     (define filled (coalesce s (series (list 5 6 polars-null)) 9))
     (check-column filled 'int64 '(5 1 9))
     (check-equal? (series-name filled) "s")
+    (check-column (coalesce s (list (series (list 5 6 polars-null)) 9)) 'int64 '(5 1 9))
     (check-exn #rx"^coalesce: " (lambda () (coalesce s (series '(5 6))))))
 
   (test-case "interpolate fills between values"
