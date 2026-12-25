@@ -13,7 +13,7 @@
   (flat-named-contract 'replacement/c (or/c lit-value/c list? series? Expr-ptr?)))
 
 (define default/c
-  (flat-named-contract 'default/c (or/c literal-value/c Expr-ptr?)))
+  (flat-named-contract 'default/c (or/c literal-value/c series? Expr-ptr?)))
 
 (define (new-iff-no-mapping old new)
   (define new? (not (unsupplied-arg? new)))
@@ -55,5 +55,5 @@
                                   #:default [default unset] #:return-dtype [return-dtype #f])
   (define-values (olds news) (replacement-exprs who old new))
   (expr-replace-strict/who who e olds news
-                           (and (not (eq? default unset)) (literal->expr/who who default))
+                           (and (not (eq? default unset)) (values->expr who default))
                            (and return-dtype (dtype-spec->text return-dtype))))

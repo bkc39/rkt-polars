@@ -23,8 +23,8 @@
                (agg (alias (len) "riders") (mean "km"))
                (sort "fare")))
 
-(displayln (cut (ref riders "age") '(18 65)))
-(displayln (struct-unnest (qcut (ref riders "km") '(0.5) #:include-breaks #t)))
+(~> (ref riders "age") (cut '(18 65)) displayln)
+(~> (ref riders "km") (qcut '(0.5) #:include-breaks #t) struct-unnest displayln)
 
 (with-handlers ([exn:fail:contract? (lambda (e) (displayln (exn-message e)))])
   (cut "age" '(18 65) #:labels '("young" "old")))

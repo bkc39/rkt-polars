@@ -24,7 +24,7 @@
                                 #:return-dtype 'u16)
                 "degrees")))
 
-(displayln (replace (ref readings "wind") "calm" "none"))
+(~> (ref readings "wind") (replace "calm" "none") displayln)
 
 (with-handlers ([exn:fail? (lambda (e) (displayln (exn-message e)))])
   (select readings (replace-strict "wind" (hash "N" 0 "NE" 45))))

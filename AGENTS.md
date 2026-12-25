@@ -471,7 +471,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   `#:format`) and in the JSON readers' advice to increase
   `infer_schema_length` or give a schema. It drops the `LazyFrame.` names
   from the duplicate-name and multiple-predicate messages, and turns
-  `all_horizontal` into `and` or `or`. It drops the multi-file scan's hints
+  `all_horizontal` into `all-horizontal` or `any-horizontal`. It drops the multi-file scan's hints
   to pass `extra_columns` or a schema and to pass `cast_options`, which the
   bindings lack, and the hint to set `POLARS_IGNORE_TIMEZONE_PARSE_ERROR`: the
   nine take a zone's name through `named_time_zone`, which checks it with

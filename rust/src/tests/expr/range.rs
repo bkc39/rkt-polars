@@ -12,7 +12,7 @@ fn day(y: i32, m: u32, d: u32) -> NaiveDate {
 }
 
 fn midnight(y: i32, m: u32, d: u32) -> Expr {
-    lit(day(y, m, d).and_hms_opt(0, 0, 0).unwrap())
+    lit(day(y, m, d)).cast(DataType::Datetime(TimeUnit::Microseconds, None))
 }
 
 #[test]

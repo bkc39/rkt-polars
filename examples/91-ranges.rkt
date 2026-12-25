@@ -15,7 +15,7 @@
 (displayln
  (with-columns arrivals
    (alias (int-range (len)) "row")
-   (alias (over (int-range 1 (+ (len) 1)) "gate") "nth-at-gate")))
+   (~> (int-range 1 (+ (len) 1)) (over "gate") (alias "nth-at-gate"))))
 
 (define calendar (select arrivals (date-range (min "day") (max "day"))))
 (displayln (join calendar arrivals #:on '("day") #:how 'left))

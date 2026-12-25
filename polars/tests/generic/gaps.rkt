@@ -4,13 +4,10 @@
   (require rackunit
            (only-in gregor date)
            (only-in polars
-                    alias coalesce dataframe dataframe->hash dtype interpolate lit over
-                    polars-null ref select series series->list series-name with-columns)
+                    alias coalesce dataframe dataframe->hash interpolate lit over
+                    polars-null ref select series series-name with-columns)
+           (only-in polars/tests/generic/test-fixtures check-column)
            (only-in threading ~>))
-
-  (define-check (check-column actual kind values)
-    (check-equal? (dtype actual) kind)
-    (check-equal? (series->list actual) values))
 
   (define frame
     (dataframe [g '("x" "x" "x" "y" "y")]

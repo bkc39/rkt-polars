@@ -368,8 +368,9 @@
                                       (lambda (source) (lazyframe-select source (list e)))
                                       (collect-for who))
                       dataframe-drop])
-    (match-define (list name) (dataframe-column-names out))
-    (wrap-series (dataframe-column/who who out name))))
+    (match (dataframe-column-names out)
+      [(list name) (wrap-series (dataframe-column/who who out name))]
+      [names (raise-arguments-error who "an eager range is one column" "columns" names)])))
 
 (define (series-scalars who s reducers)
   (define names (for/list ([i (in-range (length reducers))]) (number->string i)))

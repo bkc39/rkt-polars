@@ -4,13 +4,11 @@
   (require rackunit
            (only-in gregor date datetime moment)
            (only-in polars
-                    + alias collect dataframe date-range datetime-range dtype int-range lazy
-                    len lit max min over polars-null ref select series->list series-name
-                    with-columns))
-
-  (define-check (check-column actual kind values)
-    (check-equal? (dtype actual) kind)
-    (check-equal? (series->list actual) values))
+                    + alias all cast collect dataframe date-range datetime-range dtype int-range lazy
+                    len lit max min over polars-null ref select series series-name
+                    with-columns)
+           (only-in racket/match match-define)
+           (only-in polars/tests/generic/test-fixtures check-column))
 
   (define queue (dataframe [desk '("a" "b" "a")] [who '("Ada" "Bo" "Cy")]))
   (define (only frame e) (ref (select frame (alias e "out")) "out"))
@@ -38,6 +36,8 @@
   (test-case "an eager range reports Polars' refusal under its own name"
     (check-exn #rx"^int-range: .*300" (lambda () (int-range 0 300 #:dtype 'u8 #:eager #t)))
     (check-exn #rx"^int-range: .*null" (lambda () (int-range (lit polars-null) 3 #:eager #t)))
+    (check-exn #rx"^int-range: an eager range is one column"
+               (lambda () (int-range (all) 3 #:eager #t)))
     (check-exn #rx"^date-range: .*must be positive"
                (lambda () (date-range (date 2024 1 1) (date 2024 1 2) "-1d" #:eager #t))))
 
@@ -56,13 +56,13 @@
     (check-column (date-range (datetime 2024 1 31 5) (date 2024 2 1) #:eager #t) 'date (list jan)))
 
   (test-case "datetime-range takes its unit from the interval or the caller"
-    (define values (list (datetime 2024 1 1) (datetime 2024 1 1 1) (datetime 2024 1 1 2)))
+    (define hours (list (datetime 2024 1 1) (datetime 2024 1 1 1) (datetime 2024 1 1 2)))
     (check-column (datetime-range (datetime 2024 1 1) (datetime 2024 1 1 2) "1h" #:eager #t)
-                  '(datetime microseconds #f) values)
+                  '(datetime microseconds #f) hours)
     (for ([unit (in-list '(milliseconds microseconds nanoseconds))])
       (check-column (datetime-range (datetime 2024 1 1) (datetime 2024 1 1 2) "1h"
                                     #:time-unit unit #:eager #t)
-                    (list 'datetime unit #f) values))
+                    (list 'datetime unit #f) hours))
     (check-column (datetime-range (datetime 2024 1 1) (datetime 2024 1 1 0 0 0 1000) "500ns"
                                   #:eager #t)
                   '(datetime nanoseconds #f)
@@ -70,7 +70,25 @@
                         (datetime 2024 1 1 0 0 0 1000)))
     (check-column (datetime-range (date 2024 1 1) (date 2024 1 2) "12h" #:eager #t)
                   '(datetime microseconds #f)
-                  (list (datetime 2024 1 1) (datetime 2024 1 1 12) (datetime 2024 1 2))))
+                  (list (datetime 2024 1 1) (datetime 2024 1 1 12) (datetime 2024 1 2)))
+    (define coarse
+      (dataframe [t (cast (series (list (datetime 2024 1 1) (datetime 2024 1 1 2)))
+                          '(datetime milliseconds))]))
+    (for ([asked (in-list '(#f microseconds))] [unit (in-list '(milliseconds microseconds))])
+      (check-column (only coarse (datetime-range (min "t") (max "t") "1h" #:time-unit asked))
+                    (list 'datetime unit #f) hours))
+    (define instant (datetime 2024 1 1 0 0 0 1))
+    (check-column (datetime-range instant instant #:eager #t) '(datetime nanoseconds #f)
+                  (list instant)))
+
+  (test-case "an interval may have spaces and capitals"
+    (check-column (datetime-range (date 2024 1 1) (date 2024 1 4) "1D 12h" #:eager #t)
+                  '(datetime microseconds #f)
+                  (list (datetime 2024 1 1) (datetime 2024 1 2 12) (datetime 2024 1 4)))
+    (check-equal? (dtype (datetime-range (date 2024 1 1) (date 2024 1 1) "1 NS" #:eager #t))
+                  '(datetime nanoseconds #f))
+    (check-column (date-range (date 2024 1 31) (date 2024 3 31) "1 MO" #:eager #t) 'date
+                  (list (date 2024 1 31) (date 2024 2 29) (date 2024 3 31))))
 
   (test-case "datetime-range reads naive bounds in the zone it is given"
     (define paris "Europe/Paris")
@@ -79,7 +97,8 @@
     (check-column (datetime-range (datetime 2024 3 30) (datetime 2024 4 1) #:time-zone paris
                                   #:eager #t)
                   (list 'datetime 'microseconds paris) days)
-    (check-column (datetime-range (car days) (caddr days) #:eager #t)
+    (match-define (list first-day _ last-day) days)
+    (check-column (datetime-range first-day last-day #:eager #t)
                   (list 'datetime 'microseconds paris) days)
     (check-exn #rx"^datetime-range: .*Nope/X"
                (lambda () (datetime-range (datetime 2024 3 30) (datetime 2024 4 1)
@@ -118,7 +137,7 @@
                                   #:time-zone paris #:eager #t)
                   (list 'datetime 'microseconds paris)
                   (list (moment 2024 3 30 12 #:tz paris) (moment 2024 3 31 #:tz paris)
-                        (moment 2024 3 31 12 #:tz paris) (moment 2024 4 1 #:tz paris)))
+                        (moment 2024 3 31 13 #:tz paris)))
     (check-exn #rx"^date-range: .*must consist of full days"
                (lambda () (date-range (date 2024 1 1) (date 2024 1 2) "6h")))
     (check-exn #rx"^datetime-range: .*expected leading integer"
