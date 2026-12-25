@@ -3,10 +3,12 @@
 (require (only-in racket/contract/base ->i contract-out or/c)
          (only-in polars/private/expr expr-all lazyframe-drop lazyframe-select)
          (only-in (submod polars/private/expr internal)
-                  expr-mode/who expr-rle-id/who expr-rle/who expr-value-counts/who lazyframe-unnest/who)
+                  expr-mode/who expr-rle-id/who expr-rle/who expr-value-counts/who
+                  lazyframe-unnest/who)
          (only-in polars/private/generic/clauses dataframe)
          (only-in polars/private/generic/core dataframe? series?)
-         (only-in polars/private/generic/expr-util col-expr/c column/c define-column-op series-or-expr/c)
+         (only-in polars/private/generic/expr-util
+                  col-expr/c column/c define-column-op series-or-expr/c)
          (only-in polars/private/generic/reshape collect-frame)
          (only-in polars/private/resource with-release))
 

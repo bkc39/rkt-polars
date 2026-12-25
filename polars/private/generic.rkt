@@ -34,7 +34,7 @@
          polars/private/generic/gaps
          polars/private/generic/predicates
          polars/private/generic/cumulative
-         (except-in polars/private/generic/ordering sort-keys/c)
+         polars/private/generic/ordering
          polars/private/generic/top-k
          polars/private/generic/describe
          polars/private/generic/selectors
