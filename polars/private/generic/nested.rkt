@@ -9,10 +9,10 @@
          (only-in (submod polars/private/expr-core internal) lit-value/c)
          (only-in (submod polars/private/foreign internal) series-explode/who series-implode/who)
          (only-in polars/private/generic/core
-                  dataframe? frame? lazyframe? series? wrap-lazyframe wrap-series)
+                  dataframe? frame? lazyframe? series? wrap-series)
          (only-in polars/private/generic/expr-util
                   ->col-expr ->operand-expr col-expr/c series-or-expr/c spliced spliced/c)
-         (only-in polars/private/generic/reshape collect-frame specs->exprs))
+         (only-in polars/private/generic/reshape extend-frame specs->exprs))
 
 (provide (contract-out
           [explode
@@ -63,9 +63,6 @@
 
 (define (inputs->exprs who inputs)
   (map (lambda (input) (->operand-expr who input)) (spliced inputs)))
-
-(define (extend-frame who x extend)
-  (if (dataframe? x) (collect-frame who x extend) (wrap-lazyframe (extend x))))
 
 (define (explode x #:empty-as-null [empty-as-null #t] #:keep-nulls [keep-nulls #t] . columns)
   (cond

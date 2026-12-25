@@ -27,6 +27,7 @@
            (only-in polars/private/generic/strings str-to-uppercase)
            (only-in polars/private/generic/window over)
            (prefix-in contracted: polars/private/generic/ordering)
+           (only-in polars/private/generic/ordering arg-sort gather)
            (only-in (submod polars/private/generic/ordering internal) rank sort sort-by)
            (only-in polars/tests/generic/test-fixtures
                     Expr-ptr? col column datetime nul-names ops-df polars-null polars-null?
@@ -480,4 +481,28 @@
   (for ([n (in-list nul-names)])
     (define keyed (dataframe [a '(3 4)] ['(2 1) #:name n]))
     (check-equal? (~> keyed (sort n) (ref "a") series->list) '(4 3))
-    (check-equal? (~> keyed lazy (sort n) collect (ref "a") series->list) '(4 3))))
+    (check-equal? (~> keyed lazy (sort n) collect (ref "a") series->list) '(4 3)))
+
+  (let ()
+    (define frame
+      (dataframe [g '("x" "x" "y" "y" "y")]
+                 [a (list 3 1 polars-null 3 2)]
+                 [b '(1 2 3 4 5)]))
+    (define ranked (ref frame "a"))
+
+    (test-case "arg-sort gives row numbers"
+      (check-equal? (series->list (arg-sort ranked)) '(2 1 4 0 3))
+      (check-equal? (series->list (arg-sort ranked #:descending #t #:nulls-last #t)) '(0 3 4 1 2))
+      (check-equal? (dtype (arg-sort ranked)) 'uint32)
+      (check-equal? (series->list (ref (select frame (gather "b" (arg-sort "a"))) "b")) '(3 2 5 1 4))))
+
+  (test-case "the reference's arg-sort examples"
+    (define scores
+      (dataframe [name '("ann" "bob" "cy" "dee")] [score (list 3 polars-null 1 3)]))
+    (check-equal? (column (select scores (arg-sort "score" #:nulls-last #t)) "score") '(2 0 3 1))
+    (check-equal? (column (select scores
+                                  (gather "name" (arg-sort "score" #:descending #t #:nulls-last #t)))
+                          "name")
+                  '("ann" "dee" "cy" "bob"))
+    (check-equal? (series->list (arg-sort (series '("b" "a" "c")))) '(1 0 2))
+    (check-exn #rx"^arg-sort: contract violation" (lambda () (arg-sort scores)))))

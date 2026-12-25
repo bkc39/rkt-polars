@@ -11,7 +11,8 @@
                   typed-reductions)
          (except-in polars/private/expr expr-std expr-var)
          (only-in (submod polars/private/expr internal)
-                  expr-len/who expr-quantile/who expr-row-count/who expr-std expr-var)
+                  expr-corr/who expr-cov/who expr-len/who expr-quantile/who
+                  expr-row-count/who expr-std expr-var)
          (only-in polars/private/c-integer uint8/c)
          (rename-in polars/private/generic/core [len sized-len])
          polars/private/generic/dtype
@@ -29,6 +30,10 @@
           [count (-> column/c any/c)]
           [median (-> column/c any/c)]
           [quantile (->* (column/c quantile/c) (#:interpolation quantile-method/c) any/c)]
+          [corr (->i ([a column/c] [b (a) (like/c a)]) (#:method [method corr-method/c])
+                     [result any/c])]
+          [cov (->i ([a column/c] [b (a) (like/c a)]) (#:ddof [ddof uint8/c])
+                    [result any/c])]
           [len (case-> (-> Expr-ptr?) (-> (or/c sized? col-expr/c) any/c))]
           [first (-> (or/c series? col-expr/c pair?) any/c)]
           [last (-> (or/c series? col-expr/c pair?) any/c)]
@@ -37,6 +42,9 @@
 
 (define quantile/c
   (flat-named-contract 'quantile/c (or/c (real-in 0 1) (listof (real-in 0 1)) Expr-ptr?)))
+
+(define (like/c a)
+  (if (series? a) series? col-expr/c))
 
 (define (reduction-route op dt)
   (match* (op dt)
@@ -122,6 +130,18 @@
 (define-column-op (quantile e q #:interpolation [method 'nearest])
   #:series series-quantiles
   (expr-quantile/who who e (literal->expr/who who q) method))
+
+(define (paired who a b build)
+  (if (series? a)
+      (with-release ([other (expr-lit-series b) expr-drop])
+        (series-agg-via-expr who a (lambda (e) (build e other))))
+      (build (->col-expr who a) (->col-expr who b))))
+
+(define (corr a b #:method [method 'pearson])
+  (paired 'corr a b (lambda (x y) (expr-corr/who 'corr x y method))))
+
+(define (cov a b #:ddof [ddof 1])
+  (paired 'cov a b (lambda (x y) (expr-cov/who 'cov x y ddof))))
 
 (define len
   (case-lambda

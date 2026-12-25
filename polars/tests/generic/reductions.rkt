@@ -2,8 +2,8 @@
 
 (module+ test
   (require (only-in polars
-                    + / cast collect count dataframe->hash expr->string gen:sized lazy len lit median
-                    over quantile series->list sized? sort with-columns)
+                    + / cast collect corr count cov dataframe->hash expr->string gen:sized lazy
+                    len lit median over quantile series->list sized? sort with-columns)
            rackunit
            racket/runtime-path
            (only-in racket/file file->value)
@@ -262,4 +262,48 @@
                       (agg (len) (alias (len "rating") "ratings") (alias (count "rating") "rated"))
                       (sort "city")
                       dataframe->hash)
-                  (hash "city" #("Oslo" "Rome") "len" #(2 1) "ratings" #(2 1) "rated" #(1 1)))))
+                  (hash "city" #("Oslo" "Rome") "len" #(2 1) "ratings" #(2 1) "rated" #(1 1))))
+
+  (let ()
+    (define frame
+      (dataframe [g '("x" "x" "y" "y" "y")]
+                 [a (list 3 1 polars-null 3 2)]
+                 [b '(1 2 3 4 5)]))
+    (define ranked (ref frame "a"))
+
+    (test-case "corr and cov of two columns, two series, and each group"
+      (define pairs (dataframe [g '("x" "x" "x" "y" "y")] [p '(1 2 3 1 2)] [q '(2 4 6 5 3)]))
+      (define left (ref pairs "p"))
+      (define right (ref pairs "q"))
+      (check-= (corr left right) 0.5669467095138409 1e-12)
+      (check-= (cov left right) 0.75 1e-12)
+      (check-= (cov left right #:ddof 0) 0.6 1e-12)
+      (check-= (corr ranked (ref frame "b")) 0.0 1e-12)
+      (check-= (corr ranked (ref frame "b") #:method 'spearman) -0.21081851067789195 1e-12)
+      (check-equal? (dataframe->hash
+                     (sort (agg (group-by pairs "g")
+                                (alias (corr "p" "q") "corr")
+                                (cov (col "p") "q"))
+                           "g"))
+                    (hash "g" #("x" "y") "corr" #(1.0 -1.0) "p" #(2.0 -1.0)))
+      (check-equal? (cov (series '(1 2)) (series '(1 2)) #:ddof 2) polars-null)
+      (check-equal? (corr (series '(1)) (series '(1))) +nan.0))
+
+    (test-case "corr takes two series or none, of one length"
+      (check-exn #rx"^corr: contract violation" (lambda () (corr ranked "b")))
+      (check-exn #rx"^cov: contract violation" (lambda () (cov "b" ranked)))
+      (check-exn #rx"^corr: contract violation" (lambda () (corr "a" "b" #:method 'kendall)))
+      (check-exn #rx"^corr: .*different lengths" (lambda () (corr ranked (series '(1 2)))))))
+
+  (test-case "the reference's corr and cov examples"
+    (define plants
+      (dataframe [cm '(10 20 30 40)] [leaves (list 4 9 polars-null 14)]))
+    (define related
+      (select plants
+              (alias (corr "cm" "leaves") "corr")
+              (alias (corr "cm" "leaves" #:method 'spearman) "rank-corr")
+              (alias (cov "cm" "leaves") "cov")))
+    (for ([(name expected) (in-hash (hash "corr" 0.9819805060619656 "rank-corr" 1.0 "cov" 75.0))])
+      (check-= (first (ref related name)) expected 1e-12))
+    (check-= (corr (ref plants "cm") (ref plants "leaves")) 0.9819805060619656 1e-12)
+    (check-exn #rx"^corr: contract violation" (lambda () (corr (ref plants "cm") "leaves")))))

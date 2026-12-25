@@ -3,7 +3,7 @@
 (require (prefix-in base: (only-in racket/base sort))
          (only-in racket/contract/base
                   -> ->* ->i contract-out flat-named-contract
-                  non-empty-listof none/c or/c procedure-arity-includes/c
+                  none/c or/c procedure-arity-includes/c
                   rename-contract the-unsupplied-arg unsupplied-arg?)
          (only-in polars/private/c-integer uint64/c)
          (only-in polars/private/expr
@@ -14,9 +14,16 @@
          (only-in (submod polars/private/foreign internal) dataframe-sort/who series-sort/who)
          (only-in polars/private/generic/core
                   dataframe? frame? lazyframe? series? wrap-dataframe wrap-lazyframe wrap-series)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c))
+         (only-in (submod polars/private/expr internal) expr-arg-sort/who)
+         (only-in polars/private/generic/expr-util
+                  ->col-expr ->keys col-expr/c column/c define-column-op frame-only/c
+                  series-or-expr/c sort-keys/c))
 
 (provide (contract-out [sort sort/c]
+                       [arg-sort (->i ([x column/c])
+                                      (#:descending [descending boolean?]
+                                       #:nulls-last [nulls-last boolean?])
+                                      [result (x) (series-or-expr/c x series?)])]
                        [sort-by (sort-by/c col-expr/c 'sort-by/c)]
                        [rank (->* (col-expr/c)
                                   (#:method rank-method/c
@@ -25,14 +32,9 @@
                                   Expr-ptr?)]
                        [gather (-> col-expr/c (or/c Expr-ptr? series? index-list/c) Expr-ptr?)]))
 
-(define (->keys by) (if (list? by) by (list by)))
-
 (define sortable/c
   (flat-named-contract 'sortable/c
                        (or/c dataframe? lazyframe? series? Expr-ptr? string? list?)))
-(define sort-keys/c
-  (flat-named-contract 'sort-keys/c (or/c string? (non-empty-listof string?))))
-(define frame-only/c (flat-named-contract 'frame-only/c none/c))
 (define list-only/c (flat-named-contract 'list-only/c none/c))
 (define frame-or-list-only/c (flat-named-contract 'frame-or-list-only/c none/c))
 (define polars-only/c (flat-named-contract 'polars-only/c none/c))
@@ -89,6 +91,9 @@
                 #:key extract-key #:cache-keys? cache-keys?)]
     [else
      (expr-sort (->col-expr 'sort x) #:descending descending #:nulls-last nulls-last)]))
+
+(define-column-op (arg-sort e #:descending [descending #f] #:nulls-last [nulls-last #f])
+  (expr-arg-sort/who who e descending nulls-last))
 
 (define (sort-by x #:by by
                  #:descending [descending #f]

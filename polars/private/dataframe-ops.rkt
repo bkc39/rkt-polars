@@ -40,10 +40,10 @@
 (define sort-flags/c
   (flat-named-contract 'sort-flags/c (or/c boolean? (listof boolean?))))
 
-(define (sort-flags-mismatch keys descending nulls-last)
+(define (sort-flags-mismatch keys descending nulls-last #:reverse [reverse #f])
   (define n (if (list? keys) (length keys) 1))
-  (or (for/first ([flags (in-list (list descending nulls-last))]
-                  [keyword (in-list '("#:descending" "#:nulls-last"))]
+  (or (for/first ([flags (in-list (list descending nulls-last reverse))]
+                  [keyword (in-list '("#:descending" "#:nulls-last" "#:reverse"))]
                   #:when (and (list? flags) (not (= (length flags) n))))
         (format "the length of ~a (~a) does not match the number of sort keys (~a)"
                 keyword (length flags) n))

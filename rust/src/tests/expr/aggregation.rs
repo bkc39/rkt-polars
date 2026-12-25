@@ -3,11 +3,19 @@ use super::*;
 
 type Call = fn([*const Expr; 2]) -> *mut Expr;
 
-const ENTRIES: [(&str, &[&str], Call); 2] = [
+const ENTRIES: [(&str, &[&str], Call); 8] = [
     ("expr_len", &["expr"], |[e, _]| expr_len(e)),
     ("expr_quantile", &["expr", "quantile"], |[e, q]| {
         expr_quantile(e, q, 0)
     }),
+    ("expr_mode", &["expr"], |[e, _]| expr_mode(e, 0)),
+    ("expr_corr", &["a", "b"], |[a, b]| expr_corr(a, b, 0)),
+    ("expr_cov", &["a", "b"], |[a, b]| expr_cov(a, b, 1)),
+    ("expr_top_k", &["expr", "k"], |[e, k]| expr_top_k(e, k)),
+    ("expr_bottom_k", &["expr", "k"], |[e, k]| {
+        expr_bottom_k(e, k)
+    }),
+    ("expr_arg_sort", &["expr"], |[e, _]| expr_arg_sort(e, 0, 0)),
 ];
 
 const METHODS: [(u8, QuantileMethod); 6] = [
@@ -106,5 +114,54 @@ fn quantile_refuses_an_unknown_method_code() {
     assert_eq!(
         recorded_error().as_deref(),
         Some("unknown quantile method code 9")
+    );
+}
+
+#[test]
+fn entries_build_their_polars_method() {
+    let (a, b, two) = (col("a"), col("b"), lit(2u64));
+    for (got, want) in [
+        (expr_mode(&a, 0), a.clone().mode(false)),
+        (expr_mode(&a, 1), a.clone().mode(true)),
+        (expr_top_k(&a, &two), a.clone().top_k(two.clone())),
+        (expr_bottom_k(&a, &two), a.clone().bottom_k(two.clone())),
+        (expr_arg_sort(&a, 1, 0), a.clone().arg_sort(true, false)),
+        (expr_arg_sort(&a, 0, 1), a.clone().arg_sort(false, true)),
+        (expr_corr(&a, &b, 0), pearson_corr(a.clone(), b.clone())),
+        (
+            expr_corr(&a, &b, 1),
+            spearman_rank_corr(a.clone(), b.clone(), false),
+        ),
+        (expr_cov(&a, &b, 0), cov(a.clone(), b.clone(), 0)),
+        (expr_cov(&a, &b, 1), cov(a.clone(), b.clone(), 1)),
+    ] {
+        assert_eq!(built(got), want);
+    }
+}
+
+#[test]
+fn largest_and_smallest_values_answer_each_group() {
+    let (ms, one) = (col("ms"), lit(1u64));
+    for (e, want) in [
+        (expr_top_k(&ms, &one), [Some(20), Some(40)]),
+        (expr_bottom_k(&ms, &one), [Some(10), Some(5)]),
+    ] {
+        let lists = per_shop(built(e));
+        let values = lists.explode(ExplodeOptions {
+            empty_as_null: true,
+            keep_nulls: true,
+        });
+        assert_eq!(i64_values(&values.unwrap()), want);
+    }
+}
+
+#[test]
+fn corr_refuses_an_unknown_method_code() {
+    let (a, b) = (col("a"), col("b"));
+    set_last_error("stale");
+    assert!(expr_corr(&a, &b, 9).is_null());
+    assert_eq!(
+        recorded_error().as_deref(),
+        Some("unknown correlation method code 9")
     );
 }
