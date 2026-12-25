@@ -4,7 +4,9 @@
 
 (module+ test
   (require rackunit
-           polars)
+           (only-in polars
+                    - alias col dataframe dtype hstack in-series mean over polars-null
+                    polars-null? ref series series->list with-columns))
 
   (define (cells frame name) (series->list (ref frame name)))
 
