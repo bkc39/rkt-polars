@@ -266,7 +266,7 @@
                (object-name message)))
   (for ([verb (in-list (list select with-columns))]
         [who (in-list '(select with-columns))])
-    (check-exn (regexp (format "^~a: expected a column name or Expr, got 0$" who))
+    (check-exn (regexp (format "^~a: expected a column name, series, or Expr, got 0$" who))
                (lambda () (verb (lazy ops-df) 0))))
   (check-pred lazyframe? (lazy ops-df))
   ;; lazy head / tail / slice (build the plan, then collect)

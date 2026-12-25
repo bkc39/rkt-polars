@@ -620,8 +620,9 @@ total
               @defproc[(with-columns [d (or/c dataframe? lazyframe?)] [spec any/c] ...)
                        (or/c dataframe? lazyframe?)])]{
   The @emph{select} and @emph{with_columns} contexts. Each @racket[spec] is a
-  column name, a column index, an expression, or a list of those (which is
-  spliced); names and indices are lifted with @racket[col]. @racket[select]
+  column name, a column index, an expression, a series, or a list of those
+  (which is spliced); names and indices are lifted with @racket[col], and a
+  series, as long as the frame, is the column of its name. @racket[select]
   returns a frame holding only the resulting columns; @racket[with-columns]
   adds them to (or replaces them in) the existing columns. Given a
   @tech{dataframe} they run eagerly and return a dataframe; given a
@@ -632,7 +633,10 @@ total
                [b '(4 5 6)])
     (select "a" (alias (+ (col "a") (col "b")) "sum")))
 (~> (dataframe [a '(1 2 3)])
-    (with-columns (alias (* (col "a") 2) "double")))]}
+    (with-columns (alias (* (col "a") 2) "double")))
+(define stock (dataframe [item '("pen" "cup")] [count '(4 7)]))
+(with-columns stock (series '(5 7) #:name "count") (series '(1.5 8.0) #:name "price"))
+(eval:error (with-columns stock (series '(1 2 3) #:name "price")))]}
 
 @defproc[(as-struct [input (or/c expr-input/c (listof expr-input/c))] ...+) Expr-ptr?]{
   One Struct column of the @racket[input]s (@tt{pl.struct}), in argument

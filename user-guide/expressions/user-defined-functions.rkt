@@ -28,4 +28,4 @@
 (define steps
   (for/list ([n (in-series (ref starts "n"))])
     (if (polars-null? n) n (collatz-steps n))))
-(displayln (hstack starts (series steps #:name "steps" #:dtype 'u32)))
+(displayln (with-columns starts (series steps #:name "steps" #:dtype 'u32)))

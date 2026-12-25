@@ -5,7 +5,7 @@
 (module+ test
   (require rackunit
            (only-in polars
-                    - alias col dataframe dtype hstack in-series mean over polars-null
+                    - alias col dataframe dtype in-series mean over polars-null
                     polars-null? ref series series->list with-columns))
 
   (define (cells frame name) (series->list (ref frame name)))
@@ -29,6 +29,6 @@
     (define steps
       (for/list ([n (in-series (ref starts "n"))])
         (if (polars-null? n) n (collatz-steps n))))
-    (define counted (hstack starts (series steps #:name "steps" #:dtype 'u32)))
+    (define counted (with-columns starts (series steps #:name "steps" #:dtype 'u32)))
     (check-equal? (cells counted "steps") (list 8 polars-null 111 118))
     (check-equal? (dtype (ref counted "steps")) 'uint32)))

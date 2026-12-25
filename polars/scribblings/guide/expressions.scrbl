@@ -623,10 +623,10 @@ function on each row's fields.
         [(zero? n) (ack (sub1 m) 1)]
         [else (ack (sub1 m) (ack m (sub1 n)))]))
 (define args (dataframe [m '(0 0 0 1 1 1 2)] [n '(2 3 4 1 2 3 1)]))
-(hstack args
-        (series (for/list ([mn (in-series (~> args (select (as-struct "m" "n")) (ref "m")))])
-                  (ack (hash-ref mn "m") (hash-ref mn "n")))
-                #:name "ack"))
+(with-columns args
+  (series (for/list ([mn (in-series (~> args (select (as-struct "m" "n")) (ref "m")))])
+            (ack (hash-ref mn "m") (hash-ref mn "n")))
+          #:name "ack"))
 ]
 
 @section[#:tag "expressions-window"]{Window functions}
@@ -767,7 +767,7 @@ column and within each group:
 @subsection[#:tag "udf-loop"]{Loop over the column in Racket}
 
 For anything else, read the column with @racket[in-series], call the procedure
-on each value, and add the results with @racket[hstack]. A null arrives as
+on each value, and add the results with @racket[with-columns]. A null arrives as
 @racket[polars-null], where @tt{map_elements} skips it, and @racket[#:dtype]
 takes the place of @tt{return_dtype}.
 
@@ -781,7 +781,7 @@ takes the place of @tt{return_dtype}.
 (define steps
   (for/list ([n (in-series (ref starts "n"))])
     (if (polars-null? n) n (collatz-steps n))))
-(hstack starts (series steps #:name "steps" #:dtype 'u32))
+(with-columns starts (series steps #:name "steps" #:dtype 'u32))
 ]
 
 The loop runs on one thread and converts every value to Racket and back, so

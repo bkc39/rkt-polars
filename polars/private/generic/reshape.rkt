@@ -138,14 +138,16 @@
 ;; --- dataframe column operations --------------------------------------------
 
 ;; Coerce select/with-columns specs into a flat Expr list: an Expr passes
-;; through, a string/index is lifted via (col ...), a list splices.
+;; through, a string/index is lifted via (col ...), a series is the column it
+;; holds, a list splices.
 (define (specs->exprs who d specs)
   (define (spec->expr s)
     (cond [(Expr-ptr? s) s]
           [(string? s) (col s)]
-          [(not (dataframe? d)) (error who "expected a column name or Expr, got ~v" s)]
+          [(series? s) (expr-lit-series s)]
+          [(not (dataframe? d)) (error who "expected a column name, series, or Expr, got ~e" s)]
           [(exact-nonnegative-integer? s) (col (column-name-at who d s))]
-          [else (error who "expected a column name, index, or Expr, got ~v" s)]))
+          [else (error who "expected a column name, index, series, or Expr, got ~e" s)]))
   (map spec->expr (spliced specs)))
 
 ;; select: project / derive columns -> dataframe (Polars df.select).  Variadic
