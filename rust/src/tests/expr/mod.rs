@@ -8,6 +8,7 @@ mod division;
 mod list;
 mod meta;
 mod nested;
+mod null_nan;
 mod selectors;
 mod sort;
 mod string_split;
