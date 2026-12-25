@@ -86,5 +86,5 @@ fn replace_entries_report_a_null_argument_and_an_unknown_dtype() {
     set_last_error("stale");
     assert!(expr_replace_strict(&x, &x, &x, null, nope.as_ptr()).is_null());
     let reason = recorded_error().expect("a reason");
-    assert!(reason.contains("nope"), "{reason}");
+    assert!(reason.starts_with("malformed dtype text"), "{reason}");
 }
