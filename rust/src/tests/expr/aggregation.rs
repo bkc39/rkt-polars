@@ -18,12 +18,13 @@ const ENTRIES: [(&str, &[&str], Call); 8] = [
     ("expr_arg_sort", &["expr"], |[e, _]| expr_arg_sort(e, 0, 0)),
 ];
 
-const METHODS: [(u8, QuantileMethod); 5] = [
+const METHODS: [(u8, QuantileMethod); 6] = [
     (0, QuantileMethod::Nearest),
     (1, QuantileMethod::Linear),
     (2, QuantileMethod::Lower),
     (3, QuantileMethod::Higher),
     (4, QuantileMethod::Midpoint),
+    (5, QuantileMethod::Equiprobable),
 ];
 
 fn sales() -> [Series; 2] {
