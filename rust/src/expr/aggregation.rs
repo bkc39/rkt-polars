@@ -37,6 +37,7 @@ pub(crate) fn quantile_method(code: u8) -> PolarsResult<QuantileMethod> {
         2 => QuantileMethod::Lower,
         3 => QuantileMethod::Higher,
         4 => QuantileMethod::Midpoint,
+        5 => QuantileMethod::Equiprobable,
         n => {
             polars_bail!(ComputeError: "unknown quantile method code {}", n)
         }
