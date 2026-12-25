@@ -23,7 +23,7 @@
  read-json write-json read-ndjson scan-ndjson write-ndjson
  lazy lazyframe? collect explain group-by agg grouped? over
  rank gather shift diff forward-fill backward-fill
- sum mean min max count n-unique median std var alias first last
+ sum mean min max count n-unique median quantile std var alias first last
  value-counts rle rle-id
  abs sqrt exp log log1p floor ceil round pow sign clip
  is-null is-not-null is-nan is-not-nan is-finite is-infinite

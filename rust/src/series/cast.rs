@@ -68,16 +68,7 @@ pub extern "C" fn series_quantile_v2(
     interpol: u8,
 ) -> CompatOptF64 {
     with_series(s_ptr, CompatOptF64::FAILED, |s| {
-        let method = match interpol {
-            0 => QuantileMethod::Nearest,
-            1 => QuantileMethod::Linear,
-            2 => QuantileMethod::Lower,
-            3 => QuantileMethod::Higher,
-            4 => QuantileMethod::Midpoint,
-            n => {
-                polars_bail!(ComputeError: "unknown quantile method code {}", n)
-            }
-        };
+        let method = quantile_method(interpol)?;
         let casted = s.cast(&DataType::Float64)?;
         Ok(CompatOptF64::from_option(
             casted.f64()?.quantile(quantile, method)?,

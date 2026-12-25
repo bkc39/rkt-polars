@@ -259,13 +259,12 @@ each file.
 (for/list ([file (sort (glob (build-path dir "my_many_files_*.csv")) path<?)])
   (~> (scan-csv file)
       (group-by "bar")
-      (agg (alias (count "foo") "len") (sum "foo"))
+      (agg (len) (sum "foo"))
       (sort "bar")
       collect))
 ]
 
-API gaps: no @tt{collect_all}, so the plans run one after another rather
-than together on the Polars thread pool; no @tt{pl.len()}, so a column's
-@racket[count] stands in.
+API gap: no @tt{collect_all}, so the plans run one after another rather
+than together on the Polars thread pool.
 
 @(close-eval ev)

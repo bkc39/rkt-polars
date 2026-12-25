@@ -50,17 +50,17 @@
 
 ;; --- group-by ------------------------------------------------------------
 ;; `/` on an integer column is integer division, so Python's `// 10 * 10` is
-;; `(* (/ ... 10) 10)`.  API gaps: no maintain_order, no pl.len().
+;; `(* (/ ... 10) 10)`.  API gap: no maintain_order.
 (define decade
   (~> (col "birthdate") dt-year (/ 10) (* 10) (alias "decade")))
 
 (displayln
- (~> df (group-by decade) (agg (~> (col "name") count (alias "len")))))
+ (~> df (group-by decade) (agg (len))))
 
 (displayln
  (~> df
      (group-by decade)
-     (agg (~> (col "name") count (alias "sample_size"))
+     (agg (alias (len) "sample_size")
           (~> (col "weight") mean (round #:decimals 2) (alias "avg_weight"))
           (~> (col "height") max (alias "tallest")))))
 

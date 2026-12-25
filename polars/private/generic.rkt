@@ -15,7 +15,7 @@
 ;; defined in polars/private/generic/operators under p* spellings and renamed
 ;; here on the way out.
 
-(require polars/private/generic/core
+(require (except-in polars/private/generic/core len)
          (only-in polars/private/generic/clauses dataframe)
          polars/private/generic/convert
          polars/private/generic/csv
@@ -62,7 +62,7 @@
          gen:has-null-count has-null-count?
          lit
          sum mean min max
-         count n-unique first last median std var alias
+         count n-unique first last median quantile std var alias
          value-counts rle rle-id
          over
          > < >= <= = !=
