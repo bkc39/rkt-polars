@@ -1,3 +1,6 @@
+use crate::prelude::*;
+use crate::{boxed_result, deref_arg};
+
 // Aggregations: collapse a column to a single value when used inside
 // .agg(...), or to a length-1 result when used at the top level.
 expr_unop!(expr_sum, |e| e.sum());
@@ -14,3 +17,43 @@ expr_unop!(expr_median, |e| e.median());
 // matches polars and pandas defaults of 1 on the Racket side.
 expr_unop_u8!(expr_std, |e, ddof| e.std(ddof));
 expr_unop_u8!(expr_var, |e, ddof| e.var(ddof));
+
+/// Python's `pl.len()`: the number of rows in the frame or the group.
+#[no_mangle]
+pub extern "C" fn expr_row_count() -> *mut Expr {
+    boxed_result(|| Ok(len()))
+}
+
+/// Python's `Expr.len`: the number of values, nulls included.
+#[no_mangle]
+pub extern "C" fn expr_len(e: *const Expr) -> *mut Expr {
+    boxed_result(|| Ok(unsafe { deref_arg(e, "expr") }?.clone().len()))
+}
+
+pub(crate) fn quantile_method(code: u8) -> PolarsResult<QuantileMethod> {
+    Ok(match code {
+        0 => QuantileMethod::Nearest,
+        1 => QuantileMethod::Linear,
+        2 => QuantileMethod::Lower,
+        3 => QuantileMethod::Higher,
+        4 => QuantileMethod::Midpoint,
+        n => {
+            polars_bail!(ComputeError: "unknown quantile method code {}", n)
+        }
+    })
+}
+
+/// The `quantile` of `e`: a number, or a list of them for a list each, with
+/// the interpolation codes of `series_quantile_v2`.
+#[no_mangle]
+pub extern "C" fn expr_quantile(
+    e: *const Expr,
+    quantile: *const Expr,
+    method: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        let quantile = unsafe { deref_arg(quantile, "quantile") }?.clone();
+        Ok(e.quantile(quantile, quantile_method(method)?))
+    })
+}

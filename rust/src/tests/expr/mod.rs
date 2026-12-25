@@ -1,6 +1,7 @@
 use super::test_util;
 use super::*;
 
+mod aggregation;
 mod array;
 mod core;
 mod division;
