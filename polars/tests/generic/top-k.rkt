@@ -45,4 +45,15 @@
              (lambda () (top-k frame 2 #:by '("a" "b") #:reverse '(#f))))
     (refused "frame-only/c" (lambda () (top-k "a" 2 #:by "b")))
     (refused "frame-only/c" (lambda () (bottom-k ranked 2 #:reverse #t)))
-    (refused "k" (lambda () (top-k ranked -1)))))
+    (refused "k" (lambda () (top-k ranked -1))))
+
+  (test-case "the reference's top-k and bottom-k examples"
+    (define scores
+      (dataframe [name '("ann" "bob" "cy" "dee")] [score (list 3 polars-null 1 3)]))
+    (define (rows d) (map vector->list (dataframe->rows d)))
+    (check-equal? (rows (top-k scores 2 #:by "score")) '(("ann" 3) ("dee" 3)))
+    (check-equal? (rows (bottom-k scores 2 #:by '("score" "name") #:reverse '(#t #f)))
+                  '(("ann" 3) ("dee" 3)))
+    (check-equal? (series->list (ref (select scores (top-k "score" 2)) "score")) '(3 3))
+    (check-equal? (series->list (bottom-k (series '(4 1 3 2)) 1)) '(1))
+    (check-exn #rx"^top-k: contract violation.*need sort keys, #:by" (lambda () (top-k scores 2)))))
