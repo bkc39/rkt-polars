@@ -24,8 +24,8 @@
            (only-in polars/private/foreign dataframe-select dataframe-sort series-name)
            (only-in polars/private/generic/reductions alias count mean n-unique sum)
            (only-in polars/tests/generic/test-fixtures
-                    check-cells col column explain-failure expr-add frame named-frame nul-frame
-                    nul-names ops-df polars-null series-cells settle! v64)
+                    check-cells check-column col column explain-failure expr-add frame named-frame
+                    nul-frame nul-names ops-df polars-null series-cells settle! v64)
            (only-in (submod polars/tests/generic/test-fixtures test) call-each-in-child)
            (only-in polars/tests/test-helpers nested-dtype-samples with-default-polars-format)
            (only-in polars/private/generic/reshape
@@ -524,10 +524,6 @@
     (check-equal? (series->list built) '((1 2) (3))))
 
   (let ()
-    (define-check (check-column actual kind values)
-      (check-equal? (dtype actual) kind)
-      (check-equal? (series->list actual) values))
-
     (define frame
       (dataframe [g '("x" "x" "x" "y" "y")]
                  [a (list 3 polars-null 3 1 2)]

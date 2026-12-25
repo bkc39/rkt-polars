@@ -1957,16 +1957,21 @@ stations
 (select people (concat-str "first" (lit " (") "born" (lit ")")))
 (eval:error (concat-str "first" #:separator 'dash))]}
 
-@deftogether[(@defproc[(replace [x (or/c series? col-expr/c)]
-                                [old (or/c hash? any/c)]
-                                [new any/c])
-                       (or/c series? Expr-ptr?)]
-              @defproc[(replace-strict [x (or/c series? col-expr/c)]
-                                       [old (or/c hash? any/c)]
-                                       [new any/c]
-                                       [#:default default any/c]
-                                       [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
-                       (or/c series? Expr-ptr?)])]{
+@defproc*[([(replace [x (or/c series? col-expr/c)] [old hash?])
+            (or/c series? Expr-ptr?)]
+           [(replace [x (or/c series? col-expr/c)] [old any/c] [new any/c])
+            (or/c series? Expr-ptr?)]
+           [(replace-strict [x (or/c series? col-expr/c)]
+                            [old hash?]
+                            [#:default default any/c _absent]
+                            [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
+            (or/c series? Expr-ptr?)]
+           [(replace-strict [x (or/c series? col-expr/c)]
+                            [old any/c]
+                            [new any/c]
+                            [#:default default any/c _absent]
+                            [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
+            (or/c series? Expr-ptr?)])]{
   Swap values for others (@tt{Expr.replace}, @tt{Expr.replace_strict}).
   @racket[old] is a hash from old value to new, and then there is no
   @racket[new]; or a value or list of values, with @racket[new] a list as long
