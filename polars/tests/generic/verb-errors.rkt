@@ -893,7 +893,8 @@
           (cons "^collect: the name 'x' is duplicate\n"
                 (lambda () (collect (with-columns (lazy frame) (alias "v" "x") (alias "v" "x")))))
           (cons (string-append "^filter: The predicate expanded to multiple expressions: "
-                               "(?s:.*)Combine them into one predicate with and or or[.]$")
+                               "(?s:.*)Combine them into one predicate with all-horizontal or "
+                               "any-horizontal[.]$")
                 (lambda () (filter ab-frame (> (col #rx"^[ab]$") 1))))))
   (define hint-messages
     (for/list ([row (in-list hint-cases)])

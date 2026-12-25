@@ -97,6 +97,19 @@ every value, and otherwise the part is floored:
 (series (list (datetime 1995 10 16 9 30 0 123456789) (datetime 1600 1 1)) #:name "wide")
 ]
 
+@subsection[#:tag "ts-parsing-ranges"]{Ranges of dates}
+
+@racket[date-range] and @racket[datetime-range] make evenly spaced ones. They
+are expressions unless @racket[#:eager] is true:
+
+@examples[#:eval ev #:label #f
+(define month-ends (date-range (date 2021 1 31) (date 2021 4 30) "1mo" #:eager #t))
+month-ends
+(dataframe
+ ["time" (datetime-range (datetime 2021 12 16) (datetime 2021 12 16 3) "30m" #:eager #t)]
+ [groups '("a" "a" "a" "b" "b" "a" "a")])
+]
+
 @section[#:tag "ts-filtering"]{Filtering}
 
 A date column filters like any other. Its comparisons take gregor values,

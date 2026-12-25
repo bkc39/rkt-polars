@@ -34,6 +34,14 @@
 (displayln (series (list (datetime 1995 10 16 9 30 0 123456789) (datetime 1600 1 1))
                    #:name "wide"))
 
+;; --- ranges of dates ------------------------------------------------------
+(define month-ends (date-range (date 2021 1 31) (date 2021 4 30) "1mo" #:eager #t))
+(displayln month-ends)
+(displayln
+ (dataframe
+  ["time" (datetime-range (datetime 2021 12 16) (datetime 2021 12 16 3) "30m" #:eager #t)]
+  [groups '("a" "a" "a" "b" "b" "a" "a")]))
+
 ;; --- mixed offsets -------------------------------------------------------
 (define mixed
   (dataframe [data

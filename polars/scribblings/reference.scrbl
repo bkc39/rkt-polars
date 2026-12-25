@@ -1887,6 +1887,176 @@ stations
 (interpolate (series (list (date 2020 1 1) polars-null (date 2020 1 5))))
 (eval:error (interpolate (series (list "a" polars-null "b")) #:method 'nearest))]}
 
+@deftogether[(@defproc[(sum-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+
+                                       [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?]
+              @defproc[(mean-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+
+                                        [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?]
+              @defproc[(min-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?]
+              @defproc[(max-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?])]{
+  Reduce the inputs in each row (@tt{pl.sum_horizontal} and the others), named
+  after the first. A string is a column, any other value a constant, and a list
+  is spliced; an expression may stand for several columns, so
+  @racket[(sum-horizontal (all))] adds up every one.
+
+  Nulls are skipped: a row of nulls has the sum @racket[0] and is null in the
+  other three. With @racket[#:ignore-nulls #f] any null makes the row's sum or
+  mean null.
+
+  @examples[#:eval ev
+(define sales (dataframe [q1 (list 1 2 polars-null)] [q2 (list 10 polars-null polars-null)]))
+(with-columns sales
+  (alias (sum-horizontal "q1" "q2") "total")
+  (alias (mean-horizontal "q1" "q2") "mean")
+  (alias (max-horizontal "q1" "q2" 5) "at-least-5"))
+(select sales
+        (sum-horizontal (all) #:ignore-nulls #f)
+        (alias (min-horizontal '("q1" "q2")) "least"))
+(eval:error (sum-horizontal))
+(eval:error (select sales (mean-horizontal "q1" (lit "x"))))]}
+
+@deftogether[(@defproc[(any-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?]
+              @defproc[(all-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?])]{
+  Whether any, or every, input is true in each row (@tt{pl.any_horizontal},
+  @tt{pl.all_horizontal}). Inputs are as for @racket[sum-horizontal]. A null
+  is unknown, as in @racket[or] and @racket[and]: the result is null where it
+  would decide. Either one turns an expression for several columns into a
+  single predicate for @racket[filter].
+
+  @examples[#:eval ev
+(define checks (dataframe [a (list #t #f polars-null)] [b (list polars-null #t #f)]))
+(with-columns checks
+  (alias (any-horizontal "a" "b") "any")
+  (alias (all-horizontal "a" "b") "all"))
+(define scores (dataframe [x '(1 2 3)] [y '(0 5 6)]))
+(filter scores (all-horizontal (> (all) 1)))
+(eval:error (any-horizontal "a" 'b))]}
+
+@defproc[(concat-str [input (or/c expr-input/c (listof expr-input/c))] ...+
+                     [#:separator separator string? ""]
+                     [#:ignore-nulls ignore-nulls boolean? #f])
+         Expr-ptr?]{
+  The inputs of each row as text, joined by @racket[separator]
+  (@tt{pl.concat_str}). Inputs are as for @racket[sum-horizontal], so constant
+  text needs @racket[lit]. A null makes the row null unless
+  @racket[ignore-nulls] skips it.
+
+  @examples[#:eval ev
+(define people
+  (dataframe [first '("Ada" "Alan" "Grace")]
+             [last (list "Lovelace" polars-null "Hopper")]
+             [born '(1815 1912 1906)]))
+(with-columns people
+  (alias (concat-str "first" "last" #:separator " ") "name")
+  (alias (concat-str "first" "last" "born" #:separator " " #:ignore-nulls #t) "card"))
+(select people (concat-str "first" (lit " (") "born" (lit ")")))
+(eval:error (concat-str "first" #:separator 'dash))]}
+
+@deftogether[(@defproc[(replace [x (or/c series? col-expr/c)]
+                                [old (or/c hash? any/c)]
+                                [new any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(replace-strict [x (or/c series? col-expr/c)]
+                                       [old (or/c hash? any/c)]
+                                       [new any/c]
+                                       [#:default default any/c]
+                                       [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
+                       (or/c series? Expr-ptr?)])]{
+  Swap values for others (@tt{Expr.replace}, @tt{Expr.replace_strict}).
+  @racket[old] is a hash from old value to new, and then there is no
+  @racket[new]; or a value or list of values, with @racket[new] a list as long
+  or one value for them all. A string is a value here, not a column; an
+  expression or a series supplies values too.
+
+  @racket[replace] leaves every other value alone and keeps the column's
+  dtype. @racket[replace-strict] gives the new values' dtype, or
+  @racket[return-dtype], and raises on a value that @racket[old] leaves out,
+  unless @racket[default] says what those become. A null stays null unless
+  @racket[old] names @racket[polars-null] or there is a @racket[default].
+
+  @examples[#:eval ev
+(define shirts (dataframe [size (list "S" "M" "L" polars-null)] [sold '(4 7 2 1)]))
+(with-columns shirts (alias (replace "size" (hash "S" "small" "L" "large")) "spelled"))
+(replace (series '(1 2 99 98)) '(98 99) polars-null)
+(select shirts (replace "size" '("S" "M") "small"))
+(eval:error (select shirts (replace "sold" 7 "many")))
+(with-columns shirts
+  (alias (replace-strict "size" '("S" "M" "L") '(10 12 15)) "price")
+  (alias (replace-strict "size" (hash "S" 10) #:default 12 #:return-dtype 'f32) "about"))
+(eval:error (select shirts (replace-strict "size" (hash "S" 10))))]}
+
+@defproc*[([(int-range [end (or/c exact-integer? col-expr/c)]
+                       [#:dtype dtype symbol? 'int64]
+                       [#:eager eager boolean? #f])
+            (or/c Expr-ptr? series?)]
+           [(int-range [start (or/c exact-integer? col-expr/c)]
+                       [end (or/c exact-integer? col-expr/c)]
+                       [step (and/c int64/c (not/c zero?)) 1]
+                       [#:dtype dtype symbol? 'int64]
+                       [#:eager eager boolean? #f])
+            (or/c Expr-ptr? series?)])]{
+  The integers from @racket[start], @racket[0] when left out, up to but not
+  including @racket[end] (@tt{pl.int_range}), as the integer dtype
+  @racket[dtype]. The result is an expression, or a series named
+  @racket["literal"] when @racket[eager] is true. A bound may be an expression
+  of one value, so @racket[(int-range (len))] numbers the rows.
+
+  @examples[#:eval ev
+(define queue (dataframe [desk '("a" "b" "a")] [who '("Ada" "Bo" "Cy")]))
+(with-columns queue
+  (alias (int-range (len)) "row")
+  (alias (over (int-range 1 (+ (len) 1)) "desk") "place"))
+(int-range 1 10 3 #:eager #t)
+(int-range 3 0 -1 #:dtype 'u8 #:eager #t)
+(eval:error (int-range 0 5 0))
+(eval:error (int-range 0 300 #:dtype 'u8 #:eager #t))]}
+
+@deftogether[(@defproc[(date-range [start (or/c date? datetime? moment? col-expr/c)]
+                                   [end (or/c date? datetime? moment? col-expr/c)]
+                                   [interval string? "1d"]
+                                   [#:closed closed (or/c 'both 'left 'right 'none) 'both]
+                                   [#:eager eager boolean? #f])
+                       (or/c Expr-ptr? series?)]
+              @defproc[(datetime-range [start (or/c date? datetime? moment? col-expr/c)]
+                                       [end (or/c date? datetime? moment? col-expr/c)]
+                                       [interval string? "1d"]
+                                       [#:closed closed (or/c 'both 'left 'right 'none) 'both]
+                                       [#:time-unit time-unit
+                                        (or/c #f 'milliseconds 'microseconds 'nanoseconds) #f]
+                                       [#:time-zone time-zone (or/c #f string?) #f]
+                                       [#:eager eager boolean? #f])
+                       (or/c Expr-ptr? series?)])]{
+  The dates or datetimes from @racket[start] to @racket[end], @racket[interval]
+  apart (@tt{pl.date_range}, @tt{pl.datetime_range}). @racket[closed] says
+  which of the two bounds to keep. The result is an expression, or a series
+  named @racket["literal"] when @racket[eager] is true, and a bound may be an
+  expression of one value.
+
+  @racket[interval] is a Polars duration such as @racket["15m"], @racket["12h"],
+  @racket["1w"] or @racket["1mo"], or several run together as in
+  @racket["1d12h"]; @racket[date-range] takes whole days only. Months count
+  from @racket[start], so a range from the 31st gives the last day of a
+  shorter month.
+
+  Datetimes are in microseconds, or in nanoseconds when @racket[interval]
+  uses them, unless @racket[time-unit] says otherwise. With
+  @racket[time-zone] a bound without a zone is that zone's clock time.
+
+  @examples[#:eval ev
+(date-range (date 2024 1 31) (date 2024 4 30) "1mo" #:eager #t)
+(date-range (date 2024 1 1) (date 2024 1 4) #:closed 'left #:eager #t)
+(define logged (dataframe [day (list (date 2024 1 3) (date 2024 1 1))]))
+(select logged (date-range (min "day") (max "day")))
+(datetime-range (datetime 2024 3 30 12) (datetime 2024 4 1) "12h"
+                #:time-zone "Europe/Paris" #:eager #t)
+(eval:error (date-range (date 2024 1 1) (date 2024 1 2) "6h"))
+(eval:error (datetime-range (date 2024 1 1) (date 2024 1 2) "often"))]}
+
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]
               @defproc[(min [v any/c] ...) any/c]
