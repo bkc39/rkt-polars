@@ -29,12 +29,11 @@
 ;; API gap: no show_graph, so the query plan cannot be drawn.
 
 ;; --- read and process in parallel -------------------------------------------
-;; API gaps: no collect_all (the plans run one after another) and no pl.len()
-;; (a column's count stands in).
+;; API gap: no collect_all (the plans run one after another).
 (for ([file (sort (glob (build-path dir "my_many_files_*.csv")) path<?)])
   (displayln (~> (scan-csv file)
                  (group-by "bar")
-                 (agg (alias (count "foo") "len") (sum "foo"))
+                 (agg (len) (sum "foo"))
                  (sort "bar")
                  collect)))
 

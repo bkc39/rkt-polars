@@ -12,6 +12,7 @@
          (only-in polars/private/foreign
                   Series-ptr? _Series-ptr polars-null? series-new-bool series-new-f64
                   series-new-i64 series-new-null series-new-str series-new-u64 sort-flags)
+         (only-in (submod polars/private/foreign internal) _quantile-method)
          (only-in (submod polars/private/expr-core internal)
                   define-reasoned-expr define-unary-exprs)
          (only-in polars/private/resource _str)
@@ -27,7 +28,7 @@
          expr-count expr-n-unique expr-first expr-last expr-median
          expr-over
          expr-when
-         rank-method/c
+         rank-method/c corr-method/c
          ->key-expr
          (contract-out
           [expr-rank (->* (Expr-ptr?)
@@ -274,6 +275,35 @@
 
 (define (expr-std e #:ddof [ddof 1]) (expr-std/raw e ddof))
 (define (expr-var e #:ddof [ddof 1]) (expr-var/raw e ddof))
+
+(define-reasoned-expr (expr-row-count)
+  (_fun -> _Expr-ptr/null))
+
+(define-unary-exprs expr-len)
+
+(define-reasoned-expr (expr-quantile e quantile method)
+  (_fun _Expr-ptr _Expr-ptr _quantile-method -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-mode e maintain-order)
+  (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
+
+(define corr-methods '(pearson spearman))
+(define corr-method/c (apply or/c corr-methods))
+
+(define-reasoned-expr (expr-corr a b method)
+  (_fun _Expr-ptr _Expr-ptr (_enum corr-methods _uint8) -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-cov a b ddof)
+  (_fun _Expr-ptr _Expr-ptr _uint8 -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-top-k e k)
+  (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-bottom-k e k)
+  (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-arg-sort e descending nulls-last)
+  (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null))
 
 (define-compat expr-over/c
   (_fun _Expr-ptr

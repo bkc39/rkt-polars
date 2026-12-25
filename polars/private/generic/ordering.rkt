@@ -14,9 +14,16 @@
          (only-in (submod polars/private/foreign internal) dataframe-sort/who series-sort/who)
          (only-in polars/private/generic/core
                   dataframe? frame? lazyframe? series? wrap-dataframe wrap-lazyframe wrap-series)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c))
+         (only-in (submod polars/private/expr internal) expr-arg-sort/who)
+         (only-in polars/private/generic/expr-util
+                  ->col-expr col-expr/c column/c define-column-op series-or-expr/c))
 
-(provide (contract-out [sort sort/c]
+(provide sort-keys/c
+         (contract-out [sort sort/c]
+                       [arg-sort (->i ([x column/c])
+                                      (#:descending [descending boolean?]
+                                       #:nulls-last [nulls-last boolean?])
+                                      [result (x) (series-or-expr/c x series?)])]
                        [sort-by (sort-by/c col-expr/c 'sort-by/c)]
                        [rank (->* (col-expr/c)
                                   (#:method rank-method/c
@@ -89,6 +96,9 @@
                 #:key extract-key #:cache-keys? cache-keys?)]
     [else
      (expr-sort (->col-expr 'sort x) #:descending descending #:nulls-last nulls-last)]))
+
+(define-column-op (arg-sort e #:descending [descending #f] #:nulls-last [nulls-last #f])
+  (expr-arg-sort/who who e descending nulls-last))
 
 (define (sort-by x #:by by
                  #:descending [descending #f]
