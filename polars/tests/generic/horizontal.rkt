@@ -59,6 +59,10 @@
       (define expected (regexp (format "^~a: contract violation" (object-name f))))
       (for ([bad (in-list '(() (()) (a) ("q1" b)))])
         (check-exn expected (lambda () (apply f bad)))))
+    (check-exn #rx"^sum-horizontal: contract violation" (lambda () (sum-horizontal)))
+    (check-exn #rx"^mean-horizontal: contract violation" (lambda () (mean-horizontal)))
+    (check-exn #rx"^min-horizontal: contract violation" (lambda () (min-horizontal)))
+    (check-exn #rx"^concat-str: contract violation" (lambda () (concat-str #:separator "-")))
     (check-exn #rx"^sum-horizontal: contract violation"
                (lambda () (sum-horizontal "q1" #:ignore-nulls 1))))
 
@@ -83,18 +87,18 @@
     (check-equal? (dataframe->hash (filter scores (all-horizontal (> (all) 1))))
                   (hash "x" #(2 3) "y" #(5 6)))
     (define people
-      (dataframe [first '("Ada" "Alan" "Grace")]
-                 [last (list "Lovelace" none "Hopper")]
+      (dataframe [given '("Ada" "Alan" "Grace")]
+                 [family (list "Lovelace" none "Hopper")]
                  [born '(1815 1912 1906)]))
-    (check-column (row-wise people (concat-str "first" "last" #:separator " ")) 'string
+    (check-column (row-wise people (concat-str "given" "family" #:separator " ")) 'string
                   (list "Ada Lovelace" none "Grace Hopper"))
     (check-column
-     (row-wise people (concat-str "first" "last" "born" #:separator " " #:ignore-nulls #t))
+     (row-wise people (concat-str "given" "family" "born" #:separator " " #:ignore-nulls #t))
      'string '("Ada Lovelace 1815" "Alan 1912" "Grace Hopper 1906"))
-    (check-column (ref (select people (concat-str "first" (lit " (") "born" (lit ")"))) "first")
+    (check-column (ref (select people (concat-str "given" (lit " (") "born" (lit ")"))) "given")
                   'string '("Ada (1815)" "Alan (1912)" "Grace (1906)"))
     (check-exn #rx"^concat-str: contract violation"
-               (lambda () (concat-str "first" #:separator 'dash))))
+               (lambda () (concat-str "given" #:separator 'dash))))
 
   (test-case "the guide's folds"
     (define labelled (dataframe [label '("foo" "bar" "spam")] [a '(1 2 3)] [b '(10 20 30)]))
