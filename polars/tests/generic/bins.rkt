@@ -5,7 +5,8 @@
            (only-in threading ~>)
            (only-in polars
                     agg alias col count cut dataframe dataframe->hash dtype group-by over
-                    polars-null qcut ref select series series->list series-name sort struct-field with-columns))
+                    polars-null qcut ref select series series->list series-name sort
+                    struct-field with-columns))
 
   (define none polars-null)
 
