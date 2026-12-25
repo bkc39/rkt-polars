@@ -25,10 +25,11 @@
          polars/private/generic/core
          (only-in polars/private/c-integer int64/c size/c)
          (only-in polars/private/dtype-spelling cast-target/c)
-         (only-in polars/private/generic/expr-util col-expr/c define-column-op spliced))
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c spliced)
+         (only-in polars/private/generic/operands series-through-expr))
 
 (provide (except-out (all-defined-out) cast clone-series define-frame-verb explain head tail slice
-                     drop pivot unique unique-values
+                     drop pivot unique
                      unpivot group-by agg rename rename! with-column)
          (contract-out
           [cast (-> (or/c Expr-ptr? series? string?) cast-target/c (or/c Expr-ptr? series?))]
@@ -117,14 +118,13 @@
   [(lazyframe? x) (wrap-lazyframe (lazyframe-slice x offset length))]
   [else           (expr-slice x offset length)])
 
-(define-column-op (unique-values e maintain-order)
-  (expr-unique/who 'unique e maintain-order))
-
 (define (unique x #:maintain-order [maintain-order #f])
+  (define (distinct e) (expr-unique/who 'unique e maintain-order))
   (cond
     [(dataframe? x) (wrap-dataframe (dataframe-unique/who 'unique x))]
     [(and (series? x) (not maintain-order)) (wrap-series (series-unique/who 'unique x))]
-    [else (unique-values x maintain-order)]))
+    [(series? x) (series-through-expr 'unique x distinct)]
+    [else (distinct (->col-expr 'unique x))]))
 
 (define-frame-verb (drop-nulls x) series-drop-nulls/who dataframe-drop-nulls/who
   [(Expr-ptr? x) (expr-drop-nulls x)]
