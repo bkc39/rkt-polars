@@ -4,6 +4,7 @@ use super::*;
 mod aggregation;
 mod array;
 mod core;
+mod cut;
 mod division;
 mod horizontal;
 mod list;
