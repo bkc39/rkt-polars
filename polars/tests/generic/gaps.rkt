@@ -35,7 +35,11 @@
     (define filled (coalesce s (series (list 5 6 polars-null)) 9))
     (check-column filled 'int64 '(5 1 9))
     (check-equal? (series-name filled) "s")
-    (check-column (coalesce s (list (series (list 5 6 polars-null)) 9)) 'int64 '(5 1 9))
+    (for ([same (in-list (list (coalesce s (list (series (list 5 6 polars-null)) 9))
+                               (coalesce (list s (series (list 5 6 polars-null))) 9)
+                               (coalesce '() s (series (list 5 6 polars-null)) 9)))])
+      (check-column same 'int64 '(5 1 9)))
+    (check-exn #rx"^coalesce: contract violation" (lambda () (coalesce (list "a" s))))
     (check-exn #rx"^coalesce: " (lambda () (coalesce s (series '(5 6))))))
 
   (test-case "interpolate fills between values"

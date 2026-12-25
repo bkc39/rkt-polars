@@ -106,7 +106,7 @@
   (check-equal? (series-cells (drop-nulls (ref ref-dups "v"))) '(1 1 2))
   (check-equal? (column (drop-nulls ref-dups) "v") '(1 1 2))
   (check-equal? (column (drop-nulls ref-dups) "w") '("a" "a" "b"))
-  (check-exn #rx"^unique: expected a series or dataframe, got '\\(1 1 2\\)$"
+  (check-exn #rx"^unique: contract violation.*given: '\\(1 1 2\\)"
              (lambda () (unique '(1 1 2))))
 
   ;; dataframe column ops: select / drop / rename / with-column
@@ -541,7 +541,7 @@
       (check-column (only (sort (unique "a"))) 'int64 (list polars-null 1 2 3))
       (check-equal? (dataframe->hash
                      (sort (agg (group-by frame "g") (unique "a" #:maintain-order #t)) "g"))
-                    (hash "g" '("x" "y") "a" (list (list 3 polars-null) '(1 2))))
+                    (hash "g" #("x" "y") "a" (vector (list 3 polars-null) '(1 2))))
       (check-exn #rx"^with-columns: .*length 4" (lambda () (with-columns frame (unique "a")))))
 
     (test-case "unique of a series can keep its order, a frame's cannot"
@@ -550,5 +550,4 @@
       (check-equal? (series-name (unique s #:maintain-order #t)) "s")
       (check-column (sort (unique s)) 'int64 (list polars-null 1 2))
       (check-exn #rx"^unique: contract violation.*column-only/c"
-                 (lambda () (unique frame #:maintain-order #t)))
-      (check-exn #rx"^unique: contract violation" (lambda () (unique '(1 1 2)))))))
+                 (lambda () (unique frame #:maintain-order #t))))))

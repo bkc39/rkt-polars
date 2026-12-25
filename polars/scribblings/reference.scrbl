@@ -1868,8 +1868,9 @@ stations
   @racket['linear] spaces the filled values evenly between the two;
   @racket['nearest] repeats the closer one, and the later one at the midpoint.
   Leading and trailing nulls stay. Linear
-  interpolation of integers gives @racket['float64]s; a date or time keeps
-  its type, and a string or boolean column is unchanged.
+  interpolation of integers gives @racket['float64]s, keeps the type of a
+  date or time, and leaves a string or boolean column unchanged;
+  @racket['nearest] refuses those two.
 
   @examples[#:eval ev
 (define tides (dataframe [cm (list polars-null 10 polars-null polars-null 40)]))
