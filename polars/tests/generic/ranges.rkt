@@ -53,7 +53,8 @@
     (check-column (ends 'right) 'date (list feb mar apr))
     (check-column (ends 'none) 'date (list feb mar))
     (check-column (date-range apr jan #:eager #t) 'date '())
-    (check-column (date-range (datetime 2024 1 31 5) (date 2024 2 1) #:eager #t) 'date (list jan)))
+    (check-column (date-range (datetime 2024 1 31 5) (date 2024 2 1) #:eager #t) 'date
+                  (list jan (date 2024 2 1))))
 
   (test-case "datetime-range takes its unit from the interval or the caller"
     (define hours (list (datetime 2024 1 1) (datetime 2024 1 1 1) (datetime 2024 1 1 2)))
