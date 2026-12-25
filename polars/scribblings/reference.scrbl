@@ -817,14 +817,19 @@ far-zoned
 (~> nums (select (slice (col "v") (- (expt 2 63)) (sub1 (expt 2 64)))))
 (eval:error (head nums -1))]}
 
-@deftogether[(@defproc[(unique [x (or/c series? dataframe?)]) (or/c series? dataframe?)]
+@deftogether[(@defproc[(unique [x (or/c series? dataframe? col-expr/c)]
+                               [#:maintain-order maintain-order boolean? #f])
+                       (or/c series? dataframe? Expr-ptr?)]
               @defproc[(drop-nulls [x (or/c series? dataframe? Expr-ptr?)]) any/c])]{
-  @racket[unique] keeps one of each distinct value of a series, or one of each
-  distinct row of a frame, in no promised order (Polars' @tt{unique} with its
-  defaults). @racket[drop-nulls] removes a series' nulls, or every row of a
+  @racket[unique] keeps one of each distinct value of a column or a series, or
+  one of each distinct row of a frame, in no promised order (Polars'
+  @tt{unique}). @racket[#:maintain-order], which a frame does not take, keeps
+  the order in which values first appear. On a column it changes the length,
+  so it belongs in @racket[select] or @racket[agg], where each group gets a
+  list. @racket[drop-nulls] removes a series' nulls, or every row of a
   frame that holds a null (@tt{drop_nulls}); on an expression it changes the
-  length and belongs inside @racket[select]. API gap: @racket[unique] takes
-  no @tt{subset}, @tt{keep} or @tt{maintain_order}, and @racket[drop-nulls]
+  length and belongs inside @racket[select]. API gap: on a frame @racket[unique]
+  takes no @tt{subset}, @tt{keep} or @tt{maintain_order}, and @racket[drop-nulls]
   no @tt{subset} (#134).
 
   @examples[#:eval ev
@@ -832,6 +837,9 @@ far-zoned
   (dataframe [v (list 1 1 2 polars-null)]
              [w '("a" "a" "b" "c")]))
 (sort (unique dups) "v")
+(select dups (unique "v" #:maintain-order #t))
+(~> dups (group-by "w") (agg (unique "v")) (sort "w"))
+(unique (ref dups "w") #:maintain-order #t)
 (series->list (drop-nulls (ref dups "v")))
 (drop-nulls dups)
 (eval:error (unique '(1 1 2)))]}
@@ -1835,6 +1843,40 @@ stations
 (select sensor (alias (fill-null "v" 0.0) "fill-null") (alias (fill-nan "v" 0.0) "fill-nan"))
 (select sensor (drop-nans "v"))
 (eval:error (fill-null 5 0))]}
+
+@defproc[(coalesce [input (or/c series? expr-input/c (listof expr-input/c))] ...+)
+         (or/c series? Expr-ptr?)]{
+  The first @racket[input] that is not null in each row, left to right
+  (@tt{pl.coalesce}), named after the first; null where all are. A string is
+  a column and any other value a constant, so @racket[(lit "x")] is the
+  string, and a list is spliced. The result has the inputs' supertype. When
+  the first input is a series the result is a series, and the others may be
+  series of its length.
+
+  @examples[#:eval ev
+(define contacts
+  (dataframe [mobile (list "070" polars-null polars-null)]
+             [home (list "08" "09" polars-null)]))
+(with-columns contacts (alias (coalesce "mobile" "home" (lit "none")) "phone"))
+(coalesce (series (list 1 polars-null)) 0)
+(eval:error (coalesce))]}
+
+@defproc[(interpolate [x (or/c series? col-expr/c)]
+                      [#:method method (or/c 'linear 'nearest) 'linear])
+         (or/c series? Expr-ptr?)]{
+  Fills the nulls between two values (@tt{Expr.interpolate}): on the straight
+  line between them, or, with @racket['nearest], with the nearer one, the
+  next at the midpoint. Leading and trailing nulls stay. Linear
+  interpolation of integers gives @racket['float64]s; a date or time keeps
+  its type, and a string or boolean column is unchanged.
+
+  @examples[#:eval ev
+(define tides (dataframe [cm (list polars-null 10 polars-null polars-null 40)]))
+(select tides
+        "cm"
+        (alias (interpolate "cm") "linear")
+        (alias (interpolate "cm" #:method 'nearest) "nearest"))
+(interpolate (series (list (date 2020 1 1) polars-null (date 2020 1 5))))]}
 
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]

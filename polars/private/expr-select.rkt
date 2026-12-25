@@ -28,7 +28,7 @@
          expr-count expr-n-unique expr-first expr-last expr-median
          expr-over
          expr-when
-         rank-method/c corr-method/c
+         rank-method/c corr-method/c interpolation-method/c
          ->key-expr
          (contract-out
           [expr-rank (->* (Expr-ptr?)
@@ -304,6 +304,15 @@
 
 (define-reasoned-expr (expr-arg-sort e descending nulls-last)
   (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-coalesce exprs)
+  (_fun (exprs : (_list i _Expr-ptr)) (_size = (length exprs)) -> _Expr-ptr/null))
+
+(define interpolation-methods '(linear nearest))
+(define interpolation-method/c (apply or/c interpolation-methods))
+
+(define-reasoned-expr (expr-interpolate e method)
+  (_fun _Expr-ptr (_enum interpolation-methods _uint8) -> _Expr-ptr/null))
 
 (define-compat expr-over/c
   (_fun _Expr-ptr

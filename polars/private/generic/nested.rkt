@@ -90,3 +90,6 @@
 
 (define (concat-list . inputs)
   (expr-concat-list/who 'concat-list (inputs->exprs 'concat-list inputs)))
+
+(module+ internal
+  (provide expr-input/c expr-inputs/c inputs->exprs))
