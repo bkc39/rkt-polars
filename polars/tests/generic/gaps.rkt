@@ -5,7 +5,7 @@
            (only-in gregor date)
            (only-in polars
                     alias coalesce dataframe dataframe->hash dtype interpolate lit over
-                    polars-null ref select series series->list series-name)
+                    polars-null ref select series series->list series-name with-columns)
            (only-in threading ~>))
 
   (define-check (check-column actual kind values)
@@ -54,4 +54,25 @@
     (check-column (only (over (interpolate "b") "g")) 'float64
                   (list polars-null 5.0 polars-null 7.0 polars-null))
     (check-exn #rx"^interpolate: contract violation"
-               (lambda () (interpolate "b" #:method 'cubic)))))
+               (lambda () (interpolate "b" #:method 'cubic))))
+
+  (test-case "the reference's coalesce and interpolate examples"
+    (define contacts
+      (dataframe [mobile (list "070" polars-null polars-null)]
+                 [home (list "08" "09" polars-null)]))
+    (check-column (ref (with-columns contacts
+                         (alias (coalesce "mobile" "home" (lit "none")) "phone"))
+                       "phone")
+                  'string '("070" "09" "none"))
+    (check-column (coalesce (series (list 1 polars-null)) 0) 'int64 '(1 0))
+    (define tides (dataframe [cm (list polars-null 10 polars-null polars-null 40)]))
+    (define filled
+      (select tides
+              "cm"
+              (alias (interpolate "cm") "linear")
+              (alias (interpolate "cm" #:method 'nearest) "nearest")))
+    (check-column (ref filled "linear") 'float64 (list polars-null 10.0 20.0 30.0 40.0))
+    (check-column (ref filled "nearest") 'int64 (list polars-null 10 10 40 40))
+    (check-exn #rx"^interpolate: .*not implemented for String"
+               (lambda ()
+                 (interpolate (series (list "a" polars-null "b")) #:method 'nearest)))))

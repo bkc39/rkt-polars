@@ -841,6 +841,7 @@ far-zoned
 (select dups (unique "v" #:maintain-order #t))
 (~> dups (group-by "w") (agg (unique "v")) (sort "w"))
 (unique (ref dups "w") #:maintain-order #t)
+(eval:error (unique dups #:maintain-order #t))
 (series->list (drop-nulls (ref dups "v")))
 (drop-nulls dups)
 (eval:error (unique '(1 1 2)))]}
@@ -1879,7 +1880,8 @@ stations
         "cm"
         (alias (interpolate "cm") "linear")
         (alias (interpolate "cm" #:method 'nearest) "nearest"))
-(interpolate (series (list (date 2020 1 1) polars-null (date 2020 1 5))))]}
+(interpolate (series (list (date 2020 1 1) polars-null (date 2020 1 5))))
+(eval:error (interpolate (series (list "a" polars-null "b")) #:method 'nearest))]}
 
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]

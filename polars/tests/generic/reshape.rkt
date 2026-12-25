@@ -550,4 +550,13 @@
       (check-equal? (series-name (unique s #:maintain-order #t)) "s")
       (check-column (sort (unique s)) 'int64 (list polars-null 1 2))
       (check-exn #rx"^unique: contract violation.*column-only/c"
-                 (lambda () (unique frame #:maintain-order #t))))))
+                 (lambda () (unique frame #:maintain-order #t)))))
+
+  (test-case "the reference's unique examples"
+    (define dups (dataframe [v (list 1 1 2 polars-null)] [w '("a" "a" "b" "c")]))
+    (check-equal? (column (select dups (unique "v" #:maintain-order #t)) "v") (list 1 2 polars-null))
+    (check-equal? (~> dups (group-by "w") (agg (unique "v")) (sort "w") dataframe->hash)
+                  (hash "w" #("a" "b" "c") "v" (vector '(1) '(2) (list polars-null))))
+    (check-equal? (series->list (unique (ref dups "w") #:maintain-order #t)) '("a" "b" "c"))
+    (check-exn #rx"^unique: contract violation.*column-only/c"
+               (lambda () (unique dups #:maintain-order #t)))))
