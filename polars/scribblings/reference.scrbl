@@ -1921,10 +1921,10 @@ stations
   out (@tt{Expr.quantile}); @racket[(quantile x 1/2 #:interpolation 'linear)]
   is the @racket[median]. When @racket[q] falls between two values,
   @racket[interpolation] picks one of them, their @racket['midpoint], or,
-  with @racket['linear], a point between them in proportion. A list of fractions gives a list, on a
-  whole column but not inside @racket[agg], as in Python Polars. On a series
-  the result is a number, or a list of them, and @racket[polars-null] when
-  there are no values.
+  with @racket['linear], a point between them in proportion. A list of
+  fractions gives a list, on a whole column but not inside @racket[agg], as
+  in Python Polars. On a series the result is a number, or a list of them,
+  and @racket[polars-null] when there are no values.
 
   @examples[#:eval ev
 (define requests
@@ -1949,8 +1949,10 @@ stations
   The correlation (@tt{pl.corr}) and covariance (@tt{pl.cov}) of two columns,
   over the rows where neither is null. @racket['spearman] correlates the
   ranks. @racket[a] and @racket[b] must both be series, giving a number, or
-  both be columns, giving an expression. The correlation of fewer than two rows, or with a constant column, is
-  @racket[+nan.0].
+  both be columns, giving an expression. The correlation of fewer than two
+  rows, or with a constant column, is @racket[+nan.0]. The covariance is
+  @racket[polars-null] when there are no rows, or when @racket[ddof] is too
+  large for them.
 
   @examples[#:eval ev
 (define plants
@@ -4328,7 +4330,7 @@ temps
 @defproc[(series-quantile [s Series-ptr?]
                           [quantile (real-in 0 1)]
                           [#:interpolation interpolation
-                           (or/c 'nearest 'linear 'lower 'higher 'midpoint)
+                           (or/c 'nearest 'linear 'lower 'higher 'midpoint 'equiprobable)
                            'nearest])
          (or/c flonum? #f)]{
   The @racket[quantile] of @racket[s] read as Float64, between neighbouring
