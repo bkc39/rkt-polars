@@ -55,7 +55,7 @@
     (define-enum levels low high)
     (check-column (only shirts (replace-strict "sold" '(1 2) "low" #:default "high"
                                                #:return-dtype levels))
-                  levels '("high" "high" "low" "low")))
+                  levels '(high high low low)))
 
   (test-case "replace-strict refuses a value it does not name"
     (define (raised thunk) (with-handlers ([exn:fail? exn-message]) (thunk) "nothing raised"))
