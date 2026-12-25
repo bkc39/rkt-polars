@@ -50,6 +50,7 @@
      . "passing #:strict #f to set values that cannot be converted to null")
     ("using `str.strptime`, `str.to_date`, or `str.to_datetime` and providing a format string"
      . "passing str->date or str->datetime a #:format string")
+    ("Pass a `default` value to set unmapped values" . "Pass #:default to set unmapped values")
     (" passed to `LazyFrame.with_columns` is duplicate" . " is duplicate")
     ("The predicate passed to 'LazyFrame.filter' expanded" . "The predicate expanded")
     ("Try to combine the predicates with the 'all_horizontal' or `any_horizontal' expression."

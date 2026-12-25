@@ -1957,6 +1957,39 @@ stations
 (select people (concat-str "first" (lit " (") "born" (lit ")")))
 (eval:error (concat-str "first" #:separator 'dash))]}
 
+@deftogether[(@defproc[(replace [x (or/c series? col-expr/c)]
+                                [old (or/c hash? any/c)]
+                                [new any/c])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(replace-strict [x (or/c series? col-expr/c)]
+                                       [old (or/c hash? any/c)]
+                                       [new any/c]
+                                       [#:default default any/c]
+                                       [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
+                       (or/c series? Expr-ptr?)])]{
+  Swap values for others (@tt{Expr.replace}, @tt{Expr.replace_strict}).
+  @racket[old] is a hash from old value to new, and then there is no
+  @racket[new]; or a value or list of values, with @racket[new] a list as long
+  or one value for them all. A string is a value here, not a column; an
+  expression or a series supplies values too.
+
+  @racket[replace] leaves every other value alone and keeps the column's
+  dtype. @racket[replace-strict] gives the new values' dtype, or
+  @racket[return-dtype], and raises on a value that @racket[old] leaves out,
+  unless @racket[default] says what those become. A null stays null unless
+  @racket[old] names @racket[polars-null] or there is a @racket[default].
+
+  @examples[#:eval ev
+(define shirts (dataframe [size (list "S" "M" "L" polars-null)] [sold '(4 7 2 1)]))
+(with-columns shirts (alias (replace "size" (hash "S" "small" "L" "large")) "spelled"))
+(replace (series '(1 2 99 98)) '(98 99) polars-null)
+(select shirts (replace "size" '("S" "M") "small"))
+(eval:error (select shirts (replace "sold" 7 "many")))
+(with-columns shirts
+  (alias (replace-strict "size" '("S" "M" "L") '(10 12 15)) "price")
+  (alias (replace-strict "size" (hash "S" 10) #:default 12 #:return-dtype 'f32) "about"))
+(eval:error (select shirts (replace-strict "size" (hash "S" 10))))]}
+
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]
               @defproc[(min [v any/c] ...) any/c]
