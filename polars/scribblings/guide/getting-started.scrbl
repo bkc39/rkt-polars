@@ -97,16 +97,16 @@ API gap: @racket[filter] takes one predicate, so combine with @racket[and].
 @examples[#:eval ev #:label #f
 (define decade
   (~> (col "birthdate") dt-year (/ 10) (* 10) (alias "decade")))
-(~> df (group-by decade) (agg (~> (col "name") count (alias "len"))))
+(~> df (group-by decade) (agg (len)))
 (~> df
     (group-by decade)
-    (agg (~> (col "name") count (alias "sample_size"))
+    (agg (alias (len) "sample_size")
          (~> (col "weight") mean (round #:decimals 2) (alias "avg_weight"))
          (~> (col "height") max (alias "tallest"))))
 ]
 
-API gaps: no @tt{maintain_order}, so row order differs from the Python pair;
-no @tt{pl.len()} (count a column instead).
+@racket[(len)] counts each group's rows. API gap: no @tt{maintain_order}, so
+row order differs from the Python pair.
 
 @subsection[#:tag "gs-complex"]{More complex queries}
 

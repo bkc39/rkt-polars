@@ -1836,9 +1836,9 @@ stations
 (mean (series '((1 2) (3))))
 (eval:error (min (series '((1 2) (3)))))]}
 
-@deftogether[(@defproc[(count    [x any/c]) any/c]
+@deftogether[(@defproc[(count    [x (or/c series? string? Expr-ptr?)]) any/c]
               @defproc[(n-unique [x (or/c series? string? Expr-ptr?)]) any/c]
-              @defproc[(median   [x any/c]) any/c]
+              @defproc[(median   [x (or/c series? string? Expr-ptr?)]) any/c]
               @defproc[(std [x (or/c series? string? Expr-ptr?)]
                             [#:ddof ddof uint8/c 1]) any/c]
               @defproc[(var [x (or/c series? string? Expr-ptr?)]
@@ -1852,8 +1852,9 @@ stations
   @racket[(alias (sum (col "value")) "total")]. @racket[std] and @racket[var]
   take a @racket[#:ddof] degrees-of-freedom adjustment, defaulting to 1.
   An @racket[alias] name may hold any character, a NUL included, as in Python.
-  On a series, @racket[n-unique], @racket[std] and @racket[var] reduce at
-  once, as in Python Polars, with every null one unique value. The
+  On a series they reduce at once, as in Python Polars. @racket[count]
+  leaves nulls out, where @racket[len] counts them; to @racket[n-unique]
+  every null is one value. The
   @racket[std] and @racket[var] of fewer than @racket[(+ ddof 1)] values
   are @racket[polars-null], and a string, temporal or categorical series
   has neither, though a duration has a @racket[std].
@@ -1862,10 +1863,40 @@ stations
 (list (std nothing) (var nothing) (n-unique nothing))
 (list (std (series '(5))) (std (series '(#t #f))) (n-unique (series (list 1 polars-null))))
 (eval:error (var (series '("a" "b"))))
+(list (count (series (list 1 polars-null))) (median (series '(1 2))))
 (~> (dataframe nothing) (select (count "n")))
 (~> (dataframe [a '(1)])
     (select (alias (col "a") "a\u0000b"))
     column-names)]}
+
+@defproc[(quantile [x (or/c series? string? Expr-ptr?)]
+                   [q (or/c (real-in 0 1) (listof (real-in 0 1)) Expr-ptr?)]
+                   [#:interpolation interpolation
+                    (or/c 'nearest 'linear 'lower 'higher 'midpoint 'equiprobable)
+                    'nearest])
+         any/c]{
+  The value below which the fraction @racket[q] of the values lie, nulls left
+  out (@tt{Expr.quantile}); @racket[(quantile x 1/2 #:interpolation 'linear)]
+  is the @racket[median]. When @racket[q] falls between two values,
+  @racket[interpolation] picks the nearer, the lower, the higher, their
+  midpoint, or a point between them. A list of fractions gives a list, on a
+  whole column but not inside @racket[agg], as in Python Polars. On a series
+  the result is a number, or a list of them, and @racket[polars-null] when
+  there are no values.
+
+  @examples[#:eval ev
+(define requests
+  (dataframe [shop '("Oslo" "Oslo" "Oslo" "Rome" "Rome")]
+             [ms (list 10 20 polars-null 5 40)]))
+(~> requests
+    (group-by "shop")
+    (agg (alias (quantile "ms" 0.95) "p95")
+         (alias (quantile "ms" 0.95 #:interpolation 'linear) "p95-linear"))
+    (sort "shop"))
+(select requests (quantile "ms" '(0.25 0.75)))
+(quantile (ref requests "ms") 0.5)
+(quantile (ref requests "ms") '(0 1))
+(eval:error (quantile "ms" 95))]}
 
 @deftogether[(@defproc[(first [x (or/c series? string? Expr-ptr? pair?)]) any/c]
               @defproc[(last  [x (or/c series? string? Expr-ptr? pair?)]) any/c])]{
@@ -3101,7 +3132,9 @@ an implementation detail and not part of the public series API.)
   for it.}
 
 @deftogether[(@defproc[(dtype [s has-dtype?]) (or/c symbol? pair?)]
-              @defproc[(len [x sized?]) exact-nonnegative-integer?]
+              @defproc*[([(len) Expr-ptr?]
+                         [(len [x (or/c sized? string? Expr-ptr?)])
+                          (or/c exact-nonnegative-integer? Expr-ptr?)])]
               @defproc[(null-count [s has-null-count?]) exact-nonnegative-integer?])]{
   Generic series accessors. @racket[dtype] returns the canonical dtype symbol
   (e.g. @racket['int32], @racket['float64], @racket['categorical]) or list
@@ -3113,10 +3146,22 @@ an implementation detail and not part of the public series API.)
   string))]; the leaves are the datums @racket[dtype] returns for a flat
   column.
   @racket[len] returns the number of elements (and, on a dataframe, the number of
-  rows). @racket[null-count] returns the number of null entries.
+  rows). With no argument it is an expression counting the rows of the frame,
+  or of each group inside @racket[agg] (@tt{pl.len()}), and on a column name
+  or expression it counts that column's values, nulls included
+  (@tt{Expr.len}); @racket[count] leaves them out. @racket[null-count] returns
+  the number of null entries.
 
   @examples[#:eval ev #:label #f
-(dtype (cast (series (list polars-null)) '(list i64)))]}
+(dtype (cast (series (list polars-null)) '(list i64)))
+(define visits
+  (dataframe [city '("Oslo" "Oslo" "Rome")] [rating (list 4 polars-null 5)]))
+(len visits)
+(~> visits
+    (group-by "city")
+    (agg (len) (alias (len "rating") "ratings") (alias (count "rating") "rated"))
+    (sort "city"))
+(eval:error (len 5))]}
 
 @defproc[(series-name [s series?]) string?]{
   Returns the name of @racket[s], as Polars' @tt{Series.name}; a column taken

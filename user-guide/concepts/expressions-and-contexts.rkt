@@ -67,12 +67,11 @@
      (group-by decade (alias (< (col "height") 1.7) "short?"))
      (agg (col "name"))))
 
-;; API gaps: no pl.len() (count a column instead), no multi-column col(...)
-;; and no name.prefix (alias each column).
+;; API gaps: no multi-column col(...) and no name.prefix (alias each column).
 (displayln
  (~> df
      (group-by decade (alias (< (col "height") 1.7) "short?"))
-     (agg (~> (col "name") count (alias "len"))
+     (agg (len)
           (~> (col "height") max (alias "tallest"))
           (~> (col "weight") mean (alias "avg_weight"))
           (~> (col "height") mean (alias "avg_height")))))

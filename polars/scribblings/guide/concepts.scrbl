@@ -213,7 +213,7 @@ Group keys may be expressions. A bare @racket[(col "name")] inside
     (agg (col "name")))
 (~> df
     (group-by decade (alias (< (col "height") 1.7) "short?"))
-    (agg (~> (col "name") count (alias "len"))
+    (agg (len)
          (~> (col "height") max (alias "tallest"))
          (~> (col "weight") mean (alias "avg_weight"))
          (~> (col "height") mean (alias "avg_height"))))
@@ -228,8 +228,7 @@ than @racket[agg]; the keys are whatever @racket[group-by] takes.
     (with-columns (~> (col "height") mean (over decade) (alias "decade_avg_height"))))
 ]
 
-API gaps: no @tt{pl.len()}; no multi-name @tt{col("weight", "height")}; no
-@tt{name.prefix}.
+API gaps: no multi-name @tt{col("weight", "height")}; no @tt{name.prefix}.
 
 @subsection{Expression expansion}
 
