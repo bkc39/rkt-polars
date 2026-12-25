@@ -3,7 +3,7 @@
 (require (only-in racket/contract/base
                   ->i and/c contract-out flat-named-contract not/c or/c unsupplied-arg?)
          (only-in racket/match match)
-         (only-in racket/string string-contains?)
+         (only-in racket/string string-contains? string-replace)
          (only-in polars/private/c-integer int64/c)
          (only-in polars/private/dtype-spelling dtype-aliases)
          (only-in polars/private/expr Expr-ptr?)
@@ -74,12 +74,15 @@
                                 (symbol->string (hash-ref dtype-aliases dtype)))
             eager))
 
+(define (normalized interval)
+  (string-downcase (string-replace interval " " "")))
+
 (define (date-range start end [interval "1d"] #:closed [closed 'both] #:eager [eager #f])
   (range-of 'date-range
             (expr-date-range/who 'date-range
                                  (->operand-expr 'date-range start)
                                  (->operand-expr 'date-range end)
-                                 interval closed)
+                                 (normalized interval) closed)
             eager))
 
 (define (unit-for interval)
@@ -87,9 +90,10 @@
 
 (define (datetime-range start end [interval "1d"] #:closed [closed 'both]
                         #:time-unit [time-unit #f] #:time-zone [time-zone #f] #:eager [eager #f])
+  (define step (normalized interval))
   (range-of 'datetime-range
             (expr-datetime-range/who 'datetime-range
                                      (->operand-expr 'datetime-range start)
                                      (->operand-expr 'datetime-range end)
-                                     interval closed (or time-unit (unit-for interval)) time-zone)
+                                     step closed (or time-unit (unit-for step)) time-zone)
             eager))

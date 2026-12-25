@@ -1957,16 +1957,21 @@ stations
 (select people (concat-str "first" (lit " (") "born" (lit ")")))
 (eval:error (concat-str "first" #:separator 'dash))]}
 
-@deftogether[(@defproc[(replace [x (or/c series? col-expr/c)]
-                                [old (or/c hash? any/c)]
-                                [new any/c])
-                       (or/c series? Expr-ptr?)]
-              @defproc[(replace-strict [x (or/c series? col-expr/c)]
-                                       [old (or/c hash? any/c)]
-                                       [new any/c]
-                                       [#:default default any/c]
-                                       [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
-                       (or/c series? Expr-ptr?)])]{
+@defproc*[([(replace [x (or/c series? col-expr/c)] [old hash?])
+            (or/c series? Expr-ptr?)]
+           [(replace [x (or/c series? col-expr/c)] [old any/c] [new any/c])
+            (or/c series? Expr-ptr?)]
+           [(replace-strict [x (or/c series? col-expr/c)]
+                            [old hash?]
+                            [#:default default any/c _absent]
+                            [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
+            (or/c series? Expr-ptr?)]
+           [(replace-strict [x (or/c series? col-expr/c)]
+                            [old any/c]
+                            [new any/c]
+                            [#:default default any/c _absent]
+                            [#:return-dtype return-dtype (or/c #f dtype-spec?) #f])
+            (or/c series? Expr-ptr?)])]{
   Swap values for others (@tt{Expr.replace}, @tt{Expr.replace_strict}).
   @racket[old] is a hash from old value to new, and then there is no
   @racket[new]; or a value or list of values, with @racket[new] a list as long
@@ -2010,7 +2015,7 @@ stations
 (define queue (dataframe [desk '("a" "b" "a")] [who '("Ada" "Bo" "Cy")]))
 (with-columns queue
   (alias (int-range (len)) "row")
-  (alias (over (int-range 1 (+ (len) 1)) "desk") "place"))
+  (~> (int-range 1 (+ (len) 1)) (over "desk") (alias "place")))
 (int-range 1 10 3 #:eager #t)
 (int-range 3 0 -1 #:dtype 'u8 #:eager #t)
 (eval:error (int-range 0 5 0))
@@ -2043,9 +2048,11 @@ stations
   from @racket[start], so a range from the 31st gives the last day of a
   shorter month.
 
-  Datetimes are in microseconds, or in nanoseconds when @racket[interval]
-  uses them, unless @racket[time-unit] says otherwise. With
-  @racket[time-zone] a bound without a zone is that zone's clock time.
+  Without @racket[time-unit] datetimes keep the bounds' unit, microseconds for
+  dates, or are in nanoseconds when @racket[interval] uses them. With
+  @racket[time-zone] a bound without a zone is that zone's clock time. Hours
+  and shorter are elapsed time, so below, noon becomes one o'clock when the
+  clocks go forward; days and longer follow the calendar.
 
   @examples[#:eval ev
 (date-range (date 2024 1 31) (date 2024 4 30) "1mo" #:eager #t)

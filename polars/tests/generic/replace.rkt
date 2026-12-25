@@ -4,14 +4,11 @@
   (require rackunit
            (only-in gregor date)
            (only-in polars
-                    * alias col dataframe define-enum dtype lit max over polars-null ref replace
-                    replace-strict select series series->list series-name sum with-columns))
+                    * alias col dataframe define-enum lit max over polars-null ref replace
+                    replace-strict select series series-name sum with-columns)
+           (only-in polars/tests/generic/test-fixtures check-column))
 
   (define none polars-null)
-
-  (define-check (check-column actual kind values)
-    (check-equal? (dtype actual) kind)
-    (check-equal? (series->list actual) values))
 
   (define shirts (dataframe [size (list "S" "M" "L" none)] [sold '(4 7 2 1)]))
   (define (only frame e) (ref (select frame (alias e "out")) "out"))
@@ -49,6 +46,8 @@
                   'string '("sold" "sold" "sold" "sold"))
     (check-column (only shirts (replace-strict "size" "S" 100 #:default (col "sold"))) 'int64
                   '(100 7 2 1))
+    (check-column (only shirts (replace-strict "size" "S" "x" #:default (series '("p" "q" "r" "s"))))
+                  'string '("x" "q" "r" "s"))
     (check-column (only shirts (replace-strict "size" "S" #t #:default #f)) 'boolean
                   '(#t #f #f #f))
     (check-column (only shirts (replace-strict "size" price #:return-dtype 'u8)) 'uint8

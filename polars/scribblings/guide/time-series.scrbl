@@ -99,8 +99,8 @@ every value, and otherwise the part is floored:
 
 @subsection[#:tag "ts-parsing-ranges"]{Ranges of dates}
 
-@racket[date-range] and @racket[datetime-range] make evenly spaced ones. They
-are expressions unless @racket[#:eager] is true:
+@racket[date-range] and @racket[datetime-range] make evenly spaced dates and
+datetimes. They are expressions unless @racket[#:eager] is true:
 
 @examples[#:eval ev #:label #f
 (define month-ends (date-range (date 2021 1 31) (date 2021 4 30) "1mo" #:eager #t))

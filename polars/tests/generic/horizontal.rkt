@@ -4,15 +4,13 @@
   (require rackunit
            (only-in polars
                     > * alias all all-horizontal any-horizontal col concat-str dataframe
-                    dataframe->hash dtype filter lit max-horizontal mean-horizontal
-                    min-horizontal polars-null ref select series->list sum-horizontal
-                    with-columns))
+                    dataframe->hash filter lit max-horizontal mean-horizontal
+                    min-horizontal polars-null ref select sum-horizontal
+                    with-columns)
+           (only-in racket/match match-define)
+           (only-in polars/tests/generic/test-fixtures check-column))
 
   (define none polars-null)
-
-  (define-check (check-column actual kind values)
-    (check-equal? (dtype actual) kind)
-    (check-equal? (series->list actual) values))
 
   (define sales (dataframe [q1 (list 1 2 none)] [q2 (list 10 none none)]))
   (define (row-wise frame e) (ref (select frame (alias e "out")) "out"))
@@ -23,9 +21,10 @@
                       (list mean-horizontal 'float64 (list 5.5 2.0 none))
                       (list min-horizontal 'int64 (list 1 2 none))
                       (list max-horizontal 'int64 (list 10 2 none))))])
-      (for ([e (in-list (list ((car row) "q1" "q2") ((car row) '("q1" "q2"))
-                              ((car row) (col "q1") '() (col "q2")) ((car row) (all))))])
-        (check-column (row-wise sales e) (cadr row) (caddr row))))
+      (match-define (list reduce kind values) row)
+      (for ([e (in-list (list (reduce "q1" "q2") (reduce '("q1" "q2"))
+                              (reduce (col "q1") '() (col "q2")) (reduce (all))))])
+        (check-column (row-wise sales e) kind values)))
     (check-column (row-wise sales (sum-horizontal "q1" "q2" #:ignore-nulls #f)) 'int64
                   (list 11 none none))
     (check-column (row-wise sales (mean-horizontal "q1" "q2" #:ignore-nulls #f)) 'float64

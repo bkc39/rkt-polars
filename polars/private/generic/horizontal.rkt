@@ -29,11 +29,12 @@
 (define-row-wise any-horizontal expr-any-horizontal/who)
 (define-row-wise all-horizontal expr-all-horizontal/who)
 
-(define (sum-horizontal #:ignore-nulls [ignore-nulls #t] . inputs)
-  (expr-sum-horizontal/who 'sum-horizontal (inputs->exprs 'sum-horizontal inputs) ignore-nulls))
+(define-syntax-parse-rule (define-skipping-row-wise name:id entry:id)
+  (define (name #:ignore-nulls [ignore-nulls #t] . inputs)
+    (entry 'name (inputs->exprs 'name inputs) ignore-nulls)))
 
-(define (mean-horizontal #:ignore-nulls [ignore-nulls #t] . inputs)
-  (expr-mean-horizontal/who 'mean-horizontal (inputs->exprs 'mean-horizontal inputs) ignore-nulls))
+(define-skipping-row-wise sum-horizontal expr-sum-horizontal/who)
+(define-skipping-row-wise mean-horizontal expr-mean-horizontal/who)
 
 (define (concat-str #:separator [separator ""] #:ignore-nulls [ignore-nulls #f] . inputs)
   (expr-concat-str/who 'concat-str (inputs->exprs 'concat-str inputs) separator ignore-nulls))
