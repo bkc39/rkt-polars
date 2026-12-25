@@ -12,9 +12,9 @@
                     expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
                     expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
                     expr-bottom-k/who expr-coalesce/who expr-concat-str/who expr-corr/who
-                    expr-cov/who expr-date-range/who expr-datetime-range/who expr-element/who
-                    expr-field/who expr-int-range/who expr-interpolate/who expr-len/who
-                    expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
+                    expr-cov/who expr-cut/who expr-date-range/who expr-datetime-range/who
+                    expr-element/who expr-field/who expr-int-range/who expr-interpolate/who
+                    expr-len/who expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
                     expr-list-contains/who expr-list-diff/who expr-list-eval/who expr-list-get/who
                     expr-list-item/who expr-list-join/who expr-list-len/who expr-list-max/who
                     expr-list-mean/who expr-list-median/who expr-list-min/who expr-list-shift/who
@@ -22,12 +22,12 @@
                     expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
                     expr-list-var/who expr-max-horizontal/who expr-mean-horizontal/who
                     expr-min-horizontal/who expr-mode/who expr-name-prefix-fields/who
-                    expr-name-suffix-fields/who expr-quantile/who expr-replace-strict/who
-                    expr-replace/who expr-rle-id/who expr-rle/who expr-row-count/who
-                    expr-struct-field-by-index/who expr-struct-field/who
-                    expr-struct-json-encode/who expr-struct-rename-fields/who
-                    expr-struct-with-fields/who expr-sum-horizontal/who expr-top-k/who
-                    expr-unique/who expr-value-counts/who)
+                    expr-name-suffix-fields/who expr-qcut-uniform/who expr-qcut/who
+                    expr-quantile/who expr-replace-strict/who expr-replace/who expr-rle-id/who
+                    expr-rle/who expr-row-count/who expr-struct-field-by-index/who
+                    expr-struct-field/who expr-struct-json-encode/who
+                    expr-struct-rename-fields/who expr-struct-with-fields/who
+                    expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who)
            (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
            (only-in polars/private/owned series-drop-count)
@@ -174,6 +174,13 @@
       (check-equal? (drops-during expr-drop-count
                                   (lambda () (check-exn #rx"^test: " refused)))
                     0)))
+
+  (test-case "the bin entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases (list (list expr-cut/who x '(1 2.5) '("a" "b" "c") #f #f)
+                          (list expr-cut/who x '() '() #t #t)
+                          (list expr-qcut/who x '(1/2) '() #f #t #f)
+                          (list expr-qcut-uniform/who x 4 '() #f #f #t))))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))
