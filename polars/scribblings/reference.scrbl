@@ -1948,14 +1948,14 @@ stations
 
   @examples[#:eval ev
 (define people
-  (dataframe [first '("Ada" "Alan" "Grace")]
-             [last (list "Lovelace" polars-null "Hopper")]
+  (dataframe [given '("Ada" "Alan" "Grace")]
+             [family (list "Lovelace" polars-null "Hopper")]
              [born '(1815 1912 1906)]))
 (with-columns people
-  (alias (concat-str "first" "last" #:separator " ") "name")
-  (alias (concat-str "first" "last" "born" #:separator " " #:ignore-nulls #t) "card"))
-(select people (concat-str "first" (lit " (") "born" (lit ")")))
-(eval:error (concat-str "first" #:separator 'dash))]}
+  (alias (concat-str "given" "family" #:separator " ") "name")
+  (alias (concat-str "given" "family" "born" #:separator " " #:ignore-nulls #t) "card"))
+(select people (concat-str "given" (lit " (") "born" (lit ")")))
+(eval:error (concat-str "given" #:separator 'dash))]}
 
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]

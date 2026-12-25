@@ -1,6 +1,6 @@
 #lang racket/base
 
-(require (only-in racket/contract/base ->* contract-out)
+(require (only-in racket/contract/base ->* ->i contract-out)
          (only-in polars/private/expr Expr-ptr?)
          (only-in (submod polars/private/expr internal)
                   expr-all-horizontal/who expr-any-horizontal/who expr-concat-str/who
@@ -12,14 +12,19 @@
 
 (provide
  (contract-out
-  [sum-horizontal (->* () (#:ignore-nulls boolean?) #:rest expr-inputs/c Expr-ptr?)]
-  [mean-horizontal (->* () (#:ignore-nulls boolean?) #:rest expr-inputs/c Expr-ptr?)]
+  [sum-horizontal
+   (->i () (#:ignore-nulls [ignore-nulls boolean?]) #:rest [inputs expr-inputs/c] [_ Expr-ptr?])]
+  [mean-horizontal
+   (->i () (#:ignore-nulls [ignore-nulls boolean?]) #:rest [inputs expr-inputs/c] [_ Expr-ptr?])]
   [min-horizontal (->* () #:rest expr-inputs/c Expr-ptr?)]
   [max-horizontal (->* () #:rest expr-inputs/c Expr-ptr?)]
   [any-horizontal (->* () #:rest expr-inputs/c Expr-ptr?)]
   [all-horizontal (->* () #:rest expr-inputs/c Expr-ptr?)]
-  [concat-str (->* () (#:separator string? #:ignore-nulls boolean?) #:rest expr-inputs/c
-                   Expr-ptr?)]))
+  [concat-str
+   (->i ()
+        (#:separator [separator string?] #:ignore-nulls [ignore-nulls boolean?])
+        #:rest [inputs expr-inputs/c]
+        [_ Expr-ptr?])]))
 
 (define-syntax-parse-rule (define-row-wise name:id entry:id)
   (define (name . inputs) (entry 'name (inputs->exprs 'name inputs))))
