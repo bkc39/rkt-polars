@@ -3,15 +3,13 @@
 (require (only-in racket/contract/base
                   ->i and/c between/c contract-out flat-named-contract integer-in listof or/c)
          (only-in racket/list check-duplicates)
-         (only-in racket/math infinite? nan?)
          (only-in (submod polars/private/expr internal)
                   expr-cut/who expr-qcut-uniform/who expr-qcut/who)
          (only-in polars/private/generic/core series?)
          (only-in polars/private/generic/expr-util column/c define-column-op series-or-expr/c))
 
 (define (finite-double? v)
-  (and (real? v)
-       (let ([x (real->double-flonum v)]) (not (or (nan? x) (infinite? x))))))
+  (and (real? v) (rational? (real->double-flonum v))))
 
 (define breaks/c
   (flat-named-contract 'breaks/c
