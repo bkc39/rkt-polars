@@ -20,6 +20,7 @@
            (only-in polars/private/generic/core
                     column-names dtype height lazyframe? null-count ref series shape)
            (only-in polars/private/generic/printing series->string)
+           (only-in polars/private/generic/reductions len)
            (only-in polars/private/generic/reshape collect head select slice tail)
            (only-in polars/tests/generic/test-fixtures
                     apply-keywords column contains-all? contract-violation-of dtypes-of frame
@@ -395,6 +396,14 @@
   (check-exn #rx"invalid utf-8" (lambda () (read-csv latin)))
   (check-equal? (column (read-csv latin #:encoding 'utf8-lossy) "s")
                 (list (string #\c #\a #\f (integer->char #xFFFD))))
+
+  (test-case "len of a scan counts rows as a full read does"
+    (for ([(text rows)
+           (in-dict '(("a,b\n#skip\n1,x\n2,\"y\nz\"\n#skip\n3,w" . 3) ("a,b\n" . 0) ("a,b\n1,x\n" . 1)))])
+      (define path (scratch-file scratch "counted.csv" text))
+      (define plan (scan-csv path #:comment-prefix "#"))
+      (check-equal? (series->list (ref (collect (select plan (len))) "len")) (list rows))
+      (check-equal? (height (collect plan)) rows)))
 
   (define unclosed-readers
     (list* (cons 'glob (glob-reader read-csv))

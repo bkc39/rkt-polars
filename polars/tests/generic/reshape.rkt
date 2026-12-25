@@ -106,7 +106,7 @@
   (check-equal? (series-cells (drop-nulls (ref ref-dups "v"))) '(1 1 2))
   (check-equal? (column (drop-nulls ref-dups) "v") '(1 1 2))
   (check-equal? (column (drop-nulls ref-dups) "w") '("a" "a" "b"))
-  (check-exn #rx"^unique: expected a series or dataframe, got '\\(1 1 2\\)$"
+  (check-exn #rx"^unique: contract violation.*given: '\\(1 1 2\\)"
              (lambda () (unique '(1 1 2))))
 
   ;; dataframe column ops: select / drop / rename / with-column
@@ -541,7 +541,7 @@
       (check-column (only (sort (unique "a"))) 'int64 (list polars-null 1 2 3))
       (check-equal? (dataframe->hash
                      (sort (agg (group-by frame "g") (unique "a" #:maintain-order #t)) "g"))
-                    (hash "g" '("x" "y") "a" (list (list 3 polars-null) '(1 2))))
+                    (hash "g" #("x" "y") "a" (vector (list 3 polars-null) '(1 2))))
       (check-exn #rx"^with-columns: .*length 4" (lambda () (with-columns frame (unique "a")))))
 
     (test-case "unique of a series can keep its order, a frame's cannot"
@@ -550,31 +550,30 @@
       (check-equal? (series-name (unique s #:maintain-order #t)) "s")
       (check-column (sort (unique s)) 'int64 (list polars-null 1 2))
       (check-exn #rx"^unique: contract violation.*column-only/c"
-                 (lambda () (unique frame #:maintain-order #t)))
-      (check-exn #rx"^unique: contract violation" (lambda () (unique '(1 1 2))))))
+                 (lambda () (unique frame #:maintain-order #t)))))
 
   (let ()
     (define frame (dataframe [a '(1 2)]))
     (define added (series '(3 4) #:name "b"))
 
     (test-case "with-columns adds a series, or replaces the column of its name"
-      (check-equal? (dataframe->hash (with-columns frame added)) (hash "a" '(1 2) "b" '(3 4)))
+      (check-equal? (dataframe->hash (with-columns frame added)) (hash "a" #(1 2) "b" #(3 4)))
       (check-equal? (column-names (with-columns frame added)) '("a" "b"))
       (check-equal? (dataframe->hash (with-columns frame (series '("x" "y") #:name "a")))
-                    (hash "a" '("x" "y"))))
+                    (hash "a" #("x" "y"))))
 
     (test-case "a series mixes with expressions, in a list and on a plan"
       (check-equal? (dataframe->hash (with-columns frame (list added (* (col "a") 2))))
-                    (hash "a" '(2 4) "b" '(3 4)))
+                    (hash "a" #(2 4) "b" #(3 4)))
       (check-equal? (~> frame lazy (with-columns added) collect dataframe->hash)
-                    (hash "a" '(1 2) "b" '(3 4)))
+                    (hash "a" #(1 2) "b" #(3 4)))
       (check-equal? (dataframe->hash (with-columns frame (alias (* (col "a") 3) "c") added))
-                    (hash "a" '(1 2) "b" '(3 4) "c" '(3 6))))
+                    (hash "a" #(1 2) "b" #(3 4) "c" #(3 6))))
 
     (test-case "select takes a series too"
-      (check-equal? (dataframe->hash (select frame added "a")) (hash "a" '(1 2) "b" '(3 4)))
+      (check-equal? (dataframe->hash (select frame added "a")) (hash "a" #(1 2) "b" #(3 4)))
       (check-equal? (dataframe->hash (select frame (series '(3 4 5) #:name "b")))
-                    (hash "b" '(3 4 5))))
+                    (hash "b" #(3 4 5))))
 
     (test-case "a series of another length is refused, one value included"
       (check-exn #rx"^with-columns: .*length 3 .*height 2"

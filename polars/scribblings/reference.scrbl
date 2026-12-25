@@ -634,8 +634,8 @@ total
     (select "a" (alias (+ (col "a") (col "b")) "sum")))
 (~> (dataframe [a '(1 2 3)])
     (with-columns (alias (* (col "a") 2) "double")))
-(define stock (dataframe [item '("pen" "cup")] [count '(4 7)]))
-(with-columns stock (series '(5 7) #:name "count") (series '(1.5 8.0) #:name "price"))
+(define stock (dataframe [item '("pen" "cup")] [sold '(4 7)]))
+(with-columns stock (series '(5 7) #:name "sold") (series '(1.5 8.0) #:name "price"))
 (eval:error (with-columns stock (series '(1 2 3) #:name "price")))]}
 
 @defproc[(as-struct [input (or/c expr-input/c (listof expr-input/c))] ...+) Expr-ptr?]{
@@ -1872,8 +1872,9 @@ stations
   @racket['linear] spaces the filled values evenly between the two;
   @racket['nearest] repeats the closer one, and the later one at the midpoint.
   Leading and trailing nulls stay. Linear
-  interpolation of integers gives @racket['float64]s; a date or time keeps
-  its type, and a string or boolean column is unchanged.
+  interpolation of integers gives @racket['float64]s, keeps the type of a
+  date or time, and leaves a string or boolean column unchanged;
+  @racket['nearest] refuses those two.
 
   @examples[#:eval ev
 (define tides (dataframe [cm (list polars-null 10 polars-null polars-null 40)]))
@@ -1968,10 +1969,10 @@ stations
   out (@tt{Expr.quantile}); @racket[(quantile x 1/2 #:interpolation 'linear)]
   is the @racket[median]. When @racket[q] falls between two values,
   @racket[interpolation] picks one of them, their @racket['midpoint], or,
-  with @racket['linear], a point between them in proportion. A list of fractions gives a list, on a
-  whole column but not inside @racket[agg], as in Python Polars. On a series
-  the result is a number, or a list of them, and @racket[polars-null] when
-  there are no values.
+  with @racket['linear], a point between them in proportion. A list of
+  fractions gives a list, on a whole column but not inside @racket[agg], as
+  in Python Polars. On a series the result is a number, or a list of them,
+  and @racket[polars-null] when there are no values.
 
   @examples[#:eval ev
 (define requests
@@ -1996,8 +1997,10 @@ stations
   The correlation (@tt{pl.corr}) and covariance (@tt{pl.cov}) of two columns,
   over the rows where neither is null. @racket['spearman] correlates the
   ranks. @racket[a] and @racket[b] must both be series, giving a number, or
-  both be columns, giving an expression. The correlation of fewer than two rows, or with a constant column, is
-  @racket[+nan.0].
+  both be columns, giving an expression. The correlation of fewer than two
+  rows, or with a constant column, is @racket[+nan.0]. The covariance is
+  @racket[polars-null] when there are no rows, or when @racket[ddof] is too
+  large for them.
 
   @examples[#:eval ev
 (define plants
@@ -4375,7 +4378,7 @@ temps
 @defproc[(series-quantile [s Series-ptr?]
                           [quantile (real-in 0 1)]
                           [#:interpolation interpolation
-                           (or/c 'nearest 'linear 'lower 'higher 'midpoint)
+                           (or/c 'nearest 'linear 'lower 'higher 'midpoint 'equiprobable)
                            'nearest])
          (or/c flonum? #f)]{
   The @racket[quantile] of @racket[s] read as Float64, between neighbouring

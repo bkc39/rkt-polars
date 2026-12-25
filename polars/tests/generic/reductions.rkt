@@ -2,8 +2,8 @@
 
 (module+ test
   (require (only-in polars
-                    + / collect corr count cov dataframe->hash expr->string gen:sized lazy len lit median
-                    over quantile series->list sized? sort with-columns)
+                    + / cast collect corr count cov dataframe->hash expr->string gen:sized lazy
+                    len lit median over quantile series->list sized? sort with-columns)
            rackunit
            racket/runtime-path
            (only-in racket/file file->value)
@@ -107,6 +107,7 @@
   (check-equal? (list (series-quantile ranks 0.3)
                       (series-quantile ranks 0.3 #:interpolation 'linear))
                 '(2.0 2.2))
+  (check-equal? (series-quantile ranks 0.3 #:interpolation 'equiprobable) 2.0)
   (check-exn #rx"^series-quantile: contract violation\n  expected: \\(or/c \\(quote nearest\\)"
              (lambda () (series-quantile ranks 0.3 #:interpolation 'cubic)))
   (define nested
@@ -184,8 +185,8 @@
   (test-case "len counts rows, and a column's values with their nulls"
     (check-equal? (per-shop (len) (alias (len "ms") "ms") (alias (len (col "ms")) "expr")
                             (alias (count "ms") "count"))
-                  (hash "shop" '("Oslo" "Rome") "len" '(3 2) "ms" '(3 2) "expr" '(3 2)
-                        "count" '(2 2)))
+                  (hash "shop" #("Oslo" "Rome") "len" #(3 2) "ms" #(3 2) "expr" #(3 2)
+                        "count" #(2 2)))
     (check-equal? (series->list (ref (select requests (len)) "len")) '(5))
     (check-equal? (dtype (ref (select requests (len)) "len")) 'uint32)
     (check-equal? (series->list (ref (with-columns requests (over (len) "shop")) "len"))
@@ -207,9 +208,9 @@
   (test-case "quantile answers each group as Python does"
     (check-equal? (per-shop (alias (quantile "ms" 0.95) "p95")
                             (alias (quantile (col "ms") 95/100 #:interpolation 'linear) "linear")
-                            (alias (quantile "ms" (/ (col "ms") (lit 40.0))) "own"))
-                  (hash "shop" '("Oslo" "Rome") "p95" '(20.0 40.0) "linear" '(19.5 38.25)
-                        "own" '(20.0 40.0))))
+                            (alias (quantile "ms" (/ (max "ms") 40.0)) "own"))
+                  (hash "shop" #("Oslo" "Rome") "p95" #(20.0 40.0) "linear" #(19.5 38.25)
+                        "own" #(20.0 40.0))))
 
   (test-case "quantile of a series is a number, or a list for a list"
     (define s (series (list 1 2 3 4 polars-null)))
@@ -222,8 +223,20 @@
     (check-equal? (quantile (series '() #:dtype 'i64) 0.5) polars-null)
     (check-equal? (quantile (series (list (date 2020 1 1) (date 2020 1 3))) 0.5) (datetime 2020 1 3))
     (check-equal? (list (count s) (median s)) '(4 2.5))
+    (define prices (cast (series '(1.5 2.5)) '(decimal 10 2)))
+    (check-equal? (list (quantile prices 0.5) (quantile prices '(0.5 1))) '(2.5 (2.5 2.5)))
+    (check-equal? (quantile (cast (series (list polars-null)) '(decimal 10 2)) '(0.5))
+                  (list polars-null))
     (check-exn #rx"^quantile: .*not supported for dtype `str`"
                (lambda () (quantile (series '("a")) 0.5))))
+
+  (test-case "median of values without one is null, as mean is"
+    (for ([s (in-list (list (series '("a")) (cast (series '("a")) 'categorical)
+                            (cast (series '("a")) '(enum a)) (series '((1 2)))
+                            (series (list (hash "x" 1))) (cast (series '("a")) 'binary)
+                            (series (list polars-null))))])
+      (check-equal? (list (median s) (mean s)) (list polars-null polars-null)))
+    (check-equal? (median (series '(#t #f))) 0.5))
 
   (test-case "a list of quantiles is one list cell of a column"
     (check-equal? (series->list (ref (select requests (quantile "ms" '(0.25 0.75))) "ms"))
@@ -249,15 +262,18 @@
       (define pairs (dataframe [g '("x" "x" "x" "y" "y")] [p '(1 2 3 1 2)] [q '(2 4 6 5 3)]))
       (define left (ref pairs "p"))
       (define right (ref pairs "q"))
-      (check-= (corr left right) 0.3585685828003181 1e-12)
-      (check-= (cov left right) 0.5 1e-12)
-      (check-= (cov left right #:ddof 0) 0.4 1e-12)
+      (check-= (corr left right) 0.5669467095138409 1e-12)
+      (check-= (cov left right) 0.75 1e-12)
+      (check-= (cov left right #:ddof 0) 0.6 1e-12)
       (check-= (corr ranked (ref frame "b")) 0.0 1e-12)
       (check-= (corr ranked (ref frame "b") #:method 'spearman) -0.21081851067789195 1e-12)
       (check-equal? (dataframe->hash
-                     (sort (agg (group-by pairs "g") (alias (corr "p" "q") "corr") (cov (col "p") "q"))
+                     (sort (agg (group-by pairs "g")
+                                (alias (corr "p" "q") "corr")
+                                (cov (col "p") "q"))
                            "g"))
-                    (hash "g" '("x" "y") "corr" '(1.0 -1.0) "p" '(2.0 -1.0)))
+                    (hash "g" #("x" "y") "corr" #(1.0 -1.0) "p" #(2.0 -1.0)))
+      (check-equal? (cov (series '(1 2)) (series '(1 2)) #:ddof 2) polars-null)
       (check-equal? (corr (series '(1)) (series '(1))) +nan.0))
 
     (test-case "corr takes two series or none, of one length"
