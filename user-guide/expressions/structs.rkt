@@ -73,7 +73,7 @@
 
 (define args (dataframe [m '(0 0 0 1 1 1 2)] [n '(2 3 4 1 2 3 1)]))
 (displayln
- (hstack args
-         (series (for/list ([mn (in-series (~> args (select (as-struct "m" "n")) (ref "m")))])
-                   (ack (hash-ref mn "m") (hash-ref mn "n")))
-                 #:name "ack")))
+ (with-columns args
+   (series (for/list ([mn (in-series (~> args (select (as-struct "m" "n")) (ref "m")))])
+             (ack (hash-ref mn "m") (hash-ref mn "n")))
+           #:name "ack")))

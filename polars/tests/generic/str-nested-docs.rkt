@@ -125,7 +125,7 @@
   (define mixed-series
     (guide-example (list 'series (list 'list (list 'hash "Avg_Rating" _) ...) _ ...)))
 
-  (define ack-table (guide-example (list 'hstack 'args _)))
+  (define ack-table (guide-example (list 'with-columns 'args _)))
 
   (define rating-hashes
     (list (hash "Movie" "Cars" "Theatre" "NE" "Avg_Rating" 4.5)

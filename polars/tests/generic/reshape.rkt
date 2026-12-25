@@ -2,7 +2,7 @@
 
 (module+ test
   (require rackunit (only-in threading ~>)
-           (only-in polars Expr-ptr? dataframe->hash)
+           (only-in polars * Expr-ptr? dataframe->hash)
            racket/runtime-path
            (only-in racket/contract exn:fail:contract:blame?)
            (only-in racket/match match match* match-define)
@@ -267,7 +267,7 @@
                (object-name message)))
   (for ([verb (in-list (list select with-columns))]
         [who (in-list '(select with-columns))])
-    (check-exn (regexp (format "^~a: expected a column name or Expr, got 0$" who))
+    (check-exn (regexp (format "^~a: expected a column name, series, or Expr, got 0$" who))
                (lambda () (verb (lazy ops-df) 0))))
   (check-pred lazyframe? (lazy ops-df))
   ;; lazy head / tail / slice (build the plan, then collect)
@@ -559,4 +559,46 @@
                   (hash "w" #("a" "b" "c") "v" (vector '(1) '(2) (list polars-null))))
     (check-equal? (series->list (unique (ref dups "w") #:maintain-order #t)) '("a" "b" "c"))
     (check-exn #rx"^unique: contract violation.*column-only/c"
-               (lambda () (unique dups #:maintain-order #t)))))
+               (lambda () (unique dups #:maintain-order #t))))
+
+  (let ()
+    (define frame (dataframe [a '(1 2)]))
+    (define added (series '(3 4) #:name "b"))
+
+    (test-case "with-columns adds a series, or replaces the column of its name"
+      (check-equal? (dataframe->hash (with-columns frame added)) (hash "a" #(1 2) "b" #(3 4)))
+      (check-equal? (column-names (with-columns frame added)) '("a" "b"))
+      (check-equal? (dataframe->hash (with-columns frame (series '("x" "y") #:name "a")))
+                    (hash "a" #("x" "y"))))
+
+    (test-case "a series mixes with expressions, in a list and on a plan"
+      (check-equal? (dataframe->hash (with-columns frame (list added (* (col "a") 2))))
+                    (hash "a" #(2 4) "b" #(3 4)))
+      (check-equal? (~> frame lazy (with-columns added) collect dataframe->hash)
+                    (hash "a" #(1 2) "b" #(3 4)))
+      (check-equal? (dataframe->hash (with-columns frame (alias (* (col "a") 3) "c") added))
+                    (hash "a" #(1 2) "b" #(3 4) "c" #(3 6))))
+
+    (test-case "select takes a series too"
+      (check-equal? (dataframe->hash (select frame added "a")) (hash "a" #(1 2) "b" #(3 4)))
+      (check-equal? (dataframe->hash (select frame (series '(3 4 5) #:name "b")))
+                    (hash "b" #(3 4 5))))
+
+    (test-case "a series of another length is refused, one value included"
+      (check-exn #rx"^with-columns: .*length 3 .*height 2"
+                 (lambda () (with-columns frame (series '(1 2 3) #:name "b"))))
+      (check-exn #rx"^with-columns: .*length 1 .*height of 2"
+                 (lambda () (with-columns frame (series '(1) #:name "b")))))
+
+    (test-case "the refusal of any other value is one line"
+      (check-exn #rx"^with-columns: expected a column name, index, series, or Expr, got [^\n]*$"
+                 (lambda () (with-columns frame (hash 1 2))))))
+
+  (test-case "the reference's with-columns example of two series"
+    (define stock (dataframe [item '("pen" "cup")] [sold '(4 7)]))
+    (check-equal? (dataframe->hash (with-columns stock
+                                     (series '(5 7) #:name "sold")
+                                     (series '(1.5 8.0) #:name "price")))
+                  (hash "item" #("pen" "cup") "sold" #(5 7) "price" #(1.5 8.0)))
+    (check-exn #rx"^with-columns: .*length 3 .*height 2"
+               (lambda () (with-columns stock (series '(1 2 3) #:name "price"))))))
