@@ -249,4 +249,17 @@
     (check-exn #rx"^quantile: contract violation"
                (lambda () (quantile "ms" 0.5 #:interpolation 'cubic)))
     (check-pred Expr-ptr? (quantile "ms" (+ (lit 0.25) (lit 0.25))))
-    (check-equal? (expr->string (len)) "len()")))
+    (check-equal? (expr->string (len)) "len()"))
+
+  (test-case "the reference's quantile, count and len examples"
+    (check-equal? (list (quantile latencies 0.5) (quantile latencies '(0 1))) '(20.0 (5.0 40.0)))
+    (check-equal? (list (count (series (list 1 polars-null))) (median (series '(1 2)))) '(1 1.5))
+    (define visits
+      (dataframe [city '("Oslo" "Oslo" "Rome")] [rating (list 4 polars-null 5)]))
+    (check-equal? (len visits) 3)
+    (check-equal? (~> visits
+                      (group-by "city")
+                      (agg (len) (alias (len "rating") "ratings") (alias (count "rating") "rated"))
+                      (sort "city")
+                      dataframe->hash)
+                  (hash "city" #("Oslo" "Rome") "len" #(2 1) "ratings" #(2 1) "rated" #(1 1)))))
