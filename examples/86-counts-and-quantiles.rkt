@@ -23,8 +23,8 @@
 
 (displayln (with-columns requests (alias (over (len) "route") "requests")))
 
-(define ms (ref requests "ms"))
-(displayln (list (len ms) (count ms) (quantile ms '(0.5 0.95))))
+(define timings (ref requests "ms"))
+(displayln (list (len timings) (count timings) (quantile timings '(0.5 0.95))))
 
 (with-handlers ([exn:fail:contract? (lambda (e) (displayln (exn-message e)))])
-  (quantile ms 95))
+  (quantile timings 95))
