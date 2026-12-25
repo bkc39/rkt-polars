@@ -251,6 +251,19 @@
     (check-pred Expr-ptr? (quantile "ms" (+ (lit 0.25) (lit 0.25))))
     (check-equal? (expr->string (len)) "len()"))
 
+  (test-case "the reference's quantile, count and len examples"
+    (check-equal? (list (quantile latencies 0.5) (quantile latencies '(0 1))) '(20.0 (5.0 40.0)))
+    (check-equal? (list (count (series (list 1 polars-null))) (median (series '(1 2)))) '(1 1.5))
+    (define visits
+      (dataframe [city '("Oslo" "Oslo" "Rome")] [rating (list 4 polars-null 5)]))
+    (check-equal? (len visits) 3)
+    (check-equal? (~> visits
+                      (group-by "city")
+                      (agg (len) (alias (len "rating") "ratings") (alias (count "rating") "rated"))
+                      (sort "city")
+                      dataframe->hash)
+                  (hash "city" #("Oslo" "Rome") "len" #(2 1) "ratings" #(2 1) "rated" #(1 1))))
+
   (let ()
     (define frame
       (dataframe [g '("x" "x" "y" "y" "y")]
@@ -280,4 +293,17 @@
       (check-exn #rx"^corr: contract violation" (lambda () (corr ranked "b")))
       (check-exn #rx"^cov: contract violation" (lambda () (cov "b" ranked)))
       (check-exn #rx"^corr: contract violation" (lambda () (corr "a" "b" #:method 'kendall)))
-      (check-exn #rx"^corr: .*different lengths" (lambda () (corr ranked (series '(1 2))))))))
+      (check-exn #rx"^corr: .*different lengths" (lambda () (corr ranked (series '(1 2)))))))
+
+  (test-case "the reference's corr and cov examples"
+    (define plants
+      (dataframe [cm '(10 20 30 40)] [leaves (list 4 9 polars-null 14)]))
+    (define related
+      (select plants
+              (alias (corr "cm" "leaves") "corr")
+              (alias (corr "cm" "leaves" #:method 'spearman) "rank-corr")
+              (alias (cov "cm" "leaves") "cov")))
+    (for ([(name expected) (in-hash (hash "corr" 0.9819805060619656 "rank-corr" 1.0 "cov" 75.0))])
+      (check-= (first (ref related name)) expected 1e-12))
+    (check-= (corr (ref plants "cm") (ref plants "leaves")) 0.9819805060619656 1e-12)
+    (check-exn #rx"^corr: contract violation" (lambda () (corr (ref plants "cm") "leaves")))))

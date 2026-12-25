@@ -552,6 +552,15 @@
       (check-exn #rx"^unique: contract violation.*column-only/c"
                  (lambda () (unique frame #:maintain-order #t)))))
 
+  (test-case "the reference's unique examples"
+    (define dups (dataframe [v (list 1 1 2 polars-null)] [w '("a" "a" "b" "c")]))
+    (check-equal? (column (select dups (unique "v" #:maintain-order #t)) "v") (list 1 2 polars-null))
+    (check-equal? (~> dups (group-by "w") (agg (unique "v")) (sort "w") dataframe->hash)
+                  (hash "w" #("a" "b" "c") "v" (vector '(1) '(2) (list polars-null))))
+    (check-equal? (series->list (unique (ref dups "w") #:maintain-order #t)) '("a" "b" "c"))
+    (check-exn #rx"^unique: contract violation.*column-only/c"
+               (lambda () (unique dups #:maintain-order #t))))
+
   (let ()
     (define frame (dataframe [a '(1 2)]))
     (define added (series '(3 4) #:name "b"))
@@ -583,4 +592,13 @@
 
     (test-case "the refusal of any other value is one line"
       (check-exn #rx"^with-columns: expected a column name, index, series, or Expr, got [^\n]*$"
-                 (lambda () (with-columns frame (hash 1 2)))))))
+                 (lambda () (with-columns frame (hash 1 2))))))
+
+  (test-case "the reference's with-columns example of two series"
+    (define stock (dataframe [item '("pen" "cup")] [sold '(4 7)]))
+    (check-equal? (dataframe->hash (with-columns stock
+                                     (series '(5 7) #:name "sold")
+                                     (series '(1.5 8.0) #:name "price")))
+                  (hash "item" #("pen" "cup") "sold" #(5 7) "price" #(1.5 8.0)))
+    (check-exn #rx"^with-columns: .*length 3 .*height 2"
+               (lambda () (with-columns stock (series '(1 2 3) #:name "price"))))))
