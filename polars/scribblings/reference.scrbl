@@ -2004,13 +2004,13 @@ stations
 
   @examples[#:eval ev
 (define plants
-  (dataframe [height '(10 20 30 40)] [leaves (list 4 9 polars-null 14)]))
+  (dataframe [cm '(10 20 30 40)] [leaves (list 4 9 polars-null 14)]))
 (select plants
-        (alias (corr "height" "leaves") "corr")
-        (alias (corr "height" "leaves" #:method 'spearman) "rank-corr")
-        (alias (cov "height" "leaves") "cov"))
-(corr (ref plants "height") (ref plants "leaves"))
-(eval:error (corr (ref plants "height") "leaves"))]}
+        (alias (corr "cm" "leaves") "corr")
+        (alias (corr "cm" "leaves" #:method 'spearman) "rank-corr")
+        (alias (cov "cm" "leaves") "cov"))
+(corr (ref plants "cm") (ref plants "leaves"))
+(eval:error (corr (ref plants "cm") "leaves"))]}
 
 @deftogether[(@defproc[(first [x (or/c series? string? Expr-ptr? pair?)]) any/c]
               @defproc[(last  [x (or/c series? string? Expr-ptr? pair?)]) any/c])]{
