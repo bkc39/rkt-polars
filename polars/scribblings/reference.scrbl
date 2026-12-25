@@ -4251,7 +4251,7 @@ temps
 @defproc[(series-quantile [s Series-ptr?]
                           [quantile (real-in 0 1)]
                           [#:interpolation interpolation
-                           (or/c 'nearest 'linear 'lower 'higher 'midpoint)
+                           (or/c 'nearest 'linear 'lower 'higher 'midpoint 'equiprobable)
                            'nearest])
          (or/c flonum? #f)]{
   The @racket[quantile] of @racket[s] read as Float64, between neighbouring

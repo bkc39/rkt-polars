@@ -103,12 +103,24 @@
   #:series series-agg-via-expr
   (expr-count e))
 
+(define (series-median who s expr-op)
+  (if (eq? (reduction-route 'mean (series-dtype s)) 'null)
+      polars-null
+      (series-agg-via-expr who s expr-op)))
+
 (define-column-op (median e)
-  #:series series-agg-via-expr
+  #:series series-median
   (expr-median e))
 
+;; a list of quantiles keeps a decimal column's dtype where a single one is a Float64
+(define (series-quantiles who s expr-op)
+  (match (series-agg-via-expr who s expr-op)
+    [(list values ...) (for/list ([v (in-list values)])
+                         (if (real? v) (real->double-flonum v) v))]
+    [value value]))
+
 (define-column-op (quantile e q #:interpolation [method 'nearest])
-  #:series series-agg-via-expr
+  #:series series-quantiles
   (expr-quantile/who who e (literal->expr/who who q) method))
 
 (define len
