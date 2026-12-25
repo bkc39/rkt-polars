@@ -22,6 +22,7 @@
                      define-typed-reduction define-typed-reductions series-explode series-head
                      series-implode series-n-unique
                      series-n-unique/raw series-quantile series-quantile/raw series-slice
+                     _quantile-method quantile-method/c quantile-methods
                      series-sort series-sort/who series-std series-std/raw
                      series-str-json-decode series-str-op
                      series-tail series-var series-var/raw typed-reductions
@@ -45,7 +46,7 @@
           [series-n-unique (->/c Series-ptr? exact-nonnegative-integer?)]
           [series-quantile
            (->* (Series-ptr? (real-in 0 1))
-                (#:interpolation (or/c 'nearest 'linear 'lower 'higher 'midpoint))
+                (#:interpolation quantile-method/c)
                 (or/c flonum? #f))]))
 
 (provide-row-windows Series-ptr? series-head series-tail series-slice)
@@ -154,12 +155,15 @@
     (_fun _Series-ptr _uint8 -> _CompatOptF64)
     #:c-id series_var_v2))
 
+(define quantile-methods '(nearest linear lower higher midpoint equiprobable))
+(define quantile-method/c (apply or/c quantile-methods))
+(define _quantile-method (_enum quantile-methods _uint8))
+
 (define-reasoned (series-quantile s quantile [#:interpolation interpolation 'nearest])
   #:ok? (compose1 (negate negative?) CompatOptF64-valid)
   #:result compat-opt-f64->datum
   (define-compat series-quantile/raw
-    (_fun _Series-ptr _double* (_enum '(nearest linear lower higher midpoint) _uint8)
-          -> _CompatOptF64)
+    (_fun _Series-ptr _double* _quantile-method -> _CompatOptF64)
     #:c-id series_quantile_v2))
 
 (define-syntax-parse-rule (define-series-series-op name:id name/who:id raw-name:id rust-id:id)
@@ -270,7 +274,7 @@
     #:wrap (allocator series-drop)))
 
 (module+ internal
-  (provide series-drop-nulls/who series-explode/who series-head/who series-implode/who
+  (provide _quantile-method quantile-method/c series-drop-nulls/who series-explode/who series-head/who series-implode/who
            series-n-unique/who series-reverse/who
            series-slice/who series-sort/who series-std/who series-str-json-decode/who
            series-tail/who series-unique/who series-var/who typed-reductions

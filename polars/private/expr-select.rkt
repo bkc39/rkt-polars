@@ -12,6 +12,7 @@
          (only-in polars/private/foreign
                   Series-ptr? _Series-ptr polars-null? series-new-bool series-new-f64
                   series-new-i64 series-new-null series-new-str series-new-u64 sort-flags)
+         (only-in (submod polars/private/foreign internal) _quantile-method)
          (only-in (submod polars/private/expr-core internal)
                   define-reasoned-expr define-unary-exprs)
          (only-in polars/private/resource _str)
@@ -274,6 +275,14 @@
 
 (define (expr-std e #:ddof [ddof 1]) (expr-std/raw e ddof))
 (define (expr-var e #:ddof [ddof 1]) (expr-var/raw e ddof))
+
+(define-reasoned-expr (expr-row-count)
+  (_fun -> _Expr-ptr/null))
+
+(define-unary-exprs expr-len)
+
+(define-reasoned-expr (expr-quantile e quantile method)
+  (_fun _Expr-ptr _Expr-ptr _quantile-method -> _Expr-ptr/null))
 
 (define-compat expr-over/c
   (_fun _Expr-ptr

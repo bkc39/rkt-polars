@@ -7,27 +7,36 @@
          syntax/parse/define
          polars/private/foreign
          (only-in (submod polars/private/foreign internal)
-                  series-n-unique/who series-std/who series-var/who
+                  quantile-method/c series-n-unique/who series-std/who series-var/who
                   typed-reductions)
          (except-in polars/private/expr expr-std expr-var)
-         (only-in (submod polars/private/expr internal) expr-std expr-var)
+         (only-in (submod polars/private/expr internal)
+                  expr-len/who expr-quantile/who expr-row-count/who expr-std expr-var)
          (only-in polars/private/c-integer uint8/c)
-         polars/private/generic/core
+         (rename-in polars/private/generic/core [len sized-len])
          polars/private/generic/dtype
          (only-in polars/private/dtype-spelling nested-dtype?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c)
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c column/c)
+         (only-in polars/private/generic/literals literal->expr/who)
          (only-in (submod polars/private/bulk internal) series-plain-value)
          (only-in polars/private/generic/operands series-scalars)
          (only-in polars/private/resource with-release))
 
 (provide (contract-out
-          [std (->* ((or/c series? col-expr/c)) (#:ddof uint8/c) any/c)]
-          [var (->* ((or/c series? col-expr/c)) (#:ddof uint8/c) any/c)]
-          [n-unique (-> (or/c series? col-expr/c) any/c)]
+          [std (->* (column/c) (#:ddof uint8/c) any/c)]
+          [var (->* (column/c) (#:ddof uint8/c) any/c)]
+          [n-unique (-> column/c any/c)]
+          [count (-> column/c any/c)]
+          [median (-> column/c any/c)]
+          [quantile (->* (column/c quantile/c) (#:interpolation quantile-method/c) any/c)]
+          [len (case-> (-> Expr-ptr?) (-> (or/c sized? col-expr/c) any/c))]
           [first (-> (or/c series? col-expr/c pair?) any/c)]
           [last (-> (or/c series? col-expr/c pair?) any/c)]
           [alias (-> col-expr/c string? Expr-ptr?)])
-         sum mean min max count median)
+         sum mean min max)
+
+(define quantile/c
+  (flat-named-contract 'quantile/c (or/c (real-in 0 1) (listof (real-in 0 1)) Expr-ptr?)))
 
 (define (reduction-route op dt)
   (match* (op dt)
@@ -90,14 +99,27 @@
 (define (std x #:ddof [ddof 1]) (dispersion 'std x ddof))
 (define (var x #:ddof [ddof 1]) (dispersion 'var x ddof))
 
-(define (count x) (expr-count (->col-expr 'count x)))
+(define (scalar who x build)
+  (match x
+    [(? series?) (series-agg-via-expr who build x)]
+    [_ (build (->col-expr who x))]))
+
+(define (count x) (scalar 'count x expr-count))
+(define (median x) (scalar 'median x expr-median))
+
+(define (quantile x q #:interpolation [method 'nearest])
+  (define at (literal->expr/who 'quantile q))
+  (scalar 'quantile x (lambda (e) (expr-quantile/who 'quantile e at method))))
+
+(define len
+  (case-lambda
+    [() (expr-row-count/who 'len)]
+    [(x) (if (sized? x) (sized-len x) (expr-len/who 'len (->col-expr 'len x)))]))
 
 (define (n-unique x)
   (match x
     [(? series?) (series-n-unique/who 'n-unique x)]
     [_ (expr-n-unique (->col-expr 'n-unique x))]))
-
-(define (median x) (expr-median (->col-expr 'median x)))
 
 (define (series-end who s index-of)
   (define n (series-len s))
@@ -120,4 +142,4 @@
 (define (alias e name) (expr-alias (->col-expr 'alias e) name 'alias))
 
 (module+ internal
-  (provide n-unique std var))
+  (provide count len median n-unique quantile std var))
