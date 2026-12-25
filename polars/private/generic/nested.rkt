@@ -1,17 +1,16 @@
 #lang racket/base
 
 (require (only-in racket/contract/base
-                  -> ->* ->i and/c contract-out flat-named-contract not/c or/c unsupplied-arg?)
+                  -> ->* ->i contract-out flat-named-contract or/c unsupplied-arg?)
          (only-in polars/private/expr Expr-ptr?)
          (only-in (submod polars/private/expr internal)
                   expr-as-struct/who expr-concat-list/who expr-explode/who expr-implode/who
                   lazyframe-explode/who lazyframe-unnest/who)
-         (only-in (submod polars/private/expr-core internal) lit-value/c)
          (only-in (submod polars/private/foreign internal) series-explode/who series-implode/who)
          (only-in polars/private/generic/core
                   dataframe? frame? lazyframe? series? wrap-series)
          (only-in polars/private/generic/expr-util
-                  ->col-expr ->operand-expr col-expr/c series-or-expr/c spliced spliced/c)
+                  ->col-expr col-expr/c expr-inputs/c inputs->exprs series-or-expr/c spliced/c)
          (only-in polars/private/generic/reshape extend-frame specs->exprs))
 
 (provide (contract-out
@@ -53,16 +52,6 @@
 (define (columns/c x)
   (define column/c (if (dataframe? x) dataframe-column/c lazyframe-column/c))
   (spliced/c column/c))
-
-(define expr-input/c
-  (flat-named-contract 'expr-input/c (or/c string? Expr-ptr? (and/c lit-value/c (not/c symbol?)))))
-
-(define expr-inputs/c
-  (and/c (spliced/c expr-input/c)
-         (flat-named-contract 'at-least-one-expr-input (lambda (inputs) (pair? (spliced inputs))))))
-
-(define (inputs->exprs who inputs)
-  (map (lambda (input) (->operand-expr who input)) (spliced inputs)))
 
 (define (explode x #:empty-as-null [empty-as-null #t] #:keep-nulls [keep-nulls #t] . columns)
   (cond

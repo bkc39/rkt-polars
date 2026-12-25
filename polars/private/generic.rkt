@@ -31,6 +31,7 @@
          polars/private/generic/strings
          polars/private/generic/datetime
          polars/private/generic/nullable
+         polars/private/generic/gaps
          polars/private/generic/predicates
          polars/private/generic/cumulative
          polars/private/generic/ordering
@@ -71,7 +72,7 @@
          filter sort
          head tail slice reverse unique drop-nulls drop-nans
          is-null is-not-null is-nan is-not-nan is-finite is-infinite
-         fill-null fill-nan forward-fill backward-fill
+         fill-null fill-nan forward-fill backward-fill coalesce interpolate
          is-in is-between
          is-unique is-duplicated is-first-distinct is-last-distinct
          cum-sum cum-prod cum-min cum-max cum-count shift diff

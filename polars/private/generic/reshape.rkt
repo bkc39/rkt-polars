@@ -3,8 +3,8 @@
 (require racket/match
          syntax/parse/define
          (only-in racket/contract/base
-                  -> ->* ->i any/c contract-out flat-contract-predicate listof or/c
-                  unsupplied-arg?)
+                  -> ->* ->i any/c contract-out flat-contract-predicate flat-named-contract listof
+                  none/c or/c unsupplied-arg?)
          (prefix-in base: racket/base)
          (except-in racket/list drop)
          (only-in racket/list [drop list-drop])
@@ -14,7 +14,8 @@
                   dataframe-drop-columns/who dataframe-rename/who dataframe-with-column/who
                   series-rename/who)
          polars/private/expr
-         (only-in (submod polars/private/expr internal) collect-plan/who lazyframe-collect/who)
+         (only-in (submod polars/private/expr internal)
+                  collect-plan/who expr-unique/who lazyframe-collect/who)
          (only-in (submod polars/private/foreign internal)
                   dataframe-drop-nulls/who dataframe-head/who dataframe-slice/who
                   dataframe-tail/who dataframe-unique/who series-drop-nulls/who series-head/who
@@ -24,15 +25,22 @@
          polars/private/generic/core
          (only-in polars/private/c-integer int64/c size/c)
          (only-in polars/private/dtype-spelling cast-target/c)
-         (only-in polars/private/generic/expr-util col-expr/c spliced))
+         (only-in polars/private/generic/expr-util ->col-expr col-expr/c spliced)
+         (only-in polars/private/generic/operands series-through-expr))
 
 (provide (except-out (all-defined-out) cast clone-series define-frame-verb explain head tail slice
-                     drop pivot
+                     drop pivot unique
                      unpivot group-by agg rename rename! with-column)
          (contract-out
           [cast (-> (or/c Expr-ptr? series? string?) cast-target/c (or/c Expr-ptr? series?))]
           [head (-> rows-source/c size/c any/c)]
           [tail (-> rows-source/c size/c any/c)]
+          [unique (->i ([x (or/c series? dataframe? col-expr/c)])
+                       (#:maintain-order
+                        [maintain-order (x) (if (dataframe? x) column-only/c boolean?)])
+                       [result (x) (cond [(series? x) series?]
+                                         [(dataframe? x) dataframe?]
+                                         [else Expr-ptr?])])]
           [slice (-> rows-source/c int64/c size/c any/c)]
           [drop (->i ([x (or/c dataframe? list?)]
                       [arg (x) (if (dataframe? x) (or/c utf-8-name/c utf-8-names/c) any/c)])
@@ -52,6 +60,8 @@
                                          "renaming a dataframe column needs old and new names")
                                      [result (or/c series? dataframe?)]))
           [explain (explain/c lazyframe?)]))
+
+(define column-only/c (flat-named-contract 'column-only/c none/c))
 
 (define rows-source/c (or/c series? dataframe? lazyframe? Expr-ptr?))
 
@@ -108,8 +118,13 @@
   [(lazyframe? x) (wrap-lazyframe (lazyframe-slice x offset length))]
   [else           (expr-slice x offset length)])
 
-(define-frame-verb (unique x) series-unique/who dataframe-unique/who
-  [else (error 'unique "expected a series or dataframe, got ~v" x)])
+(define (unique x #:maintain-order [maintain-order #f])
+  (define (distinct e) (expr-unique/who 'unique e maintain-order))
+  (cond
+    [(dataframe? x) (wrap-dataframe (dataframe-unique/who 'unique x))]
+    [(and (series? x) (not maintain-order)) (wrap-series (series-unique/who 'unique x))]
+    [(series? x) (series-through-expr 'unique x distinct)]
+    [else (distinct (->col-expr 'unique x))]))
 
 (define-frame-verb (drop-nulls x) series-drop-nulls/who dataframe-drop-nulls/who
   [(Expr-ptr? x) (expr-drop-nulls x)]

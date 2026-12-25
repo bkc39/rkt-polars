@@ -10,19 +10,20 @@
                     expr-arr-get/who expr-arr-join/who expr-arr-len/who expr-arr-max/who
                     expr-arr-mean/who expr-arr-min/who expr-arr-slice/who expr-arr-sort/who
                     expr-arr-sum/who expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who
-                    expr-bool-any/who expr-bottom-k/who expr-corr/who expr-cov/who
-                    expr-element/who expr-field/who expr-len/who expr-list-agg/who
-                    expr-list-arg-max/who expr-list-arg-min/who expr-list-contains/who
-                    expr-list-diff/who expr-list-eval/who expr-list-get/who expr-list-item/who
-                    expr-list-join/who expr-list-len/who expr-list-max/who expr-list-mean/who
-                    expr-list-median/who expr-list-min/who expr-list-shift/who expr-list-slice/who
-                    expr-list-sort/who expr-list-std/who expr-list-sum/who expr-list-tail/who
-                    expr-list-to-array/who expr-list-to-struct/who expr-list-var/who expr-mode/who
-                    expr-name-prefix-fields/who expr-name-suffix-fields/who expr-quantile/who
-                    expr-rle-id/who expr-rle/who expr-row-count/who expr-struct-field-by-index/who
-                    expr-struct-field/who expr-struct-json-encode/who
-                    expr-struct-rename-fields/who expr-struct-with-fields/who expr-top-k/who
-                    expr-unique/who expr-value-counts/who)
+                    expr-bool-any/who expr-bottom-k/who expr-coalesce/who expr-corr/who
+                    expr-cov/who expr-element/who expr-field/who expr-interpolate/who expr-len/who
+                    expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
+                    expr-list-contains/who expr-list-diff/who expr-list-eval/who expr-list-get/who
+                    expr-list-item/who expr-list-join/who expr-list-len/who expr-list-max/who
+                    expr-list-mean/who expr-list-median/who expr-list-min/who expr-list-shift/who
+                    expr-list-slice/who expr-list-sort/who expr-list-std/who expr-list-sum/who
+                    expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
+                    expr-list-var/who expr-mode/who expr-name-prefix-fields/who
+                    expr-name-suffix-fields/who expr-quantile/who expr-rle-id/who expr-rle/who
+                    expr-row-count/who expr-struct-field-by-index/who expr-struct-field/who
+                    expr-struct-json-encode/who expr-struct-rename-fields/who
+                    expr-struct-with-fields/who expr-top-k/who expr-unique/who
+                    expr-value-counts/who)
            (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
            (only-in polars/private/owned series-drop-count)
@@ -128,7 +129,9 @@
                           (list expr-bottom-k/who x x)
                           (list expr-arg-sort/who x #t #f)
                           (list expr-corr/who x x 'pearson)
-                          (list expr-cov/who x x 1))))
+                          (list expr-cov/who x x 1)
+                          (list expr-coalesce/who (list x x))
+                          (list expr-interpolate/who x 'linear))))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))
