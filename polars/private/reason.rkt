@@ -53,7 +53,7 @@
     (" passed to `LazyFrame.with_columns` is duplicate" . " is duplicate")
     ("The predicate passed to 'LazyFrame.filter' expanded" . "The predicate expanded")
     ("Try to combine the predicates with the 'all_horizontal' or `any_horizontal' expression."
-     . "Combine them into one predicate with and or or.")
+     . "Combine them into one predicate with all-horizontal or any-horizontal.")
     (#rx", hint: (?:specify this field in the schema, or )?pass cast_options=pl\\.ScanCastOptions\\([^)]*\\)"
      . "")))
 
