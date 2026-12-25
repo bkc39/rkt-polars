@@ -64,8 +64,7 @@
   (test-case "the reference's bridge from polars/ffi: dataframe takes raw series"
     (define raw (series-new-i32 "n" '(1 2)))
     (check-equal? (series->list (ref (dataframe raw) "n")) '(1 2))
-    (check-exn #rx"^len: contract violation:\n  expected: [(]or/c sized[?] col-expr/c[)]"
-               (lambda () (len raw)))
+    (check-exn #rx"^len: contract violation:\n  expected: sized[?]" (lambda () (len raw)))
     (define raw-frame (dataframe-new (list raw (series-new-str "s" '("a" "b")))))
     (define rebuilt
       (dataframe (for/list ([name (in-list (dataframe-column-names raw-frame))])
