@@ -1852,9 +1852,9 @@ stations
   @racket[(alias (sum (col "value")) "total")]. @racket[std] and @racket[var]
   take a @racket[#:ddof] degrees-of-freedom adjustment, defaulting to 1.
   An @racket[alias] name may hold any character, a NUL included, as in Python.
-  On a series they reduce at once, as in Python Polars. @racket[count]
-  leaves nulls out, where @racket[len] counts them; to @racket[n-unique]
-  every null is one value. The
+  On a series they reduce at once, as in Python Polars. @racket[count] skips
+  nulls and @racket[len] counts them. @racket[n-unique] counts null as one
+  value. The
   @racket[std] and @racket[var] of fewer than @racket[(+ ddof 1)] values
   are @racket[polars-null], and a string, temporal or categorical series
   has neither, though a duration has a @racket[std].
@@ -1878,8 +1878,8 @@ stations
   The value below which the fraction @racket[q] of the values lie, nulls left
   out (@tt{Expr.quantile}); @racket[(quantile x 1/2 #:interpolation 'linear)]
   is the @racket[median]. When @racket[q] falls between two values,
-  @racket[interpolation] picks the nearer, the lower, the higher, their
-  midpoint, or a point between them. A list of fractions gives a list, on a
+  @racket[interpolation] picks one of them, their @racket['midpoint], or,
+  with @racket['linear], a point between them in proportion. A list of fractions gives a list, on a
   whole column but not inside @racket[agg], as in Python Polars. On a series
   the result is a number, or a list of them, and @racket[polars-null] when
   there are no values.
@@ -3146,10 +3146,10 @@ an implementation detail and not part of the public series API.)
   string))]; the leaves are the datums @racket[dtype] returns for a flat
   column.
   @racket[len] returns the number of elements (and, on a dataframe, the number of
-  rows). With no argument it is an expression counting the rows of the frame,
-  or of each group inside @racket[agg] (@tt{pl.len()}), and on a column name
-  or expression it counts that column's values, nulls included
-  (@tt{Expr.len}); @racket[count] leaves them out. @racket[null-count] returns
+  rows). @racket[(len)] is an expression that counts the rows of the frame,
+  or of each group inside @racket[agg] (@tt{pl.len()}). On a column name or
+  expression, @racket[len] counts the column's values, nulls included
+  (@tt{Expr.len}). @racket[null-count] returns
   the number of null entries.
 
   @examples[#:eval ev #:label #f
