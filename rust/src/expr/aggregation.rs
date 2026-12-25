@@ -57,3 +57,46 @@ pub extern "C" fn expr_quantile(
         Ok(e.quantile(quantile, quantile_method(method)?))
     })
 }
+
+#[no_mangle]
+pub extern "C" fn expr_mode(e: *const Expr, maintain_order: u8) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        Ok(e.mode(maintain_order != 0))
+    })
+}
+
+/// The correlation of two columns: method 0 is Pearson's, 1 Spearman's.
+#[no_mangle]
+pub extern "C" fn expr_corr(
+    a: *const Expr,
+    b: *const Expr,
+    method: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let a = unsafe { deref_arg(a, "a") }?.clone();
+        let b = unsafe { deref_arg(b, "b") }?.clone();
+        match method {
+            0 => Ok(pearson_corr(a, b)),
+            1 => Ok(spearman_rank_corr(a, b, false)),
+            n => {
+                polars_bail!(
+                    ComputeError: "unknown correlation method code {}", n
+                )
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_cov(
+    a: *const Expr,
+    b: *const Expr,
+    ddof: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let a = unsafe { deref_arg(a, "a") }?.clone();
+        let b = unsafe { deref_arg(b, "b") }?.clone();
+        Ok(cov(a, b, ddof))
+    })
+}

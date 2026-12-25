@@ -190,6 +190,37 @@ pub extern "C" fn expr_sort_with_options(
     Box::into_raw(Box::new(inner.sort(opts)))
 }
 
+/// The `k` largest values.
+#[no_mangle]
+pub extern "C" fn expr_top_k(e: *const Expr, k: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        Ok(e.top_k(unsafe { deref_arg(k, "k") }?.clone()))
+    })
+}
+
+/// The `k` smallest values.
+#[no_mangle]
+pub extern "C" fn expr_bottom_k(e: *const Expr, k: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        Ok(e.bottom_k(unsafe { deref_arg(k, "k") }?.clone()))
+    })
+}
+
+/// The row indices that would sort the values.
+#[no_mangle]
+pub extern "C" fn expr_arg_sort(
+    e: *const Expr,
+    descending: u8,
+    nulls_last: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        Ok(e.arg_sort(descending != 0, nulls_last != 0))
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn expr_explode(
     e: *const Expr,
