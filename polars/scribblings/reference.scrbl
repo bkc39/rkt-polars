@@ -583,7 +583,8 @@ total
   @examples[#:eval ev
 (select scores (arg-sort "score" #:nulls-last #t))
 (select scores (gather "name" (arg-sort "score" #:descending #t #:nulls-last #t)))
-(arg-sort (series '("b" "a" "c")))]}
+(arg-sort (series '("b" "a" "c")))
+(eval:error (arg-sort scores))]}
 
 @deftogether[(@defproc[(top-k [x (or/c dataframe? lazyframe? series? col-expr/c)]
                               [k (or/c uint32/c Expr-ptr?) 5]
@@ -2128,7 +2129,8 @@ stations
 
   @examples[#:eval ev
 (select colors (mode "color" #:maintain-order #t))
-(mode (series '(1 2 2 3)))]}
+(mode (series '(1 2 2 3)))
+(eval:error (mode '(1 2 2 3)))]}
 
 @deftogether[(@defproc[(rle [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
               @defproc[(rle-id [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
