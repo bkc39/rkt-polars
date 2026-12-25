@@ -12,7 +12,8 @@
                     expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
                     expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
                     expr-bottom-k/who expr-coalesce/who expr-concat-str/who expr-corr/who
-                    expr-cov/who expr-element/who expr-field/who expr-interpolate/who expr-len/who
+                    expr-cov/who expr-date-range/who expr-datetime-range/who expr-element/who
+                    expr-field/who expr-int-range/who expr-interpolate/who expr-len/who
                     expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
                     expr-list-contains/who expr-list-diff/who expr-list-eval/who expr-list-get/who
                     expr-list-item/who expr-list-join/who expr-list-len/who expr-list-max/who
@@ -161,6 +162,18 @@
     (check-equal? (drops-once expr-drop-count expr-drop
                               (lambda () (expr-replace-strict/who 'test x x x x #f)))
                   1))
+
+  (test-case "the range entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases (list (list expr-int-range/who x x 1 "int64")
+                          (list expr-date-range/who x x "1d" 'both)
+                          (list expr-datetime-range/who x x "1h" 'left #f #f)
+                          (list expr-datetime-range/who x x "1h" 'none 'nanoseconds "UTC")))
+    (for ([refused (in-list (list (lambda () (expr-date-range/who 'test x x "1h" 'both))
+                                  (lambda () (expr-datetime-range/who 'test x x "" 'both #f "No"))))])
+      (check-equal? (drops-during expr-drop-count
+                                  (lambda () (check-exn #rx"^test: " refused)))
+                    0)))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))

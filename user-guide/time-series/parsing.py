@@ -31,6 +31,20 @@ print(closes)
 print(closes.to_list())
 print(pl.Series("wide", [datetime(1995, 10, 16, 9, 30, 0, 123456), datetime(1600, 1, 1)]))
 
+# --- ranges of dates ------------------------------------------------------
+month_ends = pl.date_range(date(2021, 1, 31), date(2021, 4, 30), "1mo", eager=True)
+print(month_ends)
+print(
+    pl.DataFrame(
+        {
+            "time": pl.datetime_range(
+                datetime(2021, 12, 16), datetime(2021, 12, 16, 3), "30m", eager=True
+            ),
+            "groups": ["a", "a", "a", "b", "b", "a", "a"],
+        }
+    )
+)
+
 # --- mixed offsets -------------------------------------------------------
 data = [
     "2021-03-27T00:00:00+0100",

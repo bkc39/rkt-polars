@@ -33,6 +33,7 @@
          polars/private/generic/nullable
          polars/private/generic/gaps
          polars/private/generic/horizontal
+         polars/private/generic/ranges
          polars/private/generic/replace
          polars/private/generic/predicates
          polars/private/generic/cumulative
@@ -78,6 +79,7 @@
          sum-horizontal mean-horizontal min-horizontal max-horizontal any-horizontal
          all-horizontal concat-str
          replace replace-strict
+         int-range date-range datetime-range
          is-in is-between
          is-unique is-duplicated is-first-distinct is-last-distinct
          cum-sum cum-prod cum-min cum-max cum-count shift diff
