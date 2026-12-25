@@ -614,7 +614,7 @@ A Struct ranks by its first field, then the next.
 
 @subsection[#:tag "structs-multi-column"]{Using multiple columns in a single expression}
 
-API gap: no @tt{map_elements}. A loop over the Struct's cells runs a Racket
+API gap: no @tt{map_elements} (see @secref["expressions-udf"]). A loop over the Struct's cells runs a Racket
 function on each row's fields.
 
 @examples[#:eval ev #:label #f
@@ -742,5 +742,51 @@ row per element, the rows upstream gets from its @tt{explode} strategy.
     (sort "Type 1")
     (explode "fastest/group" "strongest/group" "sorted_by_alphabet"))
 ]
+
+@section[#:tag "expressions-udf"]{User-defined functions}
+
+Upstream's @tt{map_elements} and @tt{map_batches} call a Python function on a
+column's values. These bindings have no equivalent, and none is planned:
+Polars evaluates an expression on its own threads inside the native library,
+and the bindings give it no way to call a Racket procedure from there. Two
+things take their place.
+
+@subsection[#:tag "udf-expressions"]{Write it as an expression}
+
+Most functions of whole columns are already expressions, which run in parallel
+and which a lazy query can optimize. Upstream's @tt{diff_from_mean}, over the
+column and within each group:
+
+@examples[#:eval ev #:label #f
+(define keyed (dataframe [keys '("a" "a" "b" "b")] ["values" '(10 7 1 23)]))
+(with-columns keyed
+  (alias (- (col "values") (mean "values")) "diff")
+  (alias (- (col "values") (over (mean "values") "keys")) "group-diff"))
+]
+
+@subsection[#:tag "udf-loop"]{Loop over the column in Racket}
+
+For anything else, read the column with @racket[in-series], call the procedure
+on each value, and add the results with @racket[hstack]. A null arrives as
+@racket[polars-null], where @tt{map_elements} skips it, and @racket[#:dtype]
+takes the place of @tt{return_dtype}.
+
+@examples[#:eval ev #:label #f
+(define (collatz-steps n)
+  (let loop ([n n] [steps 0])
+    (cond [(= n 1) steps]
+          [(even? n) (loop (quotient n 2) (add1 steps))]
+          [else (loop (add1 (* 3 n)) (add1 steps))])))
+(define starts (dataframe [n (list 6 polars-null 27 97)]))
+(define steps
+  (for/list ([n (in-series (ref starts "n"))])
+    (if (polars-null? n) n (collatz-steps n))))
+(hstack starts (series steps #:name "steps" #:dtype 'u32))
+]
+
+The loop runs on one thread and converts every value to Racket and back, so
+filter and aggregate first. A lazy query has to be collected before the loop;
+@racket[lazy] starts a new one from the result. For a function of several
+columns, see @secref["structs-multi-column"].
 
 @(close-eval ev)

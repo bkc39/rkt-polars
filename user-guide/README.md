@@ -53,6 +53,7 @@ python user-guide/getting-started/expressions_and_contexts.py
 | Categorical data and enums | `categorical-data-and-enums.rkt` | `categorical_data_and_enums.py` |
 | Structs | `structs.rkt` | `structs.py` |
 | Window functions | `window-functions.rkt` | `window_functions.py` |
+| User-defined functions | `user-defined-functions.rkt` | `user_defined_functions.py` |
 
 `time-series/` — upstream [Time series](https://docs.pola.rs/user-guide/transformations/time-series/parsing/)
 
