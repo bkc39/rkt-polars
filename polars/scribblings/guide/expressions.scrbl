@@ -743,6 +743,38 @@ row per element, the rows upstream gets from its @tt{explode} strategy.
     (explode "fastest/group" "strongest/group" "sorted_by_alphabet"))
 ]
 
+@section[#:tag "expressions-folds"]{Folds}
+
+@racket[sum-horizontal], @racket[mean-horizontal], @racket[min-horizontal] and
+@racket[max-horizontal] compute across the columns of each row.
+
+@examples[#:eval ev #:label #f
+(define labelled (dataframe [label '("foo" "bar" "spam")] [a '(1 2 3)] [b '(10 20 30)]))
+(select labelled
+        (alias (sum-horizontal "a" "b") "sum")
+        (alias (max-horizontal "a" "b" 15) "at-least-15"))
+]
+
+@racket[all-horizontal] and @racket[any-horizontal] make one condition of
+several, here the rows where every column is greater than 1:
+
+@examples[#:eval ev #:label #f
+(define pairs (dataframe [a '(1 2 3)] [b '(0 1 2)]))
+(filter pairs (all-horizontal (> (all) 1)))
+]
+
+@racket[concat-str] joins the columns as text:
+
+@examples[#:eval ev #:label #f
+(define mixed (dataframe [a '("a" "b" "c")] [b '(1 2 3)]))
+(select mixed (concat-str "a" "b"))
+(select mixed (concat-str "a" "b" #:separator "-"))
+]
+
+API gap: upstream's @tt{fold} takes a function of two columns and has no
+equivalent here. A fold with an operator Polars has is an ordinary Racket one
+over expressions, such as @racket[(for/fold ([product (lit 1)]) ([name '("a" "b")]) (* product (col name)))].
+
 @section[#:tag "expressions-udf"]{User-defined functions}
 
 Upstream's @tt{map_elements} and @tt{map_batches} call a Python function on a

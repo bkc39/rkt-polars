@@ -28,6 +28,8 @@
  abs sqrt exp log log1p floor ceil round pow sign clip
  is-null is-not-null is-nan is-not-nan is-finite is-infinite
  fill-null fill-nan drop-nans coalesce interpolate
+ sum-horizontal mean-horizontal min-horizontal max-horizontal any-horizontal all-horizontal
+ concat-str replace replace-strict
  is-between is-in is-unique is-duplicated is-first-distinct is-last-distinct
  cum-sum cum-prod cum-min cum-max cum-count
  dt-year dt-month dt-day dt-hour dt-minute dt-second
