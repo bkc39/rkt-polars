@@ -10,9 +10,11 @@
 ;; shapes on top of it.
 
 (require (only-in racket/contract/base
-                  and/c flat-named-contract integer-in listof non-empty-listof none/c or/c)
+                  and/c flat-named-contract integer-in listof non-empty-listof none/c not/c
+                  or/c)
          (only-in racket/list append-map check-duplicates)
          (only-in racket/match match)
+         (only-in (submod polars/private/expr-core internal) lit-value/c)
          polars/private/foreign
          polars/private/expr
          (only-in polars/private/generic/core series?)
@@ -24,8 +26,8 @@
 
 (provide ->col-expr ->keys ->operand-expr col-expr/c column-result/c column/c
          define-column-op define-column-unops define-expr-unop define-math-unop define-named
-         field-count/c field-names/c frame-only/c series-or-expr/c sort-keys/c spliced spliced-of?
-         spliced/c)
+         expr-input/c expr-inputs/c field-count/c field-names/c frame-only/c inputs->exprs
+         series-or-expr/c sort-keys/c spliced spliced-of? spliced/c)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -67,6 +69,16 @@
   (match (spliced inputs)
     [(list (? element?) ..1) #t]
     [_ #f]))
+
+(define expr-input/c
+  (flat-named-contract 'expr-input/c (or/c string? Expr-ptr? (and/c lit-value/c (not/c symbol?)))))
+
+(define expr-inputs/c
+  (and/c (spliced/c expr-input/c)
+         (flat-named-contract 'at-least-one-expr-input (lambda (inputs) (pair? (spliced inputs))))))
+
+(define (inputs->exprs who inputs)
+  (map (lambda (input) (->operand-expr who input)) (spliced inputs)))
 
 (define-syntax-parse-rule (define-column-op (name:id e:id . options)
                             (~optional (~seq #:series on-series:expr)

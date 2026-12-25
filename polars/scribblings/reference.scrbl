@@ -1844,7 +1844,7 @@ stations
 (select sensor (drop-nans "v"))
 (eval:error (fill-null 5 0))]}
 
-@defproc[(coalesce [input (or/c series? expr-input/c (listof expr-input/c))] ...+)
+@defproc[(coalesce [input (or/c series? expr-input/c (listof (or/c series? expr-input/c)))] ...+)
          (or/c series? Expr-ptr?)]{
   The first @racket[input] that is not null in each row, left to right
   (@tt{pl.coalesce}), named after the first; null where all are. A string is
@@ -1864,9 +1864,10 @@ stations
 @defproc[(interpolate [x (or/c series? col-expr/c)]
                       [#:method method (or/c 'linear 'nearest) 'linear])
          (or/c series? Expr-ptr?)]{
-  Fills the nulls between two values (@tt{Expr.interpolate}): on the straight
-  line between them, or, with @racket['nearest], with the nearer one, the
-  next at the midpoint. Leading and trailing nulls stay. Linear
+  Fills the nulls between two values (@tt{Expr.interpolate}).
+  @racket['linear] spaces the filled values evenly between the two;
+  @racket['nearest] repeats the closer one, and the later one at the midpoint.
+  Leading and trailing nulls stay. Linear
   interpolation of integers gives @racket['float64]s; a date or time keeps
   its type, and a string or boolean column is unchanged.
 
