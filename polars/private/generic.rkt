@@ -33,7 +33,8 @@
          polars/private/generic/nullable
          polars/private/generic/predicates
          polars/private/generic/cumulative
-         polars/private/generic/ordering
+         (except-in polars/private/generic/ordering sort-keys/c)
+         polars/private/generic/top-k
          polars/private/generic/describe
          polars/private/generic/selectors
          polars/private/generic/window
@@ -62,8 +63,8 @@
          gen:has-null-count has-null-count?
          lit
          sum mean min max
-         count n-unique first last median quantile std var alias
-         value-counts rle rle-id
+         count n-unique first last median quantile std var corr cov alias
+         value-counts mode rle rle-id
          over
          > < >= <= = !=
          mod sign ceil log1p pow clip
@@ -74,7 +75,7 @@
          is-in is-between
          is-unique is-duplicated is-first-distinct is-last-distinct
          cum-sum cum-prod cum-min cum-max cum-count shift diff
-         sort-by rank gather
+         sort-by arg-sort top-k bottom-k rank gather
          select drop with-column with-columns cast join vstack hstack
          join-asof pivot unpivot
          explode unnest implode as-struct concat-list

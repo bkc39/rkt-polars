@@ -72,6 +72,9 @@
 (define (collect-frame who d extend)
   (wrap-dataframe (collect-plan/who who d extend)))
 
+(define (extend-frame who x extend)
+  (if (dataframe? x) (collect-frame who x extend) (wrap-lazyframe (extend x))))
+
 (define (filter . args)
   (match args
     [(list (? dataframe? d) (? Expr-ptr? pred))

@@ -28,7 +28,7 @@
          expr-count expr-n-unique expr-first expr-last expr-median
          expr-over
          expr-when
-         rank-method/c
+         rank-method/c corr-method/c
          ->key-expr
          (contract-out
           [expr-rank (->* (Expr-ptr?)
@@ -283,6 +283,27 @@
 
 (define-reasoned-expr (expr-quantile e quantile method)
   (_fun _Expr-ptr _Expr-ptr _quantile-method -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-mode e maintain-order)
+  (_fun _Expr-ptr _stdbool -> _Expr-ptr/null))
+
+(define corr-methods '(pearson spearman))
+(define corr-method/c (apply or/c corr-methods))
+
+(define-reasoned-expr (expr-corr a b method)
+  (_fun _Expr-ptr _Expr-ptr (_enum corr-methods _uint8) -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-cov a b ddof)
+  (_fun _Expr-ptr _Expr-ptr _uint8 -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-top-k e k)
+  (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-bottom-k e k)
+  (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-arg-sort e descending nulls-last)
+  (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null))
 
 (define-compat expr-over/c
   (_fun _Expr-ptr

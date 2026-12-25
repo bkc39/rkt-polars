@@ -573,6 +573,48 @@ total
                         #:maintain-order #t))
 (select scores (sort-by "name" #:by '("score" "name") #:descending '(#t #f)))]}
 
+@defproc[(arg-sort [x (or/c series? col-expr/c)]
+                   [#:descending descending boolean? #f]
+                   [#:nulls-last nulls-last boolean? #f])
+         (or/c series? Expr-ptr?)]{
+  The row numbers, from 0, that would put @racket[x] in order
+  (@tt{Expr.arg_sort}), as @racket['uint32]s. @racket[gather] takes them.
+
+  @examples[#:eval ev
+(select scores (arg-sort "score" #:nulls-last #t))
+(select scores (gather "name" (arg-sort "score" #:descending #t #:nulls-last #t)))
+(arg-sort (series '("b" "a" "c")))]}
+
+@deftogether[(@defproc[(top-k [x (or/c dataframe? lazyframe? series? col-expr/c)]
+                              [k (or/c uint32/c Expr-ptr?) 5]
+                              [#:by by (or/c string? (non-empty-listof string?))]
+                              [#:reverse reverse (or/c boolean? (listof boolean?)) #f])
+                       (or/c dataframe? lazyframe? series? Expr-ptr?)]
+              @defproc[(bottom-k [x (or/c dataframe? lazyframe? series? col-expr/c)]
+                                 [k (or/c uint32/c Expr-ptr?) 5]
+                                 [#:by by (or/c string? (non-empty-listof string?))]
+                                 [#:reverse reverse (or/c boolean? (listof boolean?)) #f])
+                       (or/c dataframe? lazyframe? series? Expr-ptr?)])]{
+  The @racket[k] largest or smallest values (@tt{Expr.top_k},
+  @tt{Expr.bottom_k}), in no promised order, a null only when there are too
+  few others. It changes the number of rows, so it belongs in
+  @racket[select] or @racket[agg].
+
+  On a frame they give the @racket[k] rows with the largest or smallest
+  values of the column or columns @racket[by], those first and nulls last
+  (@tt{DataFrame.top_k}). @racket[#:by] is required there and refused
+  elsewhere. @racket[#:reverse], one boolean or one per key, ranks a key the
+  other way round. @racket[k] is a number on a frame. API gap: a column
+  cannot be ranked by another one (@tt{top_k_by}); use @racket[sort-by] and
+  @racket[head].
+
+  @examples[#:eval ev
+(top-k scores 2 #:by "score")
+(bottom-k scores 2 #:by '("score" "name") #:reverse '(#t #f))
+(select scores (top-k "score" 2))
+(bottom-k (series '(4 1 3 2)) 1)
+(eval:error (top-k scores 2))]}
+
 @deftogether[(@defproc[(select [d (or/c dataframe? lazyframe?)] [spec any/c] ...)
                        (or/c dataframe? lazyframe?)]
               @defproc[(with-columns [d (or/c dataframe? lazyframe?)] [spec any/c] ...)
@@ -1898,6 +1940,28 @@ stations
 (quantile (ref requests "ms") '(0 1))
 (eval:error (quantile "ms" 95))]}
 
+@deftogether[(@defproc[(corr [a (or/c series? col-expr/c)] [b (or/c series? col-expr/c)]
+                             [#:method method (or/c 'pearson 'spearman) 'pearson])
+                       any/c]
+              @defproc[(cov [a (or/c series? col-expr/c)] [b (or/c series? col-expr/c)]
+                            [#:ddof ddof uint8/c 1])
+                       any/c])]{
+  The correlation (@tt{pl.corr}) and covariance (@tt{pl.cov}) of two columns,
+  over the rows where neither is null. @racket['spearman] correlates the
+  ranks. Both arguments are series, which gives a number, or neither is. The
+  correlation of fewer than two rows, or with a constant column, is
+  @racket[+nan.0].
+
+  @examples[#:eval ev
+(define plants
+  (dataframe [height '(10 20 30 40)] [leaves (list 4 9 polars-null 14)]))
+(select plants
+        (alias (corr "height" "leaves") "corr")
+        (alias (corr "height" "leaves" #:method 'spearman) "rank-corr")
+        (alias (cov "height" "leaves") "cov"))
+(corr (ref plants "height") (ref plants "leaves"))
+(eval:error (corr (ref plants "height") "leaves"))]}
+
 @deftogether[(@defproc[(first [x (or/c series? string? Expr-ptr? pair?)]) any/c]
               @defproc[(last  [x (or/c series? string? Expr-ptr? pair?)]) any/c])]{
   Dual-purpose. On an expression or column-name string they build the
@@ -2050,6 +2114,19 @@ stations
 (~> colors (select (value-counts "color" #:sort #t #:normalize #t)) (unnest "color"))
 (value-counts (ref colors "color") #:sort #t #:name "n")
 (eval:error (select colors (value-counts "color" #:name "color")))]}
+
+@defproc[(mode [x (or/c series? col-expr/c)]
+               [#:maintain-order maintain-order boolean? #f])
+         (or/c series? Expr-ptr?)]{
+  The most frequent value, or values when several tie (@tt{Expr.mode}). Null
+  is a value. Ties come in no fixed order; @racket[#:maintain-order] keeps
+  the order they first appear in. The number of rows depends on the data, so
+  it belongs in @racket[select] or @racket[agg], where each group gets a
+  list.
+
+  @examples[#:eval ev
+(select colors (mode "color" #:maintain-order #t))
+(mode (series '(1 2 2 3)))]}
 
 @deftogether[(@defproc[(rle [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)]
               @defproc[(rle-id [x (or/c series? col-expr/c)]) (or/c series? Expr-ptr?)])]{
