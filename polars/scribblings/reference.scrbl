@@ -2064,6 +2064,48 @@ stations
 (eval:error (date-range (date 2024 1 1) (date 2024 1 2) "6h"))
 (eval:error (datetime-range (date 2024 1 1) (date 2024 1 2) "often"))]}
 
+@defproc[(cut [x (or/c series? col-expr/c)]
+              [breaks (listof real?)]
+              [#:labels labels (or/c #f (listof string?)) #f]
+              [#:left-closed left-closed boolean? #f]
+              [#:include-breaks include-breaks boolean? #f])
+         (or/c series? Expr-ptr?)]{
+  The bin each value falls in, between the distinct finite numbers
+  @racket[breaks] (@tt{Expr.cut}), as an Enum whose order is the bins'. One
+  more label than breaks names the bins, all different; without
+  @racket[labels] each is named by its interval. An interval includes its
+  right end, or its left with @racket[left-closed]. With
+  @racket[include-breaks] each value is a struct of the bin's right end,
+  @tt{breakpoint}, and its label, @tt{category}. A null or NaN is in no bin.
+
+  @examples[#:eval ev
+(define guests (dataframe [who '("Ada" "Bo" "Cy" "Di")] [age '(12 34 65 71)]))
+(with-columns guests
+  (alias (cut "age" '(18 65)) "bin")
+  (alias (cut "age" '(18 65) #:labels '("child" "adult" "senior") #:left-closed #t) "band"))
+(cut (series '(12 71)) '(18) #:include-breaks #t)
+(eval:error (cut "age" '(18 65) #:labels '("young" "old")))]}
+
+@defproc[(qcut [x (or/c series? col-expr/c)]
+               [quantiles (or/c (integer-in 1 65536) (listof (between/c 0 1)))]
+               [#:labels labels (or/c #f (listof string?)) #f]
+               [#:left-closed left-closed boolean? #f]
+               [#:allow-duplicates allow-duplicates boolean? #f]
+               [#:include-breaks include-breaks boolean? #f])
+         (or/c series? Expr-ptr?)]{
+  As @racket[cut], breaking at the column's own quantiles (@tt{Expr.qcut}): a
+  list of them, or a number of equally likely bins. The result is a
+  Categorical, since its bins depend on the values. Two quantiles at one value
+  raise unless @racket[allow-duplicates], which leaves the bin between them
+  empty.
+
+  @examples[#:eval ev
+(define scores (series '(55 61 70 88) #:name "score"))
+(qcut scores 2 #:labels '("lower" "upper"))
+(qcut scores '(0.25 0.75))
+(eval:error (qcut (series '(1 1 1 2)) 4))
+(qcut (series '(1 1 1 2)) 4 #:allow-duplicates #t)]}
+
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]
               @defproc[(min [v any/c] ...) any/c]
