@@ -1995,6 +1995,75 @@ stations
   (alias (replace-strict "size" (hash "S" 10) #:default 12 #:return-dtype 'f32) "about"))
 (eval:error (select shirts (replace-strict "size" (hash "S" 10))))]}
 
+@defproc*[([(int-range [end (or/c exact-integer? col-expr/c)]
+                       [#:dtype dtype symbol? 'int64]
+                       [#:eager eager boolean? #f])
+            (or/c Expr-ptr? series?)]
+           [(int-range [start (or/c exact-integer? col-expr/c)]
+                       [end (or/c exact-integer? col-expr/c)]
+                       [step (and/c int64/c (not/c zero?)) 1]
+                       [#:dtype dtype symbol? 'int64]
+                       [#:eager eager boolean? #f])
+            (or/c Expr-ptr? series?)])]{
+  The integers from @racket[start], @racket[0] when left out, up to but not
+  including @racket[end] (@tt{pl.int_range}), as the integer dtype
+  @racket[dtype]. The result is an expression, or a series named
+  @racket["literal"] when @racket[eager] is true. A bound may be an expression
+  of one value, so @racket[(int-range (len))] numbers the rows.
+
+  @examples[#:eval ev
+(define queue (dataframe [desk '("a" "b" "a")] [who '("Ada" "Bo" "Cy")]))
+(with-columns queue
+  (alias (int-range (len)) "row")
+  (~> (int-range 1 (+ (len) 1)) (over "desk") (alias "place")))
+(int-range 1 10 3 #:eager #t)
+(int-range 3 0 -1 #:dtype 'u8 #:eager #t)
+(eval:error (int-range 0 5 0))
+(eval:error (int-range 0 300 #:dtype 'u8 #:eager #t))]}
+
+@deftogether[(@defproc[(date-range [start (or/c date? datetime? moment? col-expr/c)]
+                                   [end (or/c date? datetime? moment? col-expr/c)]
+                                   [interval string? "1d"]
+                                   [#:closed closed (or/c 'both 'left 'right 'none) 'both]
+                                   [#:eager eager boolean? #f])
+                       (or/c Expr-ptr? series?)]
+              @defproc[(datetime-range [start (or/c date? datetime? moment? col-expr/c)]
+                                       [end (or/c date? datetime? moment? col-expr/c)]
+                                       [interval string? "1d"]
+                                       [#:closed closed (or/c 'both 'left 'right 'none) 'both]
+                                       [#:time-unit time-unit
+                                        (or/c #f 'milliseconds 'microseconds 'nanoseconds) #f]
+                                       [#:time-zone time-zone (or/c #f string?) #f]
+                                       [#:eager eager boolean? #f])
+                       (or/c Expr-ptr? series?)])]{
+  The dates or datetimes from @racket[start] to @racket[end], @racket[interval]
+  apart (@tt{pl.date_range}, @tt{pl.datetime_range}). @racket[closed] says
+  which of the two bounds to keep. The result is an expression, or a series
+  named @racket["literal"] when @racket[eager] is true, and a bound may be an
+  expression of one value.
+
+  @racket[interval] is a Polars duration such as @racket["15m"], @racket["12h"],
+  @racket["1w"] or @racket["1mo"], or several run together as in
+  @racket["1d12h"]; @racket[date-range] takes whole days only. Months count
+  from @racket[start], so a range from the 31st gives the last day of a
+  shorter month.
+
+  Without @racket[time-unit] datetimes keep the bounds' unit, microseconds for
+  dates, or are in nanoseconds when @racket[interval] uses them. With
+  @racket[time-zone] a bound without a zone is that zone's clock time. Hours
+  and shorter are elapsed time, so below, noon becomes one o'clock when the
+  clocks go forward; days and longer follow the calendar.
+
+  @examples[#:eval ev
+(date-range (date 2024 1 31) (date 2024 4 30) "1mo" #:eager #t)
+(date-range (date 2024 1 1) (date 2024 1 4) #:closed 'left #:eager #t)
+(define logged (dataframe [day (list (date 2024 1 3) (date 2024 1 1))]))
+(select logged (date-range (min "day") (max "day")))
+(datetime-range (datetime 2024 3 30 12) (datetime 2024 4 1) "12h"
+                #:time-zone "Europe/Paris" #:eager #t)
+(eval:error (date-range (date 2024 1 1) (date 2024 1 2) "6h"))
+(eval:error (datetime-range (date 2024 1 1) (date 2024 1 2) "often"))]}
+
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]
               @defproc[(min [v any/c] ...) any/c]

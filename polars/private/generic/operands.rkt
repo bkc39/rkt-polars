@@ -5,7 +5,8 @@
          (only-in racket/match match match* match-define)
          (only-in racket/math infinite? nan?)
          (only-in polars/private/foreign
-                  call/foreign-error dataframe-drop dataframe-new enum-dtype? polars-null?
+                  call/foreign-error dataframe-column-names dataframe-drop dataframe-new enum-dtype?
+                  polars-null?
                   series-drop series-dtype series-len series-name series-value)
          (only-in (submod polars/private/bulk internal) series-plain-value)
          (only-in (submod polars/private/foreign internal) dataframe-column/who series-cast-to)
@@ -25,6 +26,7 @@
 (provide call-with-logical-operand
          call-with-operand-series
          const-series
+         expr->series
          expression-form-op
          operand-action
          series-scalars
@@ -359,6 +361,16 @@
                                       (collect-for who))
                       dataframe-drop])
     (dataframe-column/who who out name)))
+
+(define (expr->series who e)
+  (with-release ([frame (dataframe-new '()) dataframe-drop]
+                 [out (call-with-plan frame
+                                      (lambda (source) (lazyframe-select source (list e)))
+                                      (collect-for who))
+                      dataframe-drop])
+    (match (dataframe-column-names out)
+      [(list name) (wrap-series (dataframe-column/who who out name))]
+      [names (raise-arguments-error who "an eager range is one column" "columns" names)])))
 
 (define (series-scalars who s reducers)
   (define names (for/list ([i (in-range (length reducers))]) (number->string i)))
