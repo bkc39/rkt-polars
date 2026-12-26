@@ -21,8 +21,9 @@
                     expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
                     expr-list-var/who expr-max-horizontal/who expr-mean-horizontal/who
                     expr-min-horizontal/who expr-mode/who expr-name-prefix-fields/who
-                    expr-name-suffix-fields/who expr-quantile/who expr-rle-id/who expr-rle/who
-                    expr-row-count/who expr-struct-field-by-index/who expr-struct-field/who
+                    expr-name-suffix-fields/who expr-quantile/who expr-replace-strict/who
+                    expr-replace/who expr-rle-id/who expr-rle/who expr-row-count/who
+                    expr-struct-field-by-index/who expr-struct-field/who
                     expr-struct-json-encode/who expr-struct-rename-fields/who
                     expr-struct-with-fields/who expr-sum-horizontal/who expr-top-k/who
                     expr-unique/who expr-value-counts/who)
@@ -151,6 +152,15 @@
                                     (check-exn #rx"^test: .*at least one input"
                                                (lambda () (entry 'test '())))))
                     0)))
+
+  (test-case "the replace entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases (list (list expr-replace/who x x x)
+                          (list expr-replace-strict/who x x x #f #f)
+                          (list expr-replace-strict/who x x x #f "uint8")))
+    (check-equal? (drops-once expr-drop-count expr-drop
+                              (lambda () (expr-replace-strict/who 'test x x x x #f)))
+                  1))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))
