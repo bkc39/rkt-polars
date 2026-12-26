@@ -1887,6 +1887,76 @@ stations
 (interpolate (series (list (date 2020 1 1) polars-null (date 2020 1 5))))
 (eval:error (interpolate (series (list "a" polars-null "b")) #:method 'nearest))]}
 
+@deftogether[(@defproc[(sum-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+
+                                       [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?]
+              @defproc[(mean-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+
+                                        [#:ignore-nulls ignore-nulls boolean? #t])
+                       Expr-ptr?]
+              @defproc[(min-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?]
+              @defproc[(max-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?])]{
+  Reduce the inputs in each row (@tt{pl.sum_horizontal} and the others), named
+  after the first. A string is a column, any other value a constant, and a list
+  is spliced; an expression may stand for several columns, so
+  @racket[(sum-horizontal (all))] adds up every one.
+
+  Nulls are skipped: a row of nulls has the sum @racket[0] and is null in the
+  other three. With @racket[#:ignore-nulls #f] any null makes the row's sum or
+  mean null.
+
+  @examples[#:eval ev
+(define sales (dataframe [q1 (list 1 2 polars-null)] [q2 (list 10 polars-null polars-null)]))
+(with-columns sales
+  (alias (sum-horizontal "q1" "q2") "total")
+  (alias (mean-horizontal "q1" "q2") "mean")
+  (alias (max-horizontal "q1" "q2" 5) "at-least-5"))
+(select sales
+        (sum-horizontal (all) #:ignore-nulls #f)
+        (alias (min-horizontal '("q1" "q2")) "least"))
+(eval:error (sum-horizontal))
+(eval:error (select sales (mean-horizontal "q1" (lit "x"))))]}
+
+@deftogether[(@defproc[(any-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?]
+              @defproc[(all-horizontal [input (or/c expr-input/c (listof expr-input/c))] ...+)
+                       Expr-ptr?])]{
+  Whether any, or every, input is true in each row (@tt{pl.any_horizontal},
+  @tt{pl.all_horizontal}). Inputs are as for @racket[sum-horizontal]. A null
+  is unknown, as in @racket[or] and @racket[and]: the result is null where it
+  would decide. Either one turns an expression for several columns into a
+  single predicate for @racket[filter].
+
+  @examples[#:eval ev
+(define checks (dataframe [a (list #t #f polars-null)] [b (list polars-null #t #f)]))
+(with-columns checks
+  (alias (any-horizontal "a" "b") "any")
+  (alias (all-horizontal "a" "b") "all"))
+(define scores (dataframe [x '(1 2 3)] [y '(0 5 6)]))
+(filter scores (all-horizontal (> (all) 1)))
+(eval:error (any-horizontal "a" 'b))]}
+
+@defproc[(concat-str [input (or/c expr-input/c (listof expr-input/c))] ...+
+                     [#:separator separator string? ""]
+                     [#:ignore-nulls ignore-nulls boolean? #f])
+         Expr-ptr?]{
+  The inputs of each row as text, joined by @racket[separator]
+  (@tt{pl.concat_str}). Inputs are as for @racket[sum-horizontal], so constant
+  text needs @racket[lit]. A null makes the row null unless
+  @racket[ignore-nulls] skips it.
+
+  @examples[#:eval ev
+(define people
+  (dataframe [given '("Ada" "Alan" "Grace")]
+             [family (list "Lovelace" polars-null "Hopper")]
+             [born '(1815 1912 1906)]))
+(with-columns people
+  (alias (concat-str "given" "family" #:separator " ") "name")
+  (alias (concat-str "given" "family" "born" #:separator " " #:ignore-nulls #t) "card"))
+(select people (concat-str "given" (lit " (") "born" (lit ")")))
+(eval:error (concat-str "given" #:separator 'dash))]}
+
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]
               @defproc[(min [v any/c] ...) any/c]

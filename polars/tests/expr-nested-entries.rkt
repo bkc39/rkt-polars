@@ -6,11 +6,12 @@
            (only-in racket/match match-define)
            (only-in polars/private/expr-core Expr-ptr? col expr-drop expr-drop-count)
            (only-in (submod polars/private/expr internal)
-                    expr-arg-sort/who expr-arr-agg/who expr-arr-contains/who expr-arr-eval/who
-                    expr-arr-get/who expr-arr-join/who expr-arr-len/who expr-arr-max/who
-                    expr-arr-mean/who expr-arr-min/who expr-arr-slice/who expr-arr-sort/who
-                    expr-arr-sum/who expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who
-                    expr-bool-any/who expr-bottom-k/who expr-coalesce/who expr-corr/who
+                    expr-all-horizontal/who expr-any-horizontal/who expr-arg-sort/who
+                    expr-arr-agg/who expr-arr-contains/who expr-arr-eval/who expr-arr-get/who
+                    expr-arr-join/who expr-arr-len/who expr-arr-max/who expr-arr-mean/who
+                    expr-arr-min/who expr-arr-slice/who expr-arr-sort/who expr-arr-sum/who
+                    expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
+                    expr-bottom-k/who expr-coalesce/who expr-concat-str/who expr-corr/who
                     expr-cov/who expr-element/who expr-field/who expr-interpolate/who expr-len/who
                     expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
                     expr-list-contains/who expr-list-diff/who expr-list-eval/who expr-list-get/who
@@ -18,12 +19,13 @@
                     expr-list-mean/who expr-list-median/who expr-list-min/who expr-list-shift/who
                     expr-list-slice/who expr-list-sort/who expr-list-std/who expr-list-sum/who
                     expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
-                    expr-list-var/who expr-mode/who expr-name-prefix-fields/who
+                    expr-list-var/who expr-max-horizontal/who expr-mean-horizontal/who
+                    expr-min-horizontal/who expr-mode/who expr-name-prefix-fields/who
                     expr-name-suffix-fields/who expr-quantile/who expr-rle-id/who expr-rle/who
                     expr-row-count/who expr-struct-field-by-index/who expr-struct-field/who
                     expr-struct-json-encode/who expr-struct-rename-fields/who
-                    expr-struct-with-fields/who expr-top-k/who expr-unique/who
-                    expr-value-counts/who)
+                    expr-struct-with-fields/who expr-sum-horizontal/who expr-top-k/who
+                    expr-unique/who expr-value-counts/who)
            (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
            (only-in polars/private/owned series-drop-count)
@@ -132,6 +134,23 @@
                           (list expr-cov/who x x 1)
                           (list expr-coalesce/who (list x x))
                           (list expr-interpolate/who x 'linear))))
+
+  (test-case "the row-wise entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (define inputs (list x x))
+    (check-releases (list (list expr-sum-horizontal/who inputs #t)
+                          (list expr-mean-horizontal/who inputs #t)
+                          (list expr-min-horizontal/who inputs)
+                          (list expr-max-horizontal/who inputs)
+                          (list expr-any-horizontal/who inputs)
+                          (list expr-all-horizontal/who inputs)
+                          (list expr-concat-str/who inputs "-" #f)))
+    (for ([entry (in-list (list expr-min-horizontal/who expr-any-horizontal/who))])
+      (check-equal? (drops-during expr-drop-count
+                                  (lambda ()
+                                    (check-exn #rx"^test: .*at least one input"
+                                               (lambda () (entry 'test '())))))
+                    0)))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))

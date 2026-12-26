@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require racket/runtime-path
-         (only-in rackunit define-check fail-check with-check-info)
+         (only-in rackunit check-equal? define-check fail-check with-check-info)
          (only-in racket/file file->value)
          (only-in polars/private/bulk series->list)
          (only-in polars/private/generic/clauses dataframe)
@@ -93,6 +93,10 @@
   (unless (equal? (list listed refs) (list expected expected))
     (with-check-info (['series->list listed] ['ref refs] ['expected expected])
       (fail-check))))
+
+(define-check (check-column actual kind values)
+  (check-equal? (dtype actual) kind)
+  (check-equal? (series->list actual) values))
 
 (define (series-shape s)
   (list (dtype s) (series-cells s)))

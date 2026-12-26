@@ -5,6 +5,7 @@ mod aggregation;
 mod array;
 mod core;
 mod division;
+mod horizontal;
 mod list;
 mod meta;
 mod nested;

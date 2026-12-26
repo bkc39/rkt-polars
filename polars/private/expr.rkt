@@ -11,5 +11,6 @@
           expr-dropped expr-dt-convert-time-zone expr-dt-replace-time-zone expr-lit-null
           lazyframe-drop-count lazyframe-dropped lazyframe-explain/who lit-integer/c
           parse-datetime sort-by/c time-unit/c)
-  #:internal-parts (polars/private/expr-array polars/private/expr-list polars/private/expr-ops
-                   polars/private/expr-select polars/private/expr-struct polars/private/lazyframe))
+  #:internal-parts (polars/private/expr-array polars/private/expr-functions polars/private/expr-list
+                   polars/private/expr-ops polars/private/expr-select polars/private/expr-struct
+                   polars/private/lazyframe))
