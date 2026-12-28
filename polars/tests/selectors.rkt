@@ -60,7 +60,9 @@
     (check-picked (cs:date) '("day"))
     (check-picked (cs:time) '("at"))
     (check-picked (cs:string) '("name"))
-    (check-picked (cs:string #:include-categorical #t) '("name" "cat")))
+    (check-picked (cs:string #:include-categorical #t) '("name" "cat"))
+    (check-equal? (expr->string (cs:string #:include-categorical #t))
+                  (expr->string (pl:or (cs:string) (cs:categorical)))))
 
   (test-case "the dtype families"
     (check-picked (cs:integer) (list "id" "small" summer "42"))
@@ -83,6 +85,8 @@
     (check-picked (cs:array (cs:integer) #:width 2) '("pair"))
     (check-picked (cs:array (cs:float)) '())
     (check-picked (cs:array #:width 3) '())
+    (check-picked (cs:list (cs:empty)) '())
+    (check-picked (cs:array (cs:empty)) '())
     (check-exn #rx"^list: .*does not select by dtype" (lambda () (cs:list (cs:by-name "id"))))
     (check-exn #rx"^array: .*does not select by dtype"
                (lambda () (cs:array (cs:starts-with "i")))))
@@ -245,6 +249,8 @@
     (check-trips (cs:array #:width 2) '())
     (check-trips (cs:exclude "id" 'f64 (cs:nested)) '("rider" "start"))
     (check-trips (exclude (cs:numeric) "id") '("km"))
+    (check-picked (exclude (cs:first) "zz") '("id"))
+    (check-picked (exclude (cs:last) "42") '())
     (define sheet (dataframe ["ann\u00e9e" '(1)] ["2024" '(2)] ["q 1" '(3)]))
     (check-equal? (cs:expand-selector sheet (cs:alpha)) '("ann\u00e9e"))
     (check-equal? (cs:expand-selector sheet (cs:alpha #:ascii-only #t)) '())
@@ -265,10 +271,11 @@
                      (lambda () (cs:contains 'a))
                      (lambda () (cs:list "a"))
                      (lambda () (cs:array #:width -1))
+                     (lambda () (cs:array #:width (expt 2 63)))
                      (lambda () (cs:exclude 5))
                      (lambda () (cs:expand-selector everything (col "id")))
                      (lambda () (cs:expand-selector (lazy everything) (cs:all))))]
-          [who '("by-dtype" "by-name" "by-index" "contains" "list" "array" "exclude"
+          [who '("by-dtype" "by-name" "by-index" "contains" "list" "array" "array" "exclude"
                  "expand-selector" "expand-selector")])
       (check-regexp-match (string-append "^" who ": contract violation") (message-of bad)))
     (for ([none (list (lambda () (cs:contains)) (lambda () (cs:exclude)))])

@@ -226,8 +226,8 @@ is never a selector.
 @racket[cs:expand-selector] lists what one picks.
 
 @examples[#:eval ev #:label #f
-(list (cs:selector? (not (cs:starts-with "has_")))
-      (cs:selector? (not (col #rx"^has_"))))
+(~> (cs:starts-with "has_") not cs:selector?)
+(~> (col #rx"^has_") not cs:selector?)
 (cs:expand-selector people (cs:starts-with "has_"))
 (- (cs:boolean) (cs:starts-with "has_"))
 ]
