@@ -5103,8 +5103,7 @@ query
                          [#:nulls-last nulls-last (or/c boolean? (listof boolean?)) #f]
                          [#:maintain-order maintain-order boolean? #f])
          LazyFrame-ptr?]{
-  Appends a sort by the columns @racket[names] to the plan; the fluent
-  @racket[sort] on a lazyframe wraps it. An absent column is reported at
+  Appends a sort by the columns @racket[names] to the plan. An absent column is reported at
   @racket[lazyframe-collect].}
 
 @defproc[(lazyframe-join [left LazyFrame-ptr?]
