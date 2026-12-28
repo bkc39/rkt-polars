@@ -5,6 +5,12 @@ fn new_id() -> u64 {
     (name_map_next_owner() << 32) | 1
 }
 
+/// The ids of an inner map and the one around it.
+fn nested_ids() -> [u64; 2] {
+    let inner = new_id();
+    [inner, inner + 1]
+}
+
 fn frame() -> Vec<Series> {
     let point = [("Xa", 1i64), ("Yb", 2)]
         .map(|(name, v)| Series::new(name.into(), [v]));
@@ -144,8 +150,62 @@ fn a_probe_wants_no_name_it_made_up() {
 }
 
 #[test]
+fn a_probe_ends_at_the_first_stage_to_make_up_a_name() {
+    let id = new_id();
+    let e = built(expr_name_map(&floats(), id));
+    let [pattern, value] = ["^.", "x"].map(str_block);
+    let cut = built(expr_name_replace(
+        &floats(),
+        pattern.as_ptr(),
+        value.as_ptr(),
+        0,
+    ));
+    let again = plan_of(frame()).select([e.clone()]).select([cut]);
+    let both = again.clone().select([e.clone()]);
+    for names in [["Wide", "high"], ["xdiW", "xgih"]] {
+        assert_eq!(lazyframe_probe_names(&both, id), 1);
+        assert_eq!(wanted(id), names);
+        answer(id, &names.map(String::from));
+    }
+    assert_eq!(schema_names(&both).unwrap(), ["Widx", "higx"]);
+
+    let side = |id| {
+        let e = built(expr_name_map(&floats(), id));
+        plan_of(frame()).select([e])
+    };
+    let [left, right] = [new_id(), new_id()];
+    let sides = concat_lf_horizontal(
+        [again, side(left), side(right)],
+        HConcatOptions::default(),
+    )
+    .unwrap();
+    for id in [left, right] {
+        assert_eq!(lazyframe_probe_names(&sides, id), 1);
+        let names = wanted(id);
+        assert_eq!(names, ["Wide", "high"]);
+        answer(id, &names);
+    }
+}
+
+#[test]
+fn a_probe_wants_no_name_an_inner_map_made_up() {
+    let [inner, outer] = nested_ids();
+    let e = built(expr_name_map(&floats(), inner));
+    let [pattern, value] = ["[^a-zA-Z]", ""].map(str_block);
+    let cleaned =
+        built(expr_name_replace(&e, pattern.as_ptr(), value.as_ptr(), 0));
+    let plan = plan_of(frame()).select([built(expr_name_map(&cleaned, outer))]);
+    answer(inner, &["Wide".into()]);
+    assert_eq!(lazyframe_probe_names(&plan, outer), 1);
+    assert_eq!(wanted(outer), ["ediW"]);
+    assert_eq!(lazyframe_probe_names(&plan, inner), 1);
+    assert_eq!(wanted(inner), ["high"]);
+    assert!(wanted(outer).is_empty());
+}
+
+#[test]
 fn a_probe_asks_one_map_and_no_other() {
-    let [inner, outer] = [new_id(), new_id()];
+    let [inner, outer] = nested_ids();
     let e = built(expr_name_map(&floats(), inner));
     let both = plan_of(frame()).select([
         built(expr_name_map(&e, outer)),
@@ -166,7 +226,11 @@ fn a_probe_asks_one_map_and_no_other() {
 #[test]
 fn a_probe_that_fails_says_why_and_ends() {
     let (id, plan) = mapped(floats(), expr_name_map);
-    let missing = plan.select([col("zz")]);
+    let later = plan.select([col("zz")]);
+    assert_eq!(lazyframe_probe_names(&later, id), 1);
+    assert_eq!(wanted(id), ["Wide", "high"]);
+    let missing = plan_of(frame())
+        .select([built(expr_name_map(&floats(), id)), col("zz")]);
     assert_eq!(lazyframe_probe_names(&missing, id), 0);
     let reason = recorded_error().unwrap();
     assert!(reason.contains("zz"), "{reason}");
