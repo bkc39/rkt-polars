@@ -2,7 +2,7 @@
 
 (require racket/contract/base
          (only-in racket/string string-join)
-         (only-in polars/private/c-integer int64/c size/c)
+         (only-in polars/private/c-integer int64/c nonnegative-int64/c)
          (only-in polars/private/column-pattern ->column-pattern column-pattern/c)
          (only-in polars/private/compat-dtype time-zone-name/c)
          (only-in polars/private/expr expr-all expr-drop)
@@ -14,7 +14,7 @@
                   selector-by-name-selector/who selector-datetime-selector/who
                   selector-difference/who selector-dtype-family-selector/who
                   selector-duration-selector/who selector-list-selector/who
-                  selector-matches-selector/who)
+                  selector-matches-selector/who selector-union/who)
          (only-in polars/private/generic/core dataframe?)
          (only-in polars/private/generic/expr-util define-named spliced spliced/c)
          (only-in polars/private/generic/reshape selected-names)
@@ -27,17 +27,13 @@
 
 (define-syntax-parse-rule (define-dtype-selectors [name:id dtype:expr ...] ...)
   (begin
-    (begin
-      (define (name) (as-selector (dtypes-col 'name (list dtype ...))))
-      (provide (contract-out [name (-> selector?)])))
-    ...))
+    (define (name) (as-selector (dtypes-col 'name (list dtype ...)))) ...
+    (provide (contract-out [name (-> selector?)] ...))))
 
 (define-syntax-parse-rule (define-family-selectors name:id ...)
   (begin
-    (begin
-      (define (name) (selector-dtype-family-selector/who 'name (symbol->string 'name)))
-      (provide (contract-out (rename name name (-> selector?)))))
-    ...))
+    (define (name) (selector-dtype-family-selector/who 'name (symbol->string 'name))) ...
+    (provide (contract-out (rename name name (-> selector?)) ...))))
 
 (define-dtype-selectors
   [binary 'binary]
@@ -56,7 +52,7 @@
   [empty (-> selector?)]
   [string (->* () (#:include-categorical boolean?) selector?)]
   (rename list-columns list (->* () ((or/c #f selector?)) selector?))
-  [array (->* () ((or/c #f selector?) #:width (or/c #f size/c)) selector?)]
+  [array (->* () ((or/c #f selector?) #:width (or/c #f nonnegative-int64/c)) selector?)]
   [datetime (->* ()
                  (#:time-unit time-units/c
                   #:time-zone (or/c zone-choice/c (listof zone-choice/c)))
@@ -78,13 +74,16 @@
   [expand-selector (-> dataframe? selector? (listof string?))]))
 
 (define (all) (as-selector (expr-all)))
-(define (empty) (by-name))
+(define (empty) (by-dtype))
 
 (define (by-dtype . dtypes)
   (as-selector (dtypes-col 'by-dtype dtypes)))
 
 (define (string #:include-categorical [include-categorical #f])
-  (as-selector (dtypes-col 'string (if include-categorical '(string categorical) '(string)))))
+  (define strings (as-selector (dtypes-col 'string '(string))))
+  (if include-categorical
+      (selector-union/who 'string strings (categorical))
+      strings))
 
 (define-named (list-columns list [inner #f])
   (selector-list-selector/who 'list inner))

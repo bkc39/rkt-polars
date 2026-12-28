@@ -212,7 +212,7 @@ is never a selector.
              [has_tattoos '(#t #f)]
              [is_alive '(#t #t)]))
 (select people (not (cs:starts-with "has_")))
-(select people (name-prefix (not (col #rx"^has_")) "not_"))
+(select people (~> (col #rx"^has_") not (name-prefix "not_")))
 ]
 
 @subsubsection[#:tag "expressions-debugging-selectors"]{Debugging selectors}
@@ -221,8 +221,8 @@ is never a selector.
 @racket[cs:expand-selector] lists what one picks.
 
 @examples[#:eval ev #:label #f
-(list (cs:selector? (not (cs:starts-with "has_")))
-      (cs:selector? (not (col #rx"^has_"))))
+(~> (cs:starts-with "has_") not cs:selector?)
+(~> (col #rx"^has_") not cs:selector?)
 (cs:expand-selector people (cs:starts-with "has_"))
 (- (cs:boolean) (cs:starts-with "has_"))
 ]

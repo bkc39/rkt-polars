@@ -87,14 +87,14 @@
      (values result (and (not (ok? result)) (last-error-message))))))
 
 ;; Runs the thunk again each time it lacks a name-map procedure's answers, with
-;; them given; `probe` has the maps want every name at once.
+;; them given; `probe` has that map want every name at once.
 (define (call/answered thunk ok? probe)
   (define-values (result reason id wanted)
     (call-as-atomic
      (lambda ()
        (define-values (result reason) (call/reason thunk ok?))
        (define id (and reason (unanswered-map reason)))
-       (when id (probe))
+       (when id (probe id))
        (values result reason id (if id (take-wanted-names id) '())))))
   (cond
     [(null? wanted) (values result reason)]

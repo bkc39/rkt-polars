@@ -320,11 +320,10 @@
     [(list (? dtype-spec? dtypes) ...) (dtypes-col 'col dtypes)]
     [names (expr-cols/who 'col (map ->column-pattern names))]))
 
-(define col-spec/c
-  (column-spec-contract '(or/c string? regexp? dtype-spec?)
-                        (lambda (v) (or (string? v) (regexp? v) (dtype-spec? v)))))
-
-(define column-spec/c (and/c datetime-zone/c col-spec/c))
+(define column-spec/c
+  (and/c datetime-zone/c
+         (column-spec-contract '(or/c string? regexp? dtype-spec?)
+                               (lambda (v) (or (string? v) (regexp? v) (dtype-spec? v))))))
 
 (define (unmixed-specs? specs)
   (or (andmap dtype-spec? specs)

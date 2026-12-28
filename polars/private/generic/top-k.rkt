@@ -39,7 +39,8 @@
                        [bottom-k top-k/c]))
 
 (define ((first-rows who k by descending) plan)
-  (with-release ([sorted (lazyframe-sort-by/who who plan (->keys by) descending #t #f)
+  (with-release ([sorted (lazyframe-sort-by/who who plan (->keys by)
+                                                #:descending descending #:nulls-last #t)
                          lazyframe-drop])
     (lazyframe-head sorted k)))
 

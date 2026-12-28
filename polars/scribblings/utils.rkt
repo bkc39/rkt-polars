@@ -27,7 +27,7 @@
 
 (require scribble/manual
          scribble/example
-         (for-syntax racket/base)
+         (for-syntax racket/base (only-in threading ~>))
          (only-in racket/contract/base -> contract-out list/c or/c)
          (only-in racket/file delete-directory/files file->lines make-temporary-directory)
          (only-in racket/list append-map take take-right)
@@ -118,8 +118,10 @@
 ;; `defproc` of a polars/selectors export written under the manual's cs:
 ;; prefix, filed under the exported name so that references link to it.
 (define-syntax-parse-rule (defselector (prefixed:id . args) . rest)
-  #:with exported (let ([name (symbol->string (syntax-e #'prefixed))])
-                    (datum->syntax #f (string->symbol (regexp-replace #rx"^cs:" name ""))))
+  #:with exported (datum->syntax #f (~> (syntax-e #'prefixed)
+                                        symbol->string
+                                        (regexp-replace #rx"^cs:" _ "")
+                                        string->symbol))
   (defproc #:id [prefixed (quote-syntax exported)] (prefixed . args) . rest))
 
 (define command/c
