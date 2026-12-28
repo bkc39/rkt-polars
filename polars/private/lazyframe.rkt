@@ -49,12 +49,12 @@
   #:wrap (allocator dataframe-drop))
 
 (define-compat lazyframe-probe-names
-  (_fun _LazyFrame-ptr -> _uint8))
+  (_fun _LazyFrame-ptr _uint64 -> _uint8))
 
 (define (lazyframe-collect/who who lf)
   (call/foreign-error who
                       (lambda () (lazyframe-collect/raw lf))
-                      #:probe (lambda () (lazyframe-probe-names lf))))
+                      #:probe (lambda (id) (lazyframe-probe-names lf id))))
 
 (define (lazyframe-collect lf)
   (lazyframe-collect/who 'lazyframe-collect lf))

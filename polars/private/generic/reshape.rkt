@@ -193,14 +193,12 @@
      (wrap-lazyframe (lazyframe-with-columns d (specs->exprs 'with-columns d specs)))]
     [else (error 'with-columns "expected a dataframe or lazyframe, got ~v" d)]))
 
-;; The names of the columns `selector` picks from `d`, in schema order.
 (define (selected-names who d selector)
-  (define plan (lambda (lf) (lazyframe-select lf (list selector))))
+  (define (plan lf) (lazyframe-select lf (list selector)))
   (with-release ([picked (collect-plan/who who d plan) dataframe-drop])
     (dataframe-column-names picked)))
 
-;; The names in `columns`, one or a list of names and selectors, once each
-;; where a selector may repeat one.
+;; A selector may repeat a name; a repeated plain name stays an error.
 (define (->column-names who d columns)
   (define specs (if (list? columns) columns (list columns)))
   (define (spec->names spec)

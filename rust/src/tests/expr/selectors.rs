@@ -144,13 +144,15 @@ fn multi_column_recognises_expanding_leaves() {
     let dt = expr_dtype_col(dtype(CompatDTypeTag::Int32));
     let alias = str_block("z");
     let over_wild = expr_alias_v2(wild, alias.as_ptr());
+    let first = selector_by_index([0].as_ptr(), 1, 1);
     assert_eq!(expr_multi_column(plain), 0);
     assert_eq!(expr_multi_column(re), 1);
     assert_eq!(expr_multi_column(wild), 1);
     assert_eq!(expr_multi_column(dt), 1);
     assert_eq!(expr_multi_column(over_wild), 1);
+    assert_eq!(expr_multi_column(first), 1);
     assert_eq!(expr_multi_column(ptr::null()), 0);
-    for e in [plain, re, wild, dt, over_wild] {
+    for e in [plain, re, wild, dt, over_wild, first] {
         expr_drop(e);
     }
 }

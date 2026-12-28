@@ -437,7 +437,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
   and `expr_list_to_array`), the renames
   (`expr_name_{prefix,suffix,replace,to_lowercase,to_uppercase,map,map_fields}`,
-  `expr_named_as`, `name_map_next_id`, `name_map_take_dropped`,
+  `expr_named_as`, `name_map_next_owner`, `name_map_take_dropped`,
   `name_map_answer`, `name_map_take_wanted`, `lazyframe_probe_names`),
   the struct namespace (`expr_struct_field`,
   `expr_struct_field_by_index`, `expr_struct_rename_fields`,
@@ -1679,8 +1679,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`reason.rkt`), under every `call/foreign-error`, takes the names the map
   wants, asks the procedure (`name-maps.rkt`) and runs the thunk again; so a
   thunk given to `call/foreign-error` must be safe to run twice.
-  `lazyframe_probe_names` first has every map of the plan want all its names.
-  A procedure is dropped once Polars reports its map dropped.
+  `lazyframe_probe_names` first has that map want all its names; the others
+  want none, as they may see a made-up one. The first answer to a name is kept,
+  whichever query asked. Each place owns its maps. A procedure is let go at the
+  next `name-map` after Polars drops its map, and never if it refers to the
+  expression or plan that holds the map.
 - `(/ e)` divides 1 by `e`, so Polars would name it after the literal;
   `expr_named_as` gives it `e`'s name with the renamings `e` carries.
 - `value-counts`, `rle`, `rle-id`, `str-extract-groups` and `list->struct`

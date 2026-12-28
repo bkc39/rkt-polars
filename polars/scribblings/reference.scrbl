@@ -207,8 +207,8 @@ signature below spells out.
               @defproc[(multi-column-expr? [v any/c]) boolean?])]{
   @racket[(all)] is every column (@tt{pl.all()}); inside @racket[agg] it is
   every column that is not a group key. @racket[exclude] removes columns
-  from a multi-column expression --- @racket[(all)], or a dtype or regexp
-  @racket[col], or any expression built over one --- by name, by regexp or
+  from a multi-column expression --- @racket[(all)], a dtype or regexp
+  @racket[col], a selector, or any expression built over one --- by name, by regexp or
   by dtype (@tt{.exclude}), each read as @racket[col] reads it, so a name of
   the form @tt{^...$} is a Polars regex; names and dtypes do not mix, and
   @racket[cs:exclude] takes both. A name the frame does not have is
@@ -2221,7 +2221,8 @@ stations
   plain text, and a regexp is refused.
 
   @racket[rename] runs when a query first needs the names, once for each, and
-  is remembered; what it raises is the query's error.
+  is remembered; what it raises is the query's error. Queries that run at the
+  same time may each ask for a name, and all of them use the first answer.
 
   @examples[#:eval ev
 (define sizes
@@ -2232,7 +2233,7 @@ stations
 (select sizes (name-replace (cs:float) #rx"(.)i" "${1}y"))
 (select sizes (name-replace (cs:float) "t" "T" #:literal #t))
 (select sizes (name-map (all) (lambda (name) (substring name 0 1))))
-(select sizes (name-keep (alias (+ (col "width") (col "height")) "sum")))
+(select sizes (~> (col "width") (+ (col "height")) (alias "sum") name-keep))
 (eval:error (name-prefix (cs:float) 'in_))
 (eval:error (select sizes (name-map "width" string-length)))]}
 
@@ -4629,7 +4630,7 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 
 @deftogether[(@defselector[(cs:list [inner (or/c #f cs:selector?) #f]) cs:selector?]
               @defselector[(cs:array [inner (or/c #f cs:selector?) #f]
-                                     [#:width width (or/c #f size/c) #f])
+                                     [#:width width (or/c #f nonnegative-int64/c) #f])
                            cs:selector?])]{
   The List or Array columns, only those whose elements have a dtype
   @racket[inner] picks, and only Arrays of @racket[width], when given.
