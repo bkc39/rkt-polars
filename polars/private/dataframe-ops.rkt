@@ -182,12 +182,22 @@
   #:c-id dataframe_unpivot_v2
   #:wrap (allocator dataframe-drop))
 
+(define-compat dataframe-unpivot-only/raw
+  (_fun _DataFrame-ptr _str-list _str-list -> _DataFrame-ptr/null)
+  #:c-id dataframe_unpivot_only
+  #:wrap (allocator dataframe-drop))
+
+;; `on` is #f for every column outside `index`.
 (define (unpivot-frame who df on index)
-  (call/foreign-error who (lambda () (dataframe-unpivot/raw df on index))
+  (call/foreign-error who
+                      (lambda ()
+                        (if on
+                            (dataframe-unpivot-only/raw df on index)
+                            (dataframe-unpivot/raw df '() index)))
                       "cannot unpivot the dataframe"))
 
 (define (dataframe-unpivot df #:on on #:index index)
-  (unpivot-frame 'dataframe-unpivot df on index))
+  (unpivot-frame 'dataframe-unpivot df (and (pair? on) on) index))
 
 (module+ internal
   (provide dataframe-join dataframe-join-asof dataframe-join-asof/who dataframe-join/who

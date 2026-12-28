@@ -198,13 +198,16 @@
   (with-release ([picked (collect-plan/who who d plan) dataframe-drop])
     (dataframe-column-names picked)))
 
-;; A selector may repeat a name; a repeated plain name stays an error.
+;; A selector may repeat a name; a repeated plain name stays repeated, an error.
 (define (->column-names who d columns)
   (define specs (if (list? columns) columns (list columns)))
   (define (spec->names spec)
     (if (selector? spec) (selected-names who d spec) (list (utf-8-name->string spec))))
-  (define names (append-map spec->names specs))
-  (if (ormap selector? specs) (remove-duplicates names) names))
+  (define names (remove-duplicates (append-map spec->names specs)))
+  (define plain (map utf-8-name->string (filter-not selector? specs)))
+  (match (check-duplicates plain)
+    [#f names]
+    [repeated (append names (list repeated))]))
 
 (define (drop x arg)
   (cond
@@ -232,7 +235,8 @@
                                (->column-names 'pivot d values) agg)))
 
 (define (unpivot d #:on on #:index index)
-  (wrap-dataframe (unpivot-frame 'unpivot d (->column-names 'unpivot d on)
+  (wrap-dataframe (unpivot-frame 'unpivot d
+                                 (and (not (null? on)) (->column-names 'unpivot d on))
                                  (->column-names 'unpivot d index))))
 
 ;; --- group-by / agg: the deferred, threading-compatible group handle --------

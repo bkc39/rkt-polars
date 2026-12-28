@@ -921,8 +921,8 @@ by-quarter
   Melts @racket[d] long (@tt{df.unpivot}): each @racket[on] column becomes
   rows of a @racket["variable"] and a @racket["value"] column beside the
   @racket[index] columns; @racket[#:on '()] takes every column outside
-  @racket[index], as Python's @tt{on=None}. A column @racket[d] lacks raises
-  with Polars' reason.
+  @racket[index], as Python's @tt{on=None}, and a selector that matches no
+  column takes none. A column @racket[d] lacks raises with Polars' reason.
 
   @examples[#:eval ev
 (unpivot by-quarter #:on '("q1" "q2") #:index '("store"))
