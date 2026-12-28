@@ -1738,7 +1738,8 @@ stations
   @tt{d}, @tt{h}, @tt{m} (minutes), @tt{s}, @tt{ms}, @tt{us} and @tt{ns}, such as
   @racket["1mo"] or @racket["1h30m"]. For an integer index the unit is @tt{i}, as
   in @racket["10i"]. @racket[every] is more than zero, and @racket[period] is not
-  negative.
+  negative. @racket[every] is in months, weeks, days or shorter units, not a mix:
+  @racket["36h"], not @racket["1d12h"].
 
   The index is a date, a datetime or a 32- or 64-bit signed integer. It is sorted,
   within each group if there are keys, and has no nulls. With @racket[group-by],
@@ -1746,10 +1747,11 @@ stations
 
   @racket[offset] moves every window, and @racket[closed] says which ends belong to
   it. The first window starts at a multiple of @racket[every]; with
-  @racket[start-by] it starts at the first row, or at the weekday before it.
+  @racket[start-by] it starts at the first row, whatever the @racket[offset], or at
+  the weekday before it.
   @racket[label] is the index of a group in the result: the start of its window,
   the end, or its first row. @racket[include-boundaries] adds the start and the end
-  as @tt{_lower_boundary} and @tt{_upper_boundary}, unless @racket[d] has no rows.
+  as @tt{_lower_boundary} and @tt{_upper_boundary}.
 
   @examples[#:eval ev
 (define till
