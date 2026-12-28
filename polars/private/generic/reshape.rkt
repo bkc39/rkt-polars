@@ -3,8 +3,10 @@
 (require racket/match
          syntax/parse/define
          (only-in racket/contract/base
-                  -> ->* ->i any/c contract-out flat-contract-predicate flat-named-contract listof
-                  none/c or/c unsupplied-arg?)
+                  -> ->* ->i any/c contract-name contract-out flat-contract-predicate
+                  flat-named-contract get/build-late-neg-projection listof none/c or/c
+                  unsupplied-arg?)
+         (only-in racket/contract/combinator make-flat-contract)
          (prefix-in base: racket/base)
          (except-in racket/list drop)
          (only-in racket/list [drop list-drop])
@@ -45,7 +47,9 @@
           [drop (->i ([x (or/c dataframe? list?)]
                       [arg (x) (if (dataframe? x) column-names/c any/c)])
                      [result any/c])]
-          [pivot (->* (dataframe? #:on column-names/c #:index column-names/c #:values column-names/c)
+          [pivot (->* (dataframe? #:on column-names/c
+                                  #:index column-names/c
+                                  #:values column-names/c)
                       (#:agg (or/c #f 'none 'first 'sum 'min 'max 'mean 'count))
                       dataframe?)]
           [unpivot (-> dataframe? #:on column-names/c #:index column-names/c dataframe?)]
@@ -62,8 +66,19 @@
           [explain (explain/c lazyframe?)]))
 
 (define column-names/c
-  (flat-named-contract 'column-names/c
-                       (or/c utf-8-name/c selector? (listof (or/c utf-8-name/c selector?)))))
+  (let* ([one/c (or/c utf-8-name/c selector?)]
+         [many/c (listof one/c)]
+         [either/c (or/c one/c many/c)]
+         [one-projection (get/build-late-neg-projection one/c)]
+         [many-projection (get/build-late-neg-projection many/c)])
+    (make-flat-contract
+     #:name (contract-name either/c)
+     #:first-order (flat-contract-predicate either/c)
+     #:late-neg-projection
+     (lambda (blame)
+       (define check-one (one-projection blame))
+       (define check-many (many-projection blame))
+       (lambda (v party) ((if (list? v) check-many check-one) v party))))))
 
 (define column-only/c (flat-named-contract 'column-only/c none/c))
 
