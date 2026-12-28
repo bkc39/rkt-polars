@@ -2194,6 +2194,44 @@ stations
     (select (alias (col "a") "a\u0000b"))
     column-names)]}
 
+@deftogether[(@defproc[(name-prefix [e col-expr/c] [prefix string?]) Expr-ptr?]
+              @defproc[(name-suffix [e col-expr/c] [suffix string?]) Expr-ptr?]
+              @defproc[(name-to-lowercase [e col-expr/c]) Expr-ptr?]
+              @defproc[(name-to-uppercase [e col-expr/c]) Expr-ptr?]
+              @defproc[(name-replace [e col-expr/c]
+                                     [pattern (or/c string? regexp?)]
+                                     [value string?]
+                                     [#:literal literal boolean? #f])
+                       Expr-ptr?]
+              @defproc[(name-map [e col-expr/c] [rename (-> string? string?)]) Expr-ptr?]
+              @defproc[(name-keep [e col-expr/c]) Expr-ptr?])]{
+  @racket[e] with every column it gives renamed (@tt{.name.prefix},
+  @tt{.name.suffix}, @tt{.name.to_lowercase}, @tt{.name.to_uppercase},
+  @tt{.name.replace}, @tt{.name.map}), where @racket[alias] names one column.
+  @racket[name-keep] undoes an @racket[alias] or a renaming: the name is that
+  of the first column @racket[e] reads (@tt{.name.keep}).
+
+  @racket[name-replace] replaces every match of @racket[pattern], a string in
+  Polars' regular expression syntax or a Racket regexp, and @racket[value] may
+  name a group of it, as in @racket["${1}"]. With @racket[literal] both are
+  plain text, and a regexp is refused.
+
+  @racket[rename] runs when a query first needs the names, once for each, and
+  is remembered; what it raises is the query's error.
+
+  @examples[#:eval ev
+(define sizes
+  (dataframe [name '("Ada" "Bo")] ["width" '(1.5 2.5)] ["height" '(4.0 5.0)]))
+(select sizes (name-prefix (cs:float) "in_"))
+(select sizes (~> (col "width" "height") (* 2) (name-suffix "*2")))
+(select sizes (name-to-uppercase (all)))
+(select sizes (name-replace (cs:float) #rx"(.)i" "${1}y"))
+(select sizes (name-replace (cs:float) "t" "T" #:literal #t))
+(select sizes (name-map (all) (lambda (name) (substring name 0 1))))
+(select sizes (name-keep (alias (+ (col "width") (col "height")) "sum")))
+(eval:error (name-prefix (cs:float) 'in_))
+(eval:error (select sizes (name-map "width" string-length)))]}
+
 @defproc[(quantile [x (or/c series? string? Expr-ptr?)]
                    [q (or/c (real-in 0 1) (listof (real-in 0 1)) Expr-ptr?)]
                    [#:interpolation interpolation
@@ -3344,9 +3382,13 @@ column of a frame that holds only that series.
 (eval:error (select people (field "age")))]}
 
 @deftogether[(@defproc[(name-prefix-fields [x col-expr/c] [prefix string?]) Expr-ptr?]
-              @defproc[(name-suffix-fields [x col-expr/c] [suffix string?]) Expr-ptr?])]{
+              @defproc[(name-suffix-fields [x col-expr/c] [suffix string?]) Expr-ptr?]
+              @defproc[(name-map-fields [x col-expr/c] [rename (-> string? string?)])
+                       Expr-ptr?])]{
   The struct with @racket[prefix] before, or @racket[suffix] after, each of its
-  own field names (@tt{.name.prefix_fields}, @tt{.name.suffix_fields}). The
+  own field names (@tt{.name.prefix_fields}, @tt{.name.suffix_fields}), or with
+  @racket[rename] applied to each, as in @racket[name-map]
+  (@tt{.name.map_fields}). The
   column keeps its name, and nested structs their fields'. Before
   @racket[struct-unnest], it keeps the fields from clashing with the columns
   beside them.
@@ -3354,6 +3396,7 @@ column of a frame that holds only that series.
   @examples[#:eval ev
 (select people (name-prefix-fields "person" "p_"))
 (select people (struct-unnest (name-suffix-fields "person" "_1")))
+(select people (name-map-fields "person" string-upcase))
 (eval:error (name-prefix-fields "person" 'p_))]}
 
 @subsection[#:tag "fluent-shadowing"]{Shadowed bindings}

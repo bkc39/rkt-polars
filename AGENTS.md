@@ -192,7 +192,8 @@ roughly daily, not on each merge.
      (membership, gathers, sorts, slices), `expr-list.rkt` (the `list-`
      namespace and `element`), `expr-array.rkt` (the `arr-` namespace),
      `expr-struct.rkt` (the `struct-` namespace), `expr-selectors.rkt`
-     (the selectors and their set operations), `expr-str.rkt`,
+     (the selectors and their set operations), `expr-names.rkt` (the
+     renames; `name-maps.rkt` keeps their procedures), `expr-str.rkt`,
      `expr-dt.rkt` and `lazyframe.rkt` (plans);
    - `dtype-spelling.rkt`, the dtype spellings `series #:dtype` and `cast`
      take (`dtype-spec?`, `flat-dtype-spec?`, `nested-dtype-spec?`,
@@ -436,6 +437,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
   and `expr_list_to_array`), the renames
   (`expr_name_{prefix,suffix,replace,to_lowercase,to_uppercase,map,map_fields}`,
+  `expr_named_as`, `name_map_next_id`, `name_map_take_dropped`,
   `name_map_answer`, `name_map_take_wanted`, `lazyframe_probe_names`),
   the struct namespace (`expr_struct_field`,
   `expr_struct_field_by_index`, `expr_struct_rename_fields`,
@@ -1666,10 +1668,20 @@ it. Racket side: `define-compat` with `#:c-id`.
   outside of struct context" is respelled "`field` called outside of
   struct-with-fields" (`reason.rkt`), under every verb. `name-prefix-fields`
   and `name-suffix-fields` rename a struct's top-level fields and keep the
-  column's name; they live with the struct functions until #51 opens a
-  `name-` section. Around a `struct-with-fields` nested in another,
+  column's name. Around a `struct-with-fields` nested in another,
   `name-prefix-fields` leaves the inner `field` unresolved, "field not found",
   as in Python (`with-fields-nested-prefix-raises`).
+- A `name-map` procedure (#51) never runs inside a foreign call: on Racket CS
+  an escape, a blocked thread or a full pipe there aborts the process. The
+  Rust map holds answers only. A query that meets an unanswered name fails
+  with "name map #<id> has no answer for", and `call/answered`
+  (`reason.rkt`), under every `call/foreign-error`, takes the names the map
+  wants, asks the procedure (`name-maps.rkt`) and runs the thunk again; so a
+  thunk given to `call/foreign-error` must be safe to run twice.
+  `lazyframe_probe_names` first has every map of the plan want all its names.
+  A procedure is dropped once Polars reports its map dropped.
+- `(/ e)` divides 1 by `e`, so Polars would name it after the literal;
+  `expr_named_as` gives it `e`'s name with the renamings `e` carries.
 - `value-counts`, `rle`, `rle-id`, `str-extract-groups` and `list->struct`
   (#420): reference entries and `struct-results-expected.rktd`. Deviations:
   `list->struct` resolves its names in Racket, so a repeated name from the

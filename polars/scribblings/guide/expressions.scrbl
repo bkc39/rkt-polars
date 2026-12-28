@@ -137,26 +137,21 @@ expressions over the same column collide.
 
 @subsubsection[#:tag "expressions-prefix-suffix"]{Prefixing and suffixing column names}
 
-API gap: no @tt{name.prefix} / @tt{name.suffix} (#51). Alias each column,
-taking the names from the frame.
+@racket[name-prefix] and @racket[name-suffix] rename every column an
+expression expands to.
 
 @examples[#:eval ev #:label #f
 (select df
-        (for/list ([name (column-names df)]
-                   #:when (regexp-match? #rx"^year_" name))
-          (~> (col name) (/ eur-usd-rate) (alias (string-append "in_eur_" name))))
-        (for/list ([name '("day_high" "day_low")])
-          (~> (col name) (/ gbp-usd-rate) (alias (string-append name "_gbp")))))
+        (~> (col #rx"^year_") (/ eur-usd-rate) (name-prefix "in_eur_"))
+        (~> (col "day_high" "day_low") (/ gbp-usd-rate) (name-suffix "_gbp")))
 ]
 
 @subsubsection[#:tag "expressions-name-map"]{Dynamic name replacement}
 
-API gap: no @tt{name.map}; the same loop applies any Racket function to the
-names.
+@racket[name-map] applies any Racket procedure to the names.
 
 @examples[#:eval ev #:label #f
-(select df (for/list ([name (column-names df)])
-             (alias (col name) (string-upcase name))))
+(select df (name-map (all) string-upcase))
 ]
 
 @subsection[#:tag "expressions-generating"]{Programmatically generating expressions}
@@ -217,7 +212,7 @@ is never a selector.
              [has_tattoos '(#t #f)]
              [is_alive '(#t #t)]))
 (select people (not (cs:starts-with "has_")))
-(select people (not (col #rx"^has_")))
+(select people (name-prefix (not (col #rx"^has_")) "not_"))
 ]
 
 @subsubsection[#:tag "expressions-debugging-selectors"]{Debugging selectors}

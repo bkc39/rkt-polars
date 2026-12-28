@@ -64,11 +64,8 @@ Expressions such as @racket[(col "weight")] describe a computation; a context
             (~> (col "weight") (/ (pow (col "height") 2)) (alias "bmi"))))
 (~> df
     (select "name"
-            (~> (col "weight") (* 0.95) (round #:decimals 2) (alias "weight-5%"))
-            (~> (col "height") (* 0.95) (round #:decimals 2) (alias "height-5%"))))
+            (~> (col "weight" "height") (* 0.95) (round #:decimals 2) (name-suffix "-5%"))))
 ]
-
-API gaps: no multi-column @tt{col("weight", "height")}; no @tt{name.suffix}.
 
 @subsection[#:tag "gs-with-columns"]{with-columns}
 
@@ -116,12 +113,10 @@ row order differs from the Python pair.
     (select (exclude (all) "birthdate"))
     (group-by "decade")
     (agg (col "name")
-         (~> (col "weight") mean (round #:decimals 2) (alias "avg_weight"))
-         (~> (col "height") mean (round #:decimals 2) (alias "avg_height"))))
+         (~> (col "weight" "height") mean (round #:decimals 2) (name-prefix "avg_"))))
 ]
 
-API gaps: no @tt{maintain_order} (#116), so row order differs from Python's;
-no @tt{name.prefix} (#51).
+API gap: no @tt{maintain_order} (#116), so row order differs from Python's.
 
 @section[#:tag "gs-combining"]{Combining dataframes}
 

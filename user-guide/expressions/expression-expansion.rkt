@@ -75,19 +75,12 @@
          (~> (col "price") (/ gbp-usd-rate) (alias "price (GBP)"))
          (~> (col "price") (/ eur-usd-rate) (alias "price (EUR)"))))
 
-;; API gap: no name.prefix / name.suffix (#51); alias each column.
 (displayln
  (select df
-         (for/list ([name (column-names df)]
-                    #:when (regexp-match? #rx"^year_" name))
-           (~> (col name) (/ eur-usd-rate) (alias (string-append "in_eur_" name))))
-         (for/list ([name '("day_high" "day_low")])
-           (~> (col name) (/ gbp-usd-rate) (alias (string-append name "_gbp"))))))
+         (~> (col #rx"^year_") (/ eur-usd-rate) (name-prefix "in_eur_"))
+         (~> (col "day_high" "day_low") (/ gbp-usd-rate) (name-suffix "_gbp"))))
 
-;; API gap: no name.map.
-(displayln
- (select df (for/list ([name (column-names df)])
-              (alias (col name) (string-upcase name)))))
+(displayln (select df (name-map (all) string-upcase)))
 
 ;; --- programmatically generating expressions -----------------------------
 (define (amplitude-expressions time-periods)
@@ -110,8 +103,7 @@
              [is_alive '(#t #t)]))
 
 ;; `not` of a selector is every other column; `not` of a col negates values.
-;; API gap: no name.prefix, so the negated columns keep their names.
-(displayln (select people (not (col #rx"^has_"))))
+(displayln (select people (name-prefix (not (col #rx"^has_")) "not_")))
 
 (displayln (cs:selector? (not (col #rx"^has_"))))
 (displayln (cs:expand-selector people (cs:starts-with "has_")))

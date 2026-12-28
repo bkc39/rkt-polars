@@ -21,16 +21,19 @@
                     expr-list-slice/who expr-list-sort/who expr-list-std/who expr-list-sum/who
                     expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
                     expr-list-var/who expr-max-horizontal/who expr-mean-horizontal/who
-                    expr-min-horizontal/who expr-mode/who expr-name-prefix-fields/who
-                    expr-name-suffix-fields/who expr-qcut-uniform/who expr-qcut/who
-                    expr-quantile/who expr-replace-strict/who expr-replace/who expr-rle-id/who
-                    expr-rle/who expr-row-count/who expr-struct-field-by-index/who
-                    expr-struct-field/who expr-struct-json-encode/who
-                    expr-struct-rename-fields/who expr-struct-with-fields/who
-                    expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who
-                    selector-array/who selector-by-index/who selector-by-name/who
-                    selector-combine/who selector-datetime/who selector-dtype-family/who
-                    selector-duration/who selector-list/who selector-matches/who)
+                    expr-min-horizontal/who expr-mode/who expr-name-map-fields-with/who
+                    expr-name-map-with/who expr-name-prefix-fields/who expr-name-prefix/who
+                    expr-name-replace/who expr-name-suffix-fields/who expr-name-suffix/who
+                    expr-name-to-lowercase/who expr-name-to-uppercase/who expr-named-as/who
+                    expr-qcut-uniform/who expr-qcut/who expr-quantile/who expr-replace-strict/who
+                    expr-replace/who expr-rle-id/who expr-rle/who expr-row-count/who
+                    expr-struct-field-by-index/who expr-struct-field/who
+                    expr-struct-json-encode/who expr-struct-rename-fields/who
+                    expr-struct-with-fields/who expr-sum-horizontal/who expr-top-k/who
+                    expr-unique/who expr-value-counts/who selector-array/who selector-by-index/who
+                    selector-by-name/who selector-combine/who selector-datetime/who
+                    selector-dtype-family/who selector-duration/who selector-list/who
+                    selector-matches/who)
            (only-in (submod polars/private/expr-core internal)
                     expr-cols/who expr-dtype-cols/who expr-exclude-selector/who expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
@@ -185,6 +188,17 @@
                           (list expr-cut/who x '() '() #t #t)
                           (list expr-qcut/who x '(1/2) '() #f #t #f)
                           (list expr-qcut-uniform/who x 4 '() #f #f #t))))
+
+  (test-case "the naming entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases (list (list expr-name-prefix/who x "a_")
+                          (list expr-name-suffix/who x "_b")
+                          (list expr-name-replace/who x "^x" "y" #f)
+                          (list expr-name-to-lowercase/who x)
+                          (list expr-name-to-uppercase/who x)
+                          (list expr-name-map-with/who x values)
+                          (list expr-name-map-fields-with/who x values)
+                          (list expr-named-as/who x (col "y")))))
 
   (test-case "the selector entries release a result once, and nothing when refused"
     (define a (col 'i64))

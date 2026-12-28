@@ -215,8 +215,7 @@ Group keys may be expressions. A bare @racket[(col "name")] inside
     (group-by decade (alias (< (col "height") 1.7) "short?"))
     (agg (len)
          (~> (col "height") max (alias "tallest"))
-         (~> (col "weight") mean (alias "avg_weight"))
-         (~> (col "height") mean (alias "avg_height"))))
+         (~> (col "weight" "height") mean (name-prefix "avg_"))))
 ]
 
 An aggregation followed by @racket[over] is computed per group but broadcast
@@ -228,25 +227,21 @@ than @racket[agg]; the keys are whatever @racket[group-by] takes.
     (with-columns (~> (col "height") mean (over decade) (alias "decade_avg_height"))))
 ]
 
-API gaps: no multi-name @tt{col("weight", "height")}; no @tt{name.prefix}.
-
 @subsection{Expression expansion}
 
 An expression over a multi-column @racket[col] expands to one expression
 per matched column. @racket[(col 'float64)] is every @racket['float64]
-column (@tt{pl.col(pl.Float64)}), and the outputs keep the matched names.
+column (@tt{pl.col(pl.Float64)}), and @racket[name-suffix] tells the outputs
+from the columns they came from.
 
 @examples[#:eval ev #:label #f
-(define expr (* (col 'float64) 1.1))
+(define expr (~> (col 'float64) (* 1.1) (name-suffix "*1.1")))
 (select df expr)
 (define df2
   (dataframe [ints '(1 2 3 4)]
              [letters '("A" "B" "C" "D")]))
 (select df2 expr)
 ]
-
-API gap: no @tt{name.suffix}, so the expanded columns cannot be renamed
-@tt{weight*1.1} / @tt{height*1.1}; they keep the matched names.
 
 @section[#:tag "concepts-lazy-api"]{Lazy API}
 

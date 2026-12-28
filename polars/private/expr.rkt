@@ -12,6 +12,6 @@
           lazyframe-drop-count lazyframe-dropped lazyframe-explain/who lit-integer/c
           parse-datetime selector? sort-by/c time-unit/c)
   #:internal-parts (polars/private/expr-array polars/private/expr-functions polars/private/expr-list
-                   polars/private/expr-ops polars/private/expr-select
+                   polars/private/expr-names polars/private/expr-ops polars/private/expr-select
                    polars/private/expr-selectors polars/private/expr-struct
                    polars/private/lazyframe))
