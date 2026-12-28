@@ -22,7 +22,7 @@
 (displayln measures)
 (displayln (cs:expand-selector penguins measures))
 (displayln (~> penguins
-               (with-columns (/ measures (max measures)))
+               (with-columns (/ (cs:float) (max (cs:float))))
                (sort "body_mass")))
 
 (displayln (select penguins (or (cs:string) (cs:starts-with "bill"))))
