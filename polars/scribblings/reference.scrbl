@@ -492,12 +492,12 @@ total
   non-dataframe it falls back to @racketmodname[racket/base]'s @racket[filter],
   so @racket[(filter even? '(1 2 3 4))] is @racket['(2 4)].}
 
-@defproc*[([(sort [d dataframe?] [by (or/c string? (non-empty-listof string?))]
+@defproc*[([(sort [d dataframe?] [by (or/c col-expr/c (non-empty-listof col-expr/c))]
                   [#:descending descending (or/c boolean? (listof boolean?)) #f]
                   [#:nulls-last nulls-last (or/c boolean? (listof boolean?)) #f]
                   [#:maintain-order maintain-order boolean? #f])
             dataframe?]
-           [(sort [lf lazyframe?] [by (or/c string? (non-empty-listof string?))]
+           [(sort [lf lazyframe?] [by (or/c col-expr/c (non-empty-listof col-expr/c))]
                   [#:descending descending (or/c boolean? (listof boolean?)) #f]
                   [#:nulls-last nulls-last (or/c boolean? (listof boolean?)) #f]
                   [#:maintain-order maintain-order boolean? #f])
@@ -515,8 +515,8 @@ total
                   [#:key extract-key (or/c #f (any/c . -> . any/c)) #f]
                   [#:cache-keys? cache-keys? boolean? #f])
             list?])]{
-  Sorts a @tech{dataframe} or @tech{lazyframe} by the column or columns
-  @racket[by] (@tt{df.sort}), or a series by its values (@tt{Series.sort}).
+  Sorts a @tech{dataframe} or @tech{lazyframe} by @racket[by] (@tt{df.sort}):
+  column names, expressions as long as the frame, or a list of both. Or sorts a series by its values (@tt{Series.sort}).
   Given an @tech{expression}, or a column name lifted with @racket[col], it
   builds the expression that sorts that one column (@tt{Expr.sort}), which
   prints as a @tt{sort}. Inside @racket[agg] or @racket[over] it sorts each
@@ -528,12 +528,12 @@ total
   and @racket[nulls-last] are each one boolean for every key or a list of one
   boolean per key. Rows that tie on every key keep their input order when
   @racket[maintain-order] is true, and are in no particular order otherwise.
+  An expression that picks several columns, such as a selector, is one key.
 
   A sorted expression reorders its own column only, so in
   @racket[with-columns] it no longer lines up with the rest of its row. Use it
   in @racket[select] or @racket[agg], and @racket[sort-by] to reorder one
-  column by others. A frame sorts by column names only: sorting by an
-  expression (@tt{df.sort(pl.col("a") * -1)}) has no spelling yet.
+  column by others.
 
   On a list, @racket[sort] is @racketmodname[racket/base]'s, plus
   @racket[descending], which reverses the order and keeps equal elements in
@@ -548,6 +548,8 @@ total
 (~> flights (sort "delay" #:descending #t #:nulls-last #t) (head 2))
 (sort flights '("carrier" "delay")
       #:descending '(#f #t) #:nulls-last '(#f #t) #:maintain-order #t)
+(sort flights (* (col "delay") -1) #:nulls-last #t #:maintain-order #t)
+(sort flights (list "carrier" (abs (col "delay"))) #:descending '(#f #t) #:nulls-last #t)
 (~> flights lazy (sort "delay" #:nulls-last #t) collect)
 (sort (ref flights #:columns "delay") #:descending #t #:nulls-last #t)
 (sort "delay" #:descending #t #:nulls-last #t)
@@ -558,6 +560,7 @@ total
 (sort '(3 1 2) <)
 (sort '(3 1 2) < #:descending #t)
 (sort '((a . 1) (b . 2) (c . 1)) < #:key cdr #:descending #t)
+(eval:error (sort flights (sum "delay")))
 (eval:error (sort '(3 1 2) < #:nulls-last #t))]}
 
 @defproc[(sort-by [x col-expr/c]
@@ -597,12 +600,12 @@ total
 
 @deftogether[(@defproc[(top-k [x (or/c dataframe? lazyframe? series? col-expr/c)]
                               [k (or/c uint32/c Expr-ptr?) 5]
-                              [#:by by (or/c string? (non-empty-listof string?))]
+                              [#:by by (or/c col-expr/c (non-empty-listof col-expr/c))]
                               [#:reverse reverse (or/c boolean? (listof boolean?)) #f])
                        (or/c dataframe? lazyframe? series? Expr-ptr?)]
               @defproc[(bottom-k [x (or/c dataframe? lazyframe? series? col-expr/c)]
                                  [k (or/c uint32/c Expr-ptr?) 5]
-                                 [#:by by (or/c string? (non-empty-listof string?))]
+                                 [#:by by (or/c col-expr/c (non-empty-listof col-expr/c))]
                                  [#:reverse reverse (or/c boolean? (listof boolean?)) #f])
                        (or/c dataframe? lazyframe? series? Expr-ptr?)])]{
   The @racket[k] largest or smallest values (@tt{Expr.top_k},
@@ -611,7 +614,7 @@ total
   belongs in @racket[select] or @racket[agg].
 
   On a frame, the @racket[k] rows that rank highest or lowest by the columns
-  @racket[by], in that order, with null keys last (@tt{DataFrame.top_k}).
+  or expressions @racket[by], in that order, with null keys last (@tt{DataFrame.top_k}).
   @racket[#:by] is required there and refused elsewhere, and @racket[k] must
   be an integer, not an expression. @racket[#:reverse], one boolean or one
   per key, ranks a key the other way round. API gap: a column
@@ -621,6 +624,7 @@ total
   @examples[#:eval ev
 (top-k scores 2 #:by "score")
 (bottom-k scores 2 #:by '("score" "name") #:reverse '(#t #f))
+(top-k scores 1 #:by (~> (col "score") (- 3) abs))
 (select scores (top-k "score" 2))
 (bottom-k (series '(4 1 3 2)) 1)
 (eval:error (top-k scores 2))]}
@@ -5099,8 +5103,7 @@ query
                          [#:nulls-last nulls-last (or/c boolean? (listof boolean?)) #f]
                          [#:maintain-order maintain-order boolean? #f])
          LazyFrame-ptr?]{
-  Appends a sort by the columns @racket[names] to the plan; the fluent
-  @racket[sort] on a lazyframe wraps it. An absent column is reported at
+  Appends a sort by the columns @racket[names] to the plan. An absent column is reported at
   @racket[lazyframe-collect].}
 
 @defproc[(lazyframe-join [left LazyFrame-ptr?]

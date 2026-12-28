@@ -9,7 +9,11 @@
          racket/string
          threading)
 
-(provide ->column-pattern column-pattern/c column-spec-contract)
+(provide ->column-pattern column-pattern/c column-spec-contract pattern-text?)
+
+;; Whether Polars reads the name as a regex.
+(define (pattern-text? name)
+  (regexp-match? #px"^\\^.*\\$$" name))
 
 (define (->column-pattern v)
   (if (regexp? v)

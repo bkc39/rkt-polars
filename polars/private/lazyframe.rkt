@@ -2,8 +2,8 @@
 
 (require ffi/unsafe
          ffi/unsafe/alloc
-         (only-in racket/contract/base contract-out)
-         (only-in polars/private/expr-core LazyFrame-ptr? _Expr-ptr _LazyFrame-ptr
+         (only-in racket/contract/base contract-out or/c)
+         (only-in polars/private/expr-core Expr-ptr? LazyFrame-ptr? _Expr-ptr _LazyFrame-ptr
                   _LazyFrame-ptr/null define-compat explain/c lazyframe-drop lazyframe-explain)
          (only-in polars/private/expr-select ->key-expr)
          (only-in polars/private/foreign
@@ -25,7 +25,8 @@
           [lazyframe-join (frame-join/c LazyFrame-ptr? (lambda (_) LazyFrame-ptr?)
                                         (lambda (_) LazyFrame-ptr?) 'lazyframe-join/c)]
           [lazyframe-sort (frame-sort/c LazyFrame-ptr? 'lazyframe-sort/c)]
-          [dataframe-sort-exprs (frame-sort/c DataFrame-ptr? 'dataframe-sort-exprs/c)]))
+          [dataframe-sort-exprs (frame-sort/c DataFrame-ptr? 'dataframe-sort-exprs/c
+                                              (or/c string? Expr-ptr?))]))
 
 (define-compat dataframe-lazy
   (_fun _DataFrame-ptr -> _LazyFrame-ptr)
@@ -128,6 +129,29 @@
                           maintain-order)
       (error 'lazyframe-sort "failed to build the sort plan")))
 
+(define-reasoned (lazyframe-sort-by-exprs lf by descending nulls-last maintain-order)
+  #:who-variant lazyframe-sort-by-exprs/who
+  (define-compat lazyframe-sort-by-exprs/raw
+    (_fun _LazyFrame-ptr
+          (by : (_list i _Expr-ptr))
+          (_list i _stdbool)
+          (_list i _stdbool)
+          (_size = (length by))
+          _stdbool
+          -> _LazyFrame-ptr/null)
+    #:c-id lazyframe_sort_by_exprs
+    #:wrap (allocator lazyframe-drop)))
+
+(define (lazyframe-sort-by/who who lf keys
+                               #:descending [descending #f]
+                               #:nulls-last [nulls-last #f]
+                               #:maintain-order [maintain-order #f])
+  (lazyframe-sort-by-exprs/who who lf
+                               (map ->key-expr keys)
+                               (sort-flags who "#:descending" descending keys)
+                               (sort-flags who "#:nulls-last" nulls-last keys)
+                               maintain-order))
+
 (define-compat lazyframe-unique
   (_fun _LazyFrame-ptr -> _LazyFrame-ptr)
   #:wrap (allocator lazyframe-drop))
@@ -136,16 +160,16 @@
   (_fun _LazyFrame-ptr -> _LazyFrame-ptr)
   #:wrap (allocator lazyframe-drop))
 
-(define (dataframe-sort-exprs df names
+(define (dataframe-sort-exprs df keys
                               #:descending [descending #f]
                               #:nulls-last [nulls-last #f]
                               #:maintain-order [maintain-order #f])
   (collect-plan/who 'dataframe-sort-exprs df
                     (lambda (lf)
-                      (lazyframe-sort lf names
-                                      #:descending descending
-                                      #:nulls-last nulls-last
-                                      #:maintain-order maintain-order))))
+                      (lazyframe-sort-by/who 'dataframe-sort-exprs lf keys
+                                             #:descending descending
+                                             #:nulls-last nulls-last
+                                             #:maintain-order maintain-order))))
 
 (define-compat lazyframe-head
   (_fun _LazyFrame-ptr _size -> _LazyFrame-ptr)
@@ -205,4 +229,5 @@
 (module+ internal
   (provide call-with-plan collect-plan/who lazyframe-collect/who lazyframe-explain
            lazyframe-explode/who lazyframe-head lazyframe-join lazyframe-join/who lazyframe-slice
-           lazyframe-sort lazyframe-tail lazyframe-unnest/who))
+           lazyframe-sort lazyframe-sort-by/who lazyframe-sort-by-exprs/who
+           lazyframe-tail lazyframe-unnest/who))

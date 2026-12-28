@@ -26,7 +26,8 @@
                     expr-concat-list/who expr-diff expr-explode/who expr-forward-fill expr-head
                     expr-implode/who expr-rank expr-round expr-shift expr-slice expr-sort
                     expr-sort-by expr-std expr-tail expr-var lazyframe-explain lazyframe-explode/who
-                    lazyframe-head lazyframe-join lazyframe-slice lazyframe-sort lazyframe-tail
+                    lazyframe-head lazyframe-join lazyframe-slice lazyframe-sort
+                    lazyframe-sort-by-exprs/who lazyframe-tail
                     lazyframe-unnest/who rank-methods)
            (only-in polars/private/expr-core
                     Expr-ptr? LazyFrame-ptr? col expr-alias expr-drop expr-drop-count
@@ -1070,6 +1071,12 @@
                                               "g")
                             0)
                 2)
+  (check-equal? (series-ref (dataframe-column (contracted:dataframe-sort-exprs
+                                               (lazyframe-collect sort-lf)
+                                               (list (expr-mul (col "h") (expr-lit-i32 -1)) "g"))
+                                              "h")
+                            0)
+                2)
 
   (define sort-g (col "g"))
   (define sort-h (col "h"))
@@ -1167,13 +1174,17 @@
                       (list lazyframe-drop-count lazyframe-drop lazyframe-explode/who plan
                             (list x) #t #t)
                       (list lazyframe-drop-count lazyframe-drop lazyframe-unnest/who plan '() #t
-                            "_")))])
+                            "_")
+                      (list lazyframe-drop-count lazyframe-drop lazyframe-sort-by-exprs/who plan
+                            (list x) '(#f) '(#t) #t)))])
       (match-define (list count drop verb args ...) row)
       (check-equal? (drops-once count drop (lambda () (apply verb 'test args))) 1
                     (format "~a" verb)))
     (define not-selector (expr-alias x "q"))
     (for ([row (in-list
                 (list (list "as_struct" expr-drop-count expr-as-struct/who '())
+                      (list "at least one key" lazyframe-drop-count lazyframe-sort-by-exprs/who
+                            plan '() '() '() #f)
                       (list "concat_list" expr-drop-count expr-concat-list/who '())
                       (list "selector" lazyframe-drop-count lazyframe-explode/who plan
                             (list not-selector) #t #t)
