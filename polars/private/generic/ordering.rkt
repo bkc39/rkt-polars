@@ -6,6 +6,7 @@
                   none/c or/c procedure-arity-includes/c
                   rename-contract the-unsupplied-arg unsupplied-arg?)
          (only-in polars/private/c-integer uint64/c)
+         (only-in polars/private/column-pattern pattern-text?)
          (only-in polars/private/expr
                   Expr-ptr? expr-gather expr-rank expr-sort expr-sort-by index-list/c rank-method/c)
          (only-in polars/private/expr-core sort-by/c)
@@ -71,7 +72,7 @@
    'sort/c))
 
 (define (plain-name? key)
-  (and (string? key) (not (regexp-match? #rx"^\\^.*[$]$" key))))
+  (and (string? key) (not (pattern-text? key))))
 
 (define (sort x [by the-unsupplied-arg]
               #:descending [descending #f]
@@ -87,7 +88,9 @@
      (extend-frame 'sort x
                    (lambda (plan)
                      (lazyframe-sort-by/who 'sort plan (->keys by)
-                                            descending nulls-last maintain-order)))]
+                                            #:descending descending
+                                            #:nulls-last nulls-last
+                                            #:maintain-order maintain-order)))]
     [(series? x)
      (wrap-series (series-sort/who 'sort x descending nulls-last))]
     [(list? x)

@@ -624,7 +624,7 @@ total
   @examples[#:eval ev
 (top-k scores 2 #:by "score")
 (bottom-k scores 2 #:by '("score" "name") #:reverse '(#t #f))
-(top-k scores 1 #:by (abs (- (col "score") 3)))
+(top-k scores 1 #:by (~> (col "score") (- 3) abs))
 (select scores (top-k "score" 2))
 (bottom-k (series '(4 1 3 2)) 1)
 (eval:error (top-k scores 2))]}

@@ -142,7 +142,10 @@
     #:c-id lazyframe_sort_by_exprs
     #:wrap (allocator lazyframe-drop)))
 
-(define (lazyframe-sort-by/who who lf keys descending nulls-last maintain-order)
+(define (lazyframe-sort-by/who who lf keys
+                               #:descending [descending #f]
+                               #:nulls-last [nulls-last #f]
+                               #:maintain-order [maintain-order #f])
   (lazyframe-sort-by-exprs/who who lf
                                (map ->key-expr keys)
                                (sort-flags who "#:descending" descending keys)
@@ -164,7 +167,9 @@
   (collect-plan/who 'dataframe-sort-exprs df
                     (lambda (lf)
                       (lazyframe-sort-by/who 'dataframe-sort-exprs lf keys
-                                             descending nulls-last maintain-order))))
+                                             #:descending descending
+                                             #:nulls-last nulls-last
+                                             #:maintain-order maintain-order))))
 
 (define-compat lazyframe-head
   (_fun _LazyFrame-ptr _size -> _LazyFrame-ptr)

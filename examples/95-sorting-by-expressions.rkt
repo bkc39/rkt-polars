@@ -18,7 +18,7 @@
 (displayln (sort ledger (cs:by-name "month" "amount") #:descending #t))
 (displayln (top-k ledger 2 #:by (str-len-chars "account")))
 
-(~> ledger lazy (sort (abs (- (col "amount") 100))) (head 1) collect displayln)
+(~> ledger lazy (sort (~> (col "amount") (- 100) abs)) (head 1) collect displayln)
 
 (with-handlers ([exn:fail? (lambda (e) (displayln (exn-message e)))])
   (sort ledger (max "amount")))
