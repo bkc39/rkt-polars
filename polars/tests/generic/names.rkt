@@ -7,7 +7,8 @@
                     * + / alias agg all cast col collect column-names dataframe dtype explain
                     expr->string expr-drop filter group-by lazy lit mean meta-output-name
                     name-keep name-map name-map-fields name-prefix name-prefix-fields name-replace
-                    name-suffix name-to-lowercase name-to-uppercase over ref select series series->list
+                    name-suffix name-to-lowercase name-to-uppercase over ref select series
+                    series->list
                     struct-fields sum with-columns ~>)
            (only-in (rename-in polars [not pl:not]) pl:not)
            (only-in (submod polars/private/name-maps internal) procedures)
