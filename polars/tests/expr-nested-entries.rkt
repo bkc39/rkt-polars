@@ -27,8 +27,12 @@
                     expr-rle/who expr-row-count/who expr-struct-field-by-index/who
                     expr-struct-field/who expr-struct-json-encode/who
                     expr-struct-rename-fields/who expr-struct-with-fields/who
-                    expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who)
-           (only-in (submod polars/private/expr-core internal) expr-lit-scalar/who)
+                    expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who
+                    selector-array/who selector-by-index/who selector-by-name/who
+                    selector-combine/who selector-datetime/who selector-dtype-family/who
+                    selector-duration/who selector-list/who selector-matches/who)
+           (only-in (submod polars/private/expr-core internal)
+                    expr-cols/who expr-dtype-cols/who expr-exclude-selector/who expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
            (only-in polars/private/owned series-drop-count)
            (only-in (submod polars/private/owned internal) series-drop)
@@ -181,6 +185,32 @@
                           (list expr-cut/who x '() '() #t #t)
                           (list expr-qcut/who x '(1/2) '() #f #t #f)
                           (list expr-qcut-uniform/who x 4 '() #f #f #t))))
+
+  (test-case "the selector entries release a result once, and nothing when refused"
+    (define a (col 'i64))
+    (define b (col 'f64))
+    (check-releases (list (list expr-cols/who '("x" "y"))
+                          (list expr-dtype-cols/who '("int64" "string"))
+                          (list expr-exclude-selector/who a b)
+                          (list selector-by-name/who '("x") #t)
+                          (list selector-by-index/who '(0 -1) #f)
+                          (list selector-matches/who "^x")
+                          (list selector-dtype-family/who "numeric")
+                          (list selector-duration/who 7)
+                          (list selector-datetime/who 7 '("UTC") #f #t)
+                          (list selector-combine/who "union" a b)))
+    (for ([inner (list #f a)])
+      (define (build) (selector-list/who 'test inner))
+      (check-equal? (drops-once expr-drop-count expr-drop build) 1)
+      (check-equal? (drops-once expr-drop-count expr-drop
+                                (lambda () (selector-array/who 'test inner 2)))
+                    1))
+    (define by-name (selector-by-name/who 'test '("x") #t))
+    (for ([refused (list (lambda () (expr-dtype-cols/who 'test '("?")))
+                         (lambda () (selector-dtype-family/who 'test "fruit"))
+                         (lambda () (selector-list/who 'test by-name))
+                         (lambda () (selector-datetime/who 'test 7 '("No/Zone") #f #f)))])
+      (check-equal? (drops-during expr-drop-count (lambda () (check-exn #rx"^test: " refused))) 0)))
 
   (test-case "the struct-result entries release a result once, and nothing when refused"
     (define x (col "x"))

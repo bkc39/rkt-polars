@@ -7,7 +7,8 @@
 ;; Inside `nix develop`:
 ;;   racket user-guide/expressions/expression-expansion.rkt
 
-(require polars)
+(require polars
+         (prefix-in cs: polars/selectors))
 
 (define df
   (dataframe [ticker '("AAPL" "NVDA" "MSFT" "GOOG" "AMZN")]
@@ -21,27 +22,21 @@
 (displayln df)
 
 ;; --- function col --------------------------------------------------------
-;; API gap: col takes one name, so build one expression per name; a list of
-;; expressions is spliced into the context.
 (define eur-usd-rate 1.09)
 (displayln
  (~> df
-     (with-columns
-      (for/list ([name '("price" "day_high" "day_low" "year_high" "year_low")])
-        (~> (col name) (/ eur-usd-rate) (round #:decimals 2))))))
+     (with-columns (~> (col "price" "day_high" "day_low" "year_high" "year_low")
+                       (/ eur-usd-rate)
+                       (round #:decimals 2)))))
 
 (displayln
  (~> df (with-columns (~> (col 'float64) (/ eur-usd-rate) (round #:decimals 2)))))
 
-;; API gap: col takes one dtype and selectors do not compose (#208), so
-;; one expression per dtype.
 (displayln
  (~> df
-     (with-columns
-      (for/list ([type '(float32 float64)])
-        (~> (col type) (/ eur-usd-rate) (round #:decimals 2))))))
+     (with-columns (~> (col 'float32 'float64) (/ eur-usd-rate) (round #:decimals 2)))))
 
-(displayln (select df "ticker" (col "^.*_high$") (col "^.*_low$")))
+(displayln (select df (col "ticker" "^.*_high$" "^.*_low$")))
 
 ;; A Racket regexp keeps its Racket meaning.
 (displayln (select df "ticker" (col #rx"_(high|low)$")))
@@ -55,7 +50,9 @@
  (select df (filter (lambda (name) (regexp-match? not-day name))
                     (column-names df))))
 
-;; Each col is one name, dtype or pattern; mix them as separate specs.
+;; Names and dtypes do not mix in one col.
+(with-handlers ([exn:fail? (lambda (e) (displayln (exn-message e)))])
+  (select df (col "ticker" 'float64)))
 (displayln (select df "ticker" (col 'float64)))
 
 ;; --- selecting all columns -----------------------------------------------
@@ -102,13 +99,8 @@
 (displayln (~> df (with-columns (amplitude-expressions '("day" "year")))))
 
 ;; --- more flexible column selections -------------------------------------
-;; API gap: no polars.selectors, and no set operations on selectors (#208).
-(displayln (select df (col 'string) (col #rx"_high$")))
-(displayln
- (select df (filter (lambda (name)
-                      (and (regexp-match? #rx"_" name)
-                           (~> (ref df name) dtype (eq? 'string) not)))
-                    (column-names df))))
+(displayln (select df (or (cs:string) (cs:ends-with "_high"))))
+(displayln (select df (- (cs:contains "_") (cs:string))))
 
 (define people
   (dataframe [name '("Anna" "Bob")]
@@ -117,13 +109,12 @@
              [has_tattoos '(#t #f)]
              [is_alive '(#t #t)]))
 
+(displayln (select people (not (cs:starts-with "has_"))))
 ;; API gap: no name.prefix, so the negated columns keep their names.
 (displayln (select people (not (col #rx"^has_"))))
 
-;; Debugging selectors: multi-column-expr? plays cs.is_selector; selecting
-;; from the frame plays cs.expand_selector.
-(displayln (~> (col #rx"^has_") not multi-column-expr?))
-(displayln (~> people (select (col #rx"^has_")) column-names))
+(displayln (~> (col #rx"^has_") not cs:selector?))
+(displayln (cs:expand-selector people (cs:starts-with "has_")))
 (displayln
  (for/list ([e (amplitude-expressions '("day" "year"))])
    (list (meta-output-name e) (meta-root-names e))))

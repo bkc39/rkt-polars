@@ -313,7 +313,7 @@
   (for* ([bad (in-list not-utf-8-names)]
          [entry (in-list
                 (list (list 'drop bad (lambda () (drop pair bad)))
-                      (list 'drop (list "a" bad) (lambda () (drop pair (list "a" bad))))
+                      (list 'drop bad (lambda () (drop pair (list "a" bad))))
                       (list 'pivot bad (lambda () (pivot sales #:on (list bad) #:index '("store")
                                                          #:values '("sales"))))
                       (list 'unpivot bad
@@ -339,9 +339,11 @@
   (check-raises 'contract #rx"^group-by: contract violation\n" (lambda () (group-by frame 5)))
   (check-raises 'contract #rx"^agg: contract violation\n" (lambda () (agg (group-by frame "s") "v")))
   (check-raises 'contract #rx"^pivot: contract violation\n"
-                (lambda () (pivot frame #:on "s" #:index '("v") #:values '("v"))))
+                (lambda () (pivot frame #:on 's #:index '("v") #:values '("v"))))
   (check-raises 'contract #rx"^unpivot: contract violation\n"
-                (lambda () (unpivot frame #:on "v" #:index '("s"))))
+                (lambda () (unpivot frame #:on 'v #:index '("s"))))
+  (check-equal? (columns-of (unpivot frame #:on "v" #:index "s"))
+                (columns-of (unpivot frame #:on '("v") #:index '("s"))))
 
   (define not-a-literal
     (string-append "contract violation\n  expected: "

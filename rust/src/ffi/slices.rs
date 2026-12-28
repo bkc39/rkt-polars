@@ -57,6 +57,14 @@ fn union_of(selectors: &[Selector]) -> Selector {
     }
 }
 
+/// `e` as a selector, where a plain column selects itself; an expression
+/// that computes anything is an error.
+pub(crate) fn to_selector(e: &Expr) -> PolarsResult<Selector> {
+    e.clone().into_selector().ok_or_else(
+        || polars_err!(InvalidOperation: "expr `{}` is not a selector", e),
+    )
+}
+
 /// The union of the selectors at `columns`, where a plain column selects
 /// itself; an expression that computes anything is an error.
 ///
@@ -66,12 +74,10 @@ pub(crate) unsafe fn selector_arg(
     columns: *const *const Expr,
     n: usize,
 ) -> PolarsResult<Selector> {
-    let mut selectors = Vec::with_capacity(n);
-    for column in unsafe { exprs_arg(columns, n) }? {
-        selectors.push(column.clone().into_selector().ok_or_else(|| {
-            polars_err!(InvalidOperation: "expr `{}` is not a selector", column)
-        })?);
-    }
+    let selectors = unsafe { exprs_arg(columns, n) }?
+        .iter()
+        .map(to_selector)
+        .collect::<PolarsResult<Vec<Selector>>>()?;
     Ok(union_of(&selectors))
 }
 

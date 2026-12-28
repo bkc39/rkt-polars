@@ -164,13 +164,19 @@ fn every_v2_refuses_a_malformed_block_with_its_cause() {
             }),
         ),
         (
+            "dataframe_unpivot_only",
+            Box::new(|| {
+                dataframe_unpivot_only(df, none.as_ptr(), bad_list).is_null()
+            }),
+        ),
+        (
             "dataframe_unpivot_v2",
             Box::new(|| {
                 dataframe_unpivot_v2(df, none.as_ptr(), bad_list).is_null()
             }),
         ),
     ];
-    assert_eq!(rows.len(), 22);
+    assert_eq!(rows.len(), 23);
     for (name, call) in rows {
         assert_refused(name, call());
     }

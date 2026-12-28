@@ -27,7 +27,7 @@
 
 (require scribble/manual
          scribble/example
-         (for-syntax racket/base)
+         (for-syntax racket/base (only-in threading ~>))
          (only-in racket/contract/base -> contract-out list/c or/c)
          (only-in racket/file delete-directory/files file->lines make-temporary-directory)
          (only-in racket/list append-map take take-right)
@@ -44,6 +44,7 @@
 
 (require (for-label polars
                     polars/ffi
+                    (prefix-in cs: polars/selectors)
                     ffi/vector
                     (only-in racket/contract/base
                              -> and/c any/c cons/c flat-contract? hash/c integer-in listof
@@ -55,11 +56,12 @@
 
 (provide (all-from-out scribble/manual)
          (all-from-out scribble/example)
-         (for-label (all-from-out polars polars/ffi ffi/vector racket/contract/base threading
-                                  racket/base))
+         (for-label (all-from-out polars polars/ffi polars/selectors ffi/vector
+                                  racket/contract/base threading racket/base))
          make-polars-eval
          examples-in-temporary-directory
          see-reference
+         defselector
          exnraise
          (contract-out
           [make-shell (-> #:directory path-string? (-> command/c command/c ... block?))]))
@@ -74,6 +76,7 @@
                  [sandbox-path-permissions '((exists "/"))])
     (make-base-eval '(require gregor
                               polars
+                              (prefix-in cs: polars/selectors)
                               (only-in threading ~> ~>>)))))
 
 ;; Evaluates the forms with the evaluator's current directory a fresh temporary
@@ -111,6 +114,15 @@
          (decode-content (append (list "See " (secref tag) " for ")
                                  what
                                  (list ".")))))
+
+;; `defproc` of a polars/selectors export written under the manual's cs:
+;; prefix, filed under the exported name so that references link to it.
+(define-syntax-parse-rule (defselector (prefixed:id . args) . rest)
+  #:with exported (datum->syntax #f (~> (syntax-e #'prefixed)
+                                        symbol->string
+                                        (regexp-replace #rx"^cs:" _ "")
+                                        string->symbol))
+  (defproc #:id [prefixed (quote-syntax exported)] (prefixed . args) . rest))
 
 (define command/c
   (or/c (list/c (or/c 'head 'tail) relative-path?)
