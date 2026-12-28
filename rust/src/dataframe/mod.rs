@@ -9,6 +9,7 @@ mod parquet;
 mod reshape;
 mod rows;
 mod stack;
+mod upsample;
 
 pub use self::asof::*;
 pub use self::columns::*;
@@ -21,3 +22,4 @@ pub use self::parquet::*;
 pub use self::reshape::*;
 pub use self::rows::*;
 pub use self::stack::*;
+pub use self::upsample::*;
