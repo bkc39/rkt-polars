@@ -3,8 +3,10 @@
 (require racket/match
          syntax/parse/define
          (only-in racket/contract/base
-                  -> ->* ->i any/c contract-out flat-contract-predicate flat-named-contract listof
-                  none/c or/c unsupplied-arg?)
+                  -> ->* ->i any/c contract-name contract-out flat-contract-predicate
+                  flat-named-contract get/build-late-neg-projection listof none/c or/c
+                  unsupplied-arg?)
+         (only-in racket/contract/combinator make-flat-contract)
          (prefix-in base: racket/base)
          (except-in racket/list drop)
          (only-in racket/list [drop list-drop])
@@ -20,8 +22,8 @@
                   dataframe-drop-nulls/who dataframe-head/who dataframe-slice/who
                   dataframe-tail/who dataframe-unique/who series-drop-nulls/who series-head/who
                   named series-reverse/who series-slice/who series-tail/who series-unique/who)
-         (only-in polars/private/resource utf-8-name->string utf-8-name/c utf-8-names/c with-release)
-         (only-in polars/private/expr-core explain/c lazyframe-explain/who)
+         (only-in polars/private/resource utf-8-name->string utf-8-name/c with-release)
+         (only-in polars/private/expr-core explain/c lazyframe-explain/who selector?)
          polars/private/generic/core
          (only-in polars/private/c-integer int64/c size/c)
          (only-in polars/private/dtype-spelling cast-target/c)
@@ -43,12 +45,14 @@
                                          [else Expr-ptr?])])]
           [slice (-> rows-source/c int64/c size/c any/c)]
           [drop (->i ([x (or/c dataframe? list?)]
-                      [arg (x) (if (dataframe? x) (or/c utf-8-name/c utf-8-names/c) any/c)])
+                      [arg (x) (if (dataframe? x) column-names/c any/c)])
                      [result any/c])]
-          [pivot (->* (dataframe? #:on utf-8-names/c #:index utf-8-names/c #:values utf-8-names/c)
+          [pivot (->* (dataframe? #:on column-names/c
+                                  #:index column-names/c
+                                  #:values column-names/c)
                       (#:agg (or/c #f 'none 'first 'sum 'min 'max 'mean 'count))
                       dataframe?)]
-          [unpivot (-> dataframe? #:on utf-8-names/c #:index utf-8-names/c dataframe?)]
+          [unpivot (-> dataframe? #:on column-names/c #:index column-names/c dataframe?)]
           [with-column (-> dataframe? series? dataframe?)]
           [rename! (-> series? utf-8-name/c void?)]
           [group-by (-> (or/c dataframe? lazyframe?) col-expr/c col-expr/c ... grouped?)]
@@ -60,6 +64,21 @@
                                          "renaming a dataframe column needs old and new names")
                                      [result (or/c series? dataframe?)]))
           [explain (explain/c lazyframe?)]))
+
+(define column-names/c
+  (let* ([one/c (or/c utf-8-name/c selector?)]
+         [many/c (listof one/c)]
+         [either/c (or/c one/c many/c)]
+         [one-projection (get/build-late-neg-projection one/c)]
+         [many-projection (get/build-late-neg-projection many/c)])
+    (make-flat-contract
+     #:name (contract-name either/c)
+     #:first-order (flat-contract-predicate either/c)
+     #:late-neg-projection
+     (lambda (blame)
+       (define check-one (one-projection blame))
+       (define check-many (many-projection blame))
+       (lambda (v party) ((if (list? v) check-many check-one) v party))))))
 
 (define column-only/c (flat-named-contract 'column-only/c none/c))
 
@@ -174,10 +193,25 @@
      (wrap-lazyframe (lazyframe-with-columns d (specs->exprs 'with-columns d specs)))]
     [else (error 'with-columns "expected a dataframe or lazyframe, got ~v" d)]))
 
+;; The names of the columns `selector` picks from `d`, in schema order.
+(define (selected-names who d selector)
+  (define plan (lambda (lf) (lazyframe-select lf (list selector))))
+  (with-release ([picked (collect-plan/who who d plan) dataframe-drop])
+    (dataframe-column-names picked)))
+
+;; The names in `columns`, one or a list of names and selectors, once each
+;; where a selector may repeat one.
+(define (->column-names who d columns)
+  (define specs (if (list? columns) columns (list columns)))
+  (define (spec->names spec)
+    (if (selector? spec) (selected-names who d spec) (list (utf-8-name->string spec))))
+  (define names (append-map spec->names specs))
+  (if (ormap selector? specs) (remove-duplicates names) names))
+
 (define (drop x arg)
   (cond
     [(dataframe? x)
-     (define names (map utf-8-name->string (if (list? arg) arg (list arg))))
+     (define names (->column-names 'drop x arg))
      (wrap-dataframe
       (dataframe-drop-columns/who
        'drop x names
@@ -195,10 +229,13 @@
         [else          (expr-cast-to 'cast (col x) dtype)]))
 
 (define (pivot d #:on on #:index index #:values values #:agg [agg 'first])
-  (wrap-dataframe (pivot-frame 'pivot d on index values agg)))
+  (wrap-dataframe (pivot-frame 'pivot d (->column-names 'pivot d on)
+                               (->column-names 'pivot d index)
+                               (->column-names 'pivot d values) agg)))
 
 (define (unpivot d #:on on #:index index)
-  (wrap-dataframe (unpivot-frame 'unpivot d on index)))
+  (wrap-dataframe (unpivot-frame 'unpivot d (->column-names 'unpivot d on)
+                                 (->column-names 'unpivot d index))))
 
 ;; --- group-by / agg: the deferred, threading-compatible group handle --------
 (struct grouped (frame keys) #:reflection-name 'grouped)

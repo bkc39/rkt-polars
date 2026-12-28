@@ -8,7 +8,7 @@
          (only-in polars/private/expr-select ->key-expr)
          (only-in polars/private/foreign
                   DataFrame-ptr? _DataFrame-ptr _DataFrame-ptr/null call/foreign-error
-                  call/polars-reason dataframe-drop frame-sort/c provide-row-windows sort-flags)
+                  dataframe-drop frame-sort/c provide-row-windows sort-flags)
          (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/join-options frame-join/c join-keys join-symbol->code)
          (only-in polars/private/resource _str-list _str/null with-release))
@@ -47,8 +47,13 @@
   #:c-id lazyframe_collect
   #:wrap (allocator dataframe-drop))
 
+(define-compat lazyframe-probe-names
+  (_fun _LazyFrame-ptr -> _uint8))
+
 (define (lazyframe-collect/who who lf)
-  (call/polars-reason who (lambda () (lazyframe-collect/raw lf))))
+  (call/foreign-error who
+                      (lambda () (lazyframe-collect/raw lf))
+                      #:probe (lambda () (lazyframe-probe-names lf))))
 
 (define (lazyframe-collect lf)
   (lazyframe-collect/who 'lazyframe-collect lf))

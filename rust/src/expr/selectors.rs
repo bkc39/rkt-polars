@@ -168,8 +168,8 @@ pub extern "C" fn selector_matches(pattern: StrArg) -> *mut Expr {
 /// The columns of a named family of dtypes.
 #[no_mangle]
 pub extern "C" fn selector_dtype_family(family: StrArg) -> *mut Expr {
-    use DataTypeSelector as D;
     boxed_selector(|| {
+        use DataTypeSelector as D;
         Ok(match unsafe { name_arg(family, "the dtype family") }? {
             "integer" => D::Integer,
             "unsigned-integer" => D::UnsignedInteger,

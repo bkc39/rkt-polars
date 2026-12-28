@@ -57,7 +57,8 @@
                                         (simplify-path (path->complete-path collection-dir)))))))
 
   (define section-levels '((section . 1) (subsection . 2) (subsubsection . 3)))
-  (define def-heads '(defproc defproc* defproc/arguments defform defform* defidform defthing))
+  (define def-heads
+    '(defproc defproc* defproc/arguments defform defform* defidform defselector defthing))
 
   (define (drop-options args)
     (match args
@@ -73,7 +74,7 @@
   (define (form-names head args)
     (match* (head (if (link-target? args) (drop-options args) '()))
       [(_ '()) '()]
-      [((or 'defproc 'defform) (list (cons (? symbol? name) _) _ ...)) (list name)]
+      [((or 'defproc 'defselector 'defform) (list (cons (? symbol? name) _) _ ...)) (list name)]
       [('defform (list (? symbol? name) _ ...)) (list name)]
       [('defproc* (list (list (list (cons (? symbol? names) _) _ ...) ...) _ ...))
        (remove-duplicates names)]
@@ -181,12 +182,13 @@
 
   (define entries (manual-entries manual-path))
 
-  (test-case "the manual documents polars and polars/ffi, each name once"
-    (check-equal? (remove-duplicates (map car entries)) '(polars polars/ffi))
+  (test-case "the manual documents each public module, each name once"
+    (check-equal? (remove-duplicates (map car entries)) '(polars polars/selectors polars/ffi))
     (check-false (check-duplicates (map cdr entries)) "a name with two entries"))
 
   (define polars-exports (phase-0-exports 'polars))
   (define ffi-exports (phase-0-exports 'polars/ffi))
+  (define selectors-exports (phase-0-exports 'polars/selectors))
   (define foreign-re-exports
     (for/list ([name (in-list polars-exports)]
                #:unless (in-collection? (binding-source name)))
@@ -206,6 +208,12 @@
   (test-case "every export of polars/ffi has its entry and every entry its export"
     (check-same-names 'polars/ffi (names-of entries 'polars/ffi) ffi-exports))
 
+  (test-case "polars/selectors is documented under the prefix cs:, each export once"
+    (check-same-names 'polars/selectors
+                      (names-of entries 'polars/selectors)
+                      (map (lambda (name) (string->symbol (format "cs:~a" name)))
+                           selectors-exports)))
+
   (test-case "neither module exports a polars: alias of a shadowing operator"
     (check-equal? (filter (lambda (name) (string-prefix? (symbol->string name) "polars:"))
                           (append polars-exports ffi-exports))
@@ -221,6 +229,8 @@
 
   (define-values (polars-variables polars-syntaxes) (phase-0-exports-by-kind 'polars))
   (define-values (ffi-variables ffi-syntaxes) (phase-0-exports-by-kind 'polars/ffi))
+  (define-values (selectors-variables selectors-syntaxes)
+    (phase-0-exports-by-kind 'polars/selectors))
 
   (test-case "polars' macros are syntax exports and no expression"
     (check-equal? (sorted-difference macro-exports polars-syntaxes) '() "not a syntax export")
@@ -251,7 +261,8 @@
   (define (non-macro-exports)
     (append (export-values 'polars
                            (remove* macro-exports (append polars-variables polars-syntaxes)))
-            (export-values 'polars/ffi (append ffi-variables ffi-syntaxes))))
+            (export-values 'polars/ffi (append ffi-variables ffi-syntaxes))
+            (export-values 'polars/selectors (append selectors-variables selectors-syntaxes))))
 
   (test-case "every other export, contracted or not, is a procedure, polars-null aside"
     (check-equal? (map car (filter (lambda (export) (not (procedure? (cdr export))))

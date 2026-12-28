@@ -5,7 +5,8 @@
          polars/private/foreign
          (only-in (submod polars/private/foreign internal) series-cast-to series-rename/who)
          polars/private/expr
-         (only-in polars/private/expr-core drop-owned)
+         (only-in polars/private/expr-core drop-owned selector?)
+         (only-in (submod polars/private/expr internal) expr-named-as/who selector-difference/who)
          polars/private/generic/core
          polars/private/generic/dtype
          (only-in polars/private/generic/expr-util define-named)
@@ -119,9 +120,7 @@
 
 (define (expr-reciprocal e)
   (with-release ([divided (p/ 1 e) expr-drop])
-    (match (expr-meta-output-name/raw e)
-      [#f (expr-name-keep divided)]
-      [name (expr-alias divided name)])))
+    (expr-named-as/who '/ divided e)))
 
 (define (numeric-cells? dt)
   (match dt
@@ -164,7 +163,12 @@
            (binary-arith 'who expr-op series-op base-op consumed b)))])))
 
 (define-arith p+ + expr-add (sideless series-add/who) base:+)
-(define-arith p- - expr-sub (sideless series-sub/who) base:- #:unary expr-neg series-negate)
+(define (expr-difference a b)
+  (if (and (selector? a) (selector? b))
+      (selector-difference/who '- a b)
+      (expr-sub a b)))
+
+(define-arith p- - expr-difference (sideless series-sub/who) base:- #:unary expr-neg series-negate)
 (define-arith p* * expr-mul (sideless series-mul/who) base:*)
 (define-arith p/ / expr-div series-true-div base:/ #:unary expr-reciprocal series-reciprocal)
 
