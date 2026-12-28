@@ -3,8 +3,8 @@
 (module+ test
   (require rackunit
            (only-in polars
-                    / bottom-k col collect dataframe dataframe->rows lazy lazyframe? len polars-null
-                    ref select series series->list top-k))
+                    - / abs bottom-k col collect dataframe dataframe->rows lazy lazyframe? len polars-null
+                    ref select series series->list sum top-k))
 
   (define frame
     (dataframe [g '("x" "x" "y" "y" "y")]
@@ -34,7 +34,16 @@
     (define plan (top-k (lazy frame) 1 #:by '("a" "b")))
     (check-pred lazyframe? plan)
     (check-equal? (rows (collect plan)) '(("y" 3 4)))
-    (check-exn #rx"^top-k: .*nope" (lambda () (top-k frame 1 #:by "nope"))))
+    (check-exn #rx"^top-k: .*nope" (lambda () (top-k frame 1 #:by "nope")))
+    (define signed (dataframe [s '("b" "a" "b")] [x '(1 -3 2)] [y (list 2.0 1.0 polars-null)]))
+    (define farthest `(("a" -3 1.0) ("b" 2 ,polars-null)))
+    (check-equal? (rows (top-k signed 2 #:by (abs (col "x")))) farthest)
+    (check-equal? (rows (collect (top-k (lazy signed) 2 #:by (abs (col "x"))))) farthest)
+    (check-equal? (rows (bottom-k signed 2 #:by (list "s" (abs (col "x"))) #:reverse '(#f #t)))
+                  farthest)
+    (check-exn #rx"^bottom-k: .*nope" (lambda () (bottom-k signed 1 #:by (col "nope"))))
+    (check-exn #rx"^top-k: .*must have same length as DataFrame"
+               (lambda () (top-k signed 1 #:by (sum "x")))))
 
   (test-case "top-k names what a frame or a column does not take"
     (define (refused pattern thunk)
@@ -54,6 +63,7 @@
     (check-equal? (rows (top-k scores 2 #:by "score")) '(("ann" 3) ("dee" 3)))
     (check-equal? (rows (bottom-k scores 2 #:by '("score" "name") #:reverse '(#t #f)))
                   '(("ann" 3) ("dee" 3)))
+    (check-equal? (rows (top-k scores 1 #:by (abs (- (col "score") 3)))) '(("cy" 1)))
     (check-equal? (series->list (ref (select scores (top-k "score" 2)) "score")) '(3 3))
     (check-equal? (series->list (bottom-k (series '(4 1 3 2)) 1)) '(1))
     (check-exn #rx"^top-k: contract violation.*need sort keys, #:by" (lambda () (top-k scores 2)))))
