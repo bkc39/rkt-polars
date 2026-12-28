@@ -447,6 +447,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `expr_list_to_struct`), the string splits and JSON decode
   (`expr_str_split`, `expr_str_split_exact`, `expr_str_splitn`,
   `expr_str_json_decode`, and `series_str_json_decode`, which infers),
+  the rolling and exponentially weighted functions (`expr_rolling`,
+  `expr_rolling_by`, `expr_ewm`, `expr_ewm_mean_by`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,

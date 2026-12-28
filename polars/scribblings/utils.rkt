@@ -47,8 +47,8 @@
                     (prefix-in cs: polars/selectors)
                     ffi/vector
                     (only-in racket/contract/base
-                             -> and/c any/c cons/c flat-contract? hash/c integer-in listof
-                             non-empty-listof or/c)
+                             -> <=/c >/c >=/c and/c any/c cons/c flat-contract? hash/c
+                             integer-in listof non-empty-listof or/c real-in)
                     (only-in threading ~> ~>>)
                     (except-in racket/base
                                min max sort filter reverse list-tail and or not when
