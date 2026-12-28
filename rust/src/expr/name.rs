@@ -11,26 +11,45 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-macro_rules! renaming {
-    ($name:ident, $method:ident $(, $arg:ident: $what:literal)*) => {
-        #[no_mangle]
-        pub extern "C" fn $name(
-            e: *const Expr,
-            $($arg: StrArg,)*
-        ) -> *mut Expr {
-            boxed_result(|| {
-                let e = unsafe { deref_arg(e, "expr") }?;
-                $(let $arg = unsafe { name_arg($arg, $what) }?;)*
-                Ok(e.clone().name().$method($($arg),*))
-            })
-        }
-    };
+#[no_mangle]
+pub extern "C" fn expr_name_prefix(
+    e: *const Expr,
+    prefix: StrArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let prefix = unsafe { name_arg(prefix, "the prefix") }?;
+        Ok(e.clone().name().prefix(prefix))
+    })
 }
 
-renaming!(expr_name_prefix, prefix, text: "the prefix");
-renaming!(expr_name_suffix, suffix, text: "the suffix");
-renaming!(expr_name_to_lowercase, to_lowercase);
-renaming!(expr_name_to_uppercase, to_uppercase);
+#[no_mangle]
+pub extern "C" fn expr_name_suffix(
+    e: *const Expr,
+    suffix: StrArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let suffix = unsafe { name_arg(suffix, "the suffix") }?;
+        Ok(e.clone().name().suffix(suffix))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_name_to_lowercase(e: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().name().to_lowercase())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn expr_name_to_uppercase(e: *const Expr) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        Ok(e.clone().name().to_uppercase())
+    })
+}
 
 #[no_mangle]
 pub extern "C" fn expr_name_replace(
@@ -114,7 +133,7 @@ impl Drop for NameMap {
 /// An id for the next map, never given twice in a process.
 #[no_mangle]
 pub extern "C" fn name_map_next_id() -> u64 {
-    LAST_ID.fetch_add(1, Ordering::Relaxed) + 1
+    scalar_result(0, || Ok(LAST_ID.fetch_add(1, Ordering::Relaxed) + 1))
 }
 
 /// The id of a map no expression holds any more, or 0 if none is left to
