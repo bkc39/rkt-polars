@@ -25,15 +25,15 @@
                     expr-name-map-with/who expr-name-prefix-fields/who expr-name-prefix/who
                     expr-name-replace/who expr-name-suffix-fields/who expr-name-suffix/who
                     expr-name-to-lowercase/who expr-name-to-uppercase/who expr-named-as/who
-                    expr-qcut-uniform/who expr-qcut/who expr-quantile/who expr-replace-strict/who
-                    expr-replace/who expr-rle-id/who expr-rle/who expr-row-count/who
-                    expr-struct-field-by-index/who expr-struct-field/who
-                    expr-struct-json-encode/who expr-struct-rename-fields/who
-                    expr-struct-with-fields/who expr-sum-horizontal/who expr-top-k/who
-                    expr-unique/who expr-value-counts/who selector-array/who selector-by-index/who
-                    selector-by-name/who selector-combine/who selector-datetime/who
-                    selector-dtype-family/who selector-duration/who selector-list/who
-                    selector-matches/who)
+                    expr-over-with-options/who expr-qcut-uniform/who expr-qcut/who
+                    expr-quantile/who expr-replace-strict/who expr-replace/who expr-rle-id/who
+                    expr-rle/who expr-row-count/who expr-struct-field-by-index/who
+                    expr-struct-field/who expr-struct-json-encode/who
+                    expr-struct-rename-fields/who expr-struct-with-fields/who
+                    expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who
+                    selector-array/who selector-by-index/who selector-by-name/who
+                    selector-combine/who selector-datetime/who selector-dtype-family/who
+                    selector-duration/who selector-list/who selector-matches/who)
            (only-in (submod polars/private/expr-core internal)
                     expr-cols/who expr-dtype-cols/who expr-exclude-selector/who expr-lit-scalar/who)
            (only-in (submod polars/private/expr-str internal) expr-str-extract-groups/who)
@@ -199,6 +199,19 @@
                           (list expr-name-map-with/who x values)
                           (list expr-name-map-fields-with/who x values)
                           (list expr-named-as/who x (col "y")))))
+
+  (test-case "the window entry releases a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases
+     (for*/list ([(keys order) (in-parallel `((,x) () (,x)) `(() (,x) (,x)))]
+                 [mapping (in-list '("group-to-rows" "explode" "join"))])
+       (list expr-over-with-options/who x keys order #t #f mapping)))
+    (for ([refused (in-list
+                    (list (lambda () (expr-over-with-options/who 'test x '() '() #f #f "join"))
+                          (lambda () (expr-over-with-options/who 'test x (list x) '() #f #f "up"))))])
+      (check-equal? (drops-during expr-drop-count
+                                  (lambda () (check-exn #rx"^test: " refused)))
+                    0)))
 
   (test-case "the selector entries release a result once, and nothing when refused"
     (define a (col 'i64))

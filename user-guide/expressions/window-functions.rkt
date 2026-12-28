@@ -46,7 +46,6 @@
              (alias "Speed rank"))))
 
 ;; --- mapping results to dataframe rows -----------------------------------
-;; API gap: over has no mapping_strategy; it always maps as group_to_rows.
 (define athletes
   (dataframe [athlete '("A" "B" "C" "D" "E" "F")]
              [country '("PT" "NL" "NL" "PT" "PT" "NL")]
@@ -54,23 +53,22 @@
 
 (displayln athletes)
 
-;; group_to_rows; a regexp col stands in for pl.col("athlete", "rank").
 (displayln
  (select athletes
-         (~> (col #rx"^(athlete|rank)$")
+         (~> (col "athlete" "rank")
              (sort-by #:by (col "rank"))
              (over (col "country")))
          (col "country")))
 
-;; explode: sort the frame instead (groups come in key order).
-(displayln (sort athletes '("country" "rank")))
-
-;; join: collect each group's values with agg and join them back.
 (displayln
- (join (drop athletes "rank")
-       (~> athletes (group-by "country") (agg (sort-by (col "rank") #:by "rank")))
-       #:on '("country")
-       #:how 'left))
+ (select athletes
+         (~> (all)
+             (sort-by #:by (col "rank"))
+             (over (col "country") #:mapping-strategy 'explode))))
+
+(displayln
+ (with-columns athletes
+   (~> (col "rank") sort (over (col "country") #:mapping-strategy 'join))))
 
 ;; --- windowed aggregation expressions ------------------------------------
 (displayln
@@ -81,10 +79,20 @@
 ;; --- more examples -------------------------------------------------------
 (displayln
  (~> pokemon
-     (group-by "Type 1")
-     (agg (~> (col "Name") (sort-by #:by "Speed" #:descending #t) (head 3) (alias "fastest/group"))
-          (~> (col "Name") (sort-by #:by "Attack" #:descending #t) (head 3)
-              (alias "strongest/group"))
-          (~> (col "Name") sort (head 3) (alias "sorted_by_alphabet")))
      (sort "Type 1")
-     (explode "fastest/group" "strongest/group" "sorted_by_alphabet")))
+     (select (~> (col "Type 1") (head 3) (over "Type 1" #:mapping-strategy 'explode))
+             (~> (col "Name")
+                 (sort-by #:by (col "Speed") #:descending #t)
+                 (head 3)
+                 (over "Type 1" #:mapping-strategy 'explode)
+                 (alias "fastest/group"))
+             (~> (col "Name")
+                 (sort-by #:by (col "Attack") #:descending #t)
+                 (head 3)
+                 (over "Type 1" #:mapping-strategy 'explode)
+                 (alias "strongest/group"))
+             (~> (col "Name")
+                 sort
+                 (head 3)
+                 (over "Type 1" #:mapping-strategy 'explode)
+                 (alias "sorted_by_alphabet")))))

@@ -688,8 +688,7 @@ pokemon
 
 @subsection[#:tag "window-mapping"]{Mapping results to dataframe rows}
 
-API gap: @racket[over] has no @tt{mapping_strategy}; it always maps as
-@tt{group_to_rows}.
+@racket[#:mapping-strategy] says where the values of each group go.
 
 @examples[#:eval ev #:label #f
 (define athletes
@@ -701,12 +700,12 @@ athletes
 
 @subsubsection[#:tag "window-group-to-rows"]{group_to_rows}
 
-Each group's result goes back to the rows the group came from. A regexp
-@racket[col] stands in for @tt{pl.col("athlete", "rank")}.
+Each group's result goes back to the rows the group came from. This is the
+default.
 
 @examples[#:eval ev #:label #f
 (select athletes
-        (~> (col #rx"^(athlete|rank)$")
+        (~> (col "athlete" "rank")
             (sort-by #:by (col "rank"))
             (over (col "country")))
         (col "country"))
@@ -714,24 +713,24 @@ Each group's result goes back to the rows the group came from. A regexp
 
 @subsubsection[#:tag "window-explode"]{explode}
 
-API gap: no @tt{explode} strategy. Sorting the frame by the key and then the
-value gives the same rows, with the groups in key order rather than in order
-of first appearance.
+The groups come one after another, each in the order it was computed. Every
+column selected must have the same keys, order and mapping, or the rows no
+longer line up.
 
 @examples[#:eval ev #:label #f
-(sort athletes '("country" "rank"))
+(select athletes
+        (~> (all)
+            (sort-by #:by (col "rank"))
+            (over (col "country") #:mapping-strategy 'explode)))
 ]
 
 @subsubsection[#:tag "window-join"]{join}
 
-API gap: no @tt{join} strategy. Collect each group's values with
-@racket[agg] and join them back.
+Every row gets all of its group's values, as a list.
 
 @examples[#:eval ev #:label #f
-(join (drop athletes "rank")
-      (~> athletes (group-by "country") (agg (sort-by (col "rank") #:by "rank")))
-      #:on '("country")
-      #:how 'left)
+(with-columns athletes
+  (~> (col "rank") sort (over (col "country") #:mapping-strategy 'join)))
 ]
 
 @subsection[#:tag "window-aggregation"]{Windowed aggregation expressions}
@@ -747,17 +746,27 @@ An aggregation over a window is repeated on every row of its group.
 @subsection[#:tag "window-more"]{More examples}
 
 The three fastest, the three strongest and the alphabetical first three of
-each type. @racket[agg] collects the lists and @racket[explode] gives them a
-row per element, the rows upstream gets from its @tt{explode} strategy.
+each type.
 
 @examples[#:eval ev #:label #f
 (~> pokemon
-    (group-by "Type 1")
-    (agg (~> (col "Name") (sort-by #:by "Speed" #:descending #t) (head 3) (alias "fastest/group"))
-         (~> (col "Name") (sort-by #:by "Attack" #:descending #t) (head 3) (alias "strongest/group"))
-         (~> (col "Name") sort (head 3) (alias "sorted_by_alphabet")))
     (sort "Type 1")
-    (explode "fastest/group" "strongest/group" "sorted_by_alphabet"))
+    (select (~> (col "Type 1") (head 3) (over "Type 1" #:mapping-strategy 'explode))
+            (~> (col "Name")
+                (sort-by #:by (col "Speed") #:descending #t)
+                (head 3)
+                (over "Type 1" #:mapping-strategy 'explode)
+                (alias "fastest/group"))
+            (~> (col "Name")
+                (sort-by #:by (col "Attack") #:descending #t)
+                (head 3)
+                (over "Type 1" #:mapping-strategy 'explode)
+                (alias "strongest/group"))
+            (~> (col "Name")
+                sort
+                (head 3)
+                (over "Type 1" #:mapping-strategy 'explode)
+                (alias "sorted_by_alphabet"))))
 ]
 
 @section[#:tag "expressions-folds"]{Folds}
