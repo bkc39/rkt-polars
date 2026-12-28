@@ -29,19 +29,36 @@ fn floats() -> Expr {
     DataTypeSelector::Float.as_selector().as_expr()
 }
 
-extern "C" fn reversed(_id: u64, name: StrOut) -> u8 {
-    let name: String = take_str(name).chars().rev().collect();
-    name_map_reply(str_block(&name).as_ptr())
+fn reversed(name: &str) -> String {
+    name.chars().rev().collect()
 }
 
-extern "C" fn failing(_id: u64, name: StrOut) -> u8 {
-    str_block_drop(name);
-    0
+fn wanted(id: u64) -> Vec<String> {
+    take_strs(name_map_take_wanted(id))
 }
 
-extern "C" fn silent(_id: u64, name: StrOut) -> u8 {
-    str_block_drop(name);
-    1
+fn answer(id: u64, names: &[String]) {
+    for name in names {
+        let (old, new) = (str_block(name), str_block(&reversed(name)));
+        assert_eq!(name_map_answer(id, old.as_ptr(), new.as_ptr()), 1);
+    }
+}
+
+fn mapped(
+    e: Expr,
+    map: extern "C" fn(*const Expr, u64) -> *mut Expr,
+) -> (u64, LazyFrame) {
+    let id = name_map_next_id();
+    (id, plan_of(frame()).select([built(map(&e, id))]))
+}
+
+fn schema_names(plan: &LazyFrame) -> PolarsResult<Vec<String>> {
+    let df = plan.clone().collect()?;
+    Ok(df
+        .get_column_names()
+        .iter()
+        .map(|n| n.to_string())
+        .collect())
 }
 
 #[test]
@@ -78,16 +95,69 @@ fn replace_reads_a_pattern_unless_literal() {
 }
 
 #[test]
-fn a_procedure_names_each_column() {
-    let e = floats();
-    let mapped = expr_name_map(&e, name_map_next_id(), reversed);
-    assert_eq!(names(mapped), ["ediW", "hgih"]);
+fn a_map_fails_a_query_until_it_has_its_answers() {
+    let (id, plan) = mapped(floats(), expr_name_map);
+    for name in ["Wide", "high"] {
+        let reason = schema_names(&plan).unwrap_err().to_string();
+        let want = format!("name map #{id} has no answer for \"{name}\"");
+        assert!(reason.contains(&want), "{reason}");
+        let names = wanted(id);
+        assert_eq!(names, [name]);
+        assert!(wanted(id).is_empty());
+        answer(id, &names);
+    }
+    assert_eq!(schema_names(&plan).unwrap(), ["ediW", "hgih"]);
 }
 
 #[test]
-fn a_procedure_names_each_struct_field() {
-    let mapped = expr_name_map_fields(&col("At"), name_map_next_id(), reversed);
-    let df = collected(mapped).unwrap();
+fn a_probe_wants_every_name_and_leaves_the_plan_alone() {
+    let (id, plan) = mapped(floats(), expr_name_map);
+    assert!(schema_names(&plan).is_err());
+    assert_eq!(lazyframe_probe_names(&plan, id), 1);
+    let names = wanted(id);
+    assert_eq!(names, ["Wide", "high"]);
+    assert!(schema_names(&plan).is_err());
+    answer(id, &names);
+    assert_eq!(schema_names(&plan).unwrap(), ["ediW", "hgih"]);
+}
+
+#[test]
+fn a_probe_wants_no_name_it_made_up() {
+    let id = name_map_next_id();
+    let e = built(expr_name_map(&floats(), id));
+    let twice = plan_of(frame()).select([e.clone()]).select([e]);
+    assert_eq!(lazyframe_probe_names(&twice, id), 1);
+    let names = wanted(id);
+    assert_eq!(names, ["Wide", "high"]);
+    answer(id, &names);
+    assert!(schema_names(&twice).is_err());
+    let names = wanted(id);
+    assert_eq!(names, ["ediW"]);
+    answer(id, &names);
+    assert_eq!(lazyframe_probe_names(&twice, id), 1);
+    answer(id, &wanted(id));
+    assert_eq!(schema_names(&twice).unwrap(), ["Wide", "high"]);
+}
+
+#[test]
+fn a_probe_that_fails_says_why_and_ends() {
+    let (id, plan) = mapped(floats(), expr_name_map);
+    let missing = plan.select([col("zz")]);
+    assert_eq!(lazyframe_probe_names(&missing, id), 0);
+    let reason = recorded_error().unwrap();
+    assert!(reason.contains("zz"), "{reason}");
+    assert_eq!(wanted(id), ["Wide", "high"]);
+    assert!(schema_names(&missing).is_err());
+    assert_eq!(lazyframe_probe_names(ptr::null(), id), 0);
+    assert_eq!(recorded_error().as_deref(), Some("lazyframe is null"));
+}
+
+#[test]
+fn a_map_names_each_struct_field() {
+    let (id, plan) = mapped(col("At"), expr_name_map_fields);
+    assert_eq!(lazyframe_probe_names(&plan, id), 1);
+    answer(id, &wanted(id));
+    let df = plan.collect().unwrap();
     let fields = df
         .column("At")
         .unwrap()
@@ -99,55 +169,42 @@ fn a_procedure_names_each_struct_field() {
 }
 
 #[test]
-fn a_procedure_that_fails_or_is_silent_fails_the_query() {
-    for callback in [failing as NameCallback, silent] {
-        let id = name_map_next_id();
-        let reason = collected(expr_name_map(&floats(), id, callback))
-            .unwrap_err()
-            .to_string();
-        let want = format!("renaming procedure #{id} failed");
-        assert!(reason.contains(&want), "{reason}");
-    }
-}
-
-#[test]
-fn a_procedure_runs_on_its_own_thread_alone() {
-    let mapped = built(expr_name_map(&floats(), name_map_next_id(), reversed));
-    let plan = plan_of(frame()).select([mapped]);
-    let elsewhere = plan.clone();
-    let reason = std::thread::spawn(move || {
-        elsewhere.collect().map_err(|e| e.to_string())
-    })
-    .join()
-    .unwrap()
-    .unwrap_err();
-    assert!(reason.contains("off the thread that made it"), "{reason}");
-    plan.clone().collect().unwrap();
-    std::thread::spawn(move || plan.collect().map(|_| ()).unwrap())
+fn an_answer_serves_every_thread_and_may_come_late() {
+    let (id, plan) = mapped(floats(), expr_name_map);
+    answer(id, &["Wide", "high"].map(String::from));
+    let names = std::thread::spawn(move || schema_names(&plan).unwrap())
         .join()
         .unwrap();
+    assert_eq!(names, ["ediW", "hgih"]);
+    answer(id, &["Wide".to_string()]);
+    assert!(wanted(id).is_empty());
+    let text = str_block("x");
+    assert_eq!(name_map_answer(id, text.as_ptr(), ptr::null()), 0);
+    assert_eq!(recorded_error().as_deref(), Some("the new name is null"));
 }
 
 #[test]
-fn a_dropped_procedure_is_reported_once() {
+fn a_dropped_map_is_reported_once() {
     let id = name_map_next_id();
-    let mapped = expr_name_map(&floats(), id, reversed);
-    let held = built(mapped);
+    let held = built(expr_name_map(&floats(), id));
     let copy = held.clone();
-    let dropped = || {
-        std::iter::from_fn(|| Some(name_map_take_dropped()))
-            .take_while(|&id| id != 0)
-            .collect::<Vec<u64>>()
+    let mut seen = Vec::new();
+    let mut dropped = || {
+        seen.extend(
+            std::iter::from_fn(|| Some(name_map_take_dropped()))
+                .take_while(|&id| id != 0),
+        );
+        seen.iter().filter(|&&other| other == id).count()
     };
     drop(held);
-    assert!(!dropped().contains(&id));
+    assert_eq!(dropped(), 0);
     drop(copy);
-    assert!(dropped().contains(&id));
-    assert!(!dropped().contains(&id));
+    assert_eq!(dropped(), 1);
+    assert_eq!(dropped(), 1);
 }
 
 #[test]
-fn a_null_expression_is_refused_and_its_procedure_dropped() {
+fn a_null_expression_is_refused() {
     let text = str_block("x");
     for e in [
         expr_name_prefix(ptr::null(), text.as_ptr()),
@@ -155,8 +212,8 @@ fn a_null_expression_is_refused_and_its_procedure_dropped() {
         expr_name_replace(ptr::null(), text.as_ptr(), text.as_ptr(), 0),
         expr_name_to_lowercase(ptr::null()),
         expr_name_to_uppercase(ptr::null()),
-        expr_name_map(ptr::null(), name_map_next_id(), reversed),
-        expr_name_map_fields(ptr::null(), name_map_next_id(), reversed),
+        expr_name_map(ptr::null(), name_map_next_id()),
+        expr_name_map_fields(ptr::null(), name_map_next_id()),
     ] {
         assert!(e.is_null());
         assert_eq!(recorded_error().as_deref(), Some("expr is null"));

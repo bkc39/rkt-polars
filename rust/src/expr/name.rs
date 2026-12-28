@@ -3,13 +3,13 @@
 
 use crate::prelude::*;
 use crate::{
-    boxed_result, deref_arg, name_arg, scalar_result, str_out, StrArg, StrOut,
+    boxed_result, deref_arg, name_arg, scalar_result, str_list_out, StrArg,
+    StrListOut,
 };
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::thread::{self, ThreadId};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 macro_rules! renaming {
     ($name:ident, $method:ident $(, $arg:ident: $what:literal)*) => {
@@ -47,60 +47,56 @@ pub extern "C" fn expr_name_replace(
     })
 }
 
-/// Given a procedure's id and a name it owns, calls `name_map_reply` with
-/// the new name and returns 1, or returns 0. It must not unwind.
-pub type NameCallback = extern "C" fn(u64, StrOut) -> u8;
-
-thread_local! {
-    static REPLY: RefCell<Option<PlSmallStr>> = const { RefCell::new(None) };
+/// What a caller's procedure has answered, and the names it is yet to be
+/// asked. The procedure itself never runs inside Polars: a query that meets a
+/// name without an answer fails, the caller answers and runs it again.
+#[derive(Default)]
+struct Answers {
+    given: BTreeMap<PlSmallStr, PlSmallStr>,
+    wanted: Vec<PlSmallStr>,
 }
 
 static LAST_ID: AtomicU64 = AtomicU64::new(0);
+static LIVE: Mutex<BTreeMap<u64, Answers>> = Mutex::new(BTreeMap::new());
 static DROPPED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
-/// A caller's procedure. Racket code may run only on the thread that called
-/// into Rust, and Polars renames struct fields again on its workers, so the
-/// procedure runs on the thread that made it alone and each answer is kept.
+thread_local! {
+    /// The map `lazyframe_probe_names` asks every name of, or 0.
+    static PROBED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// In every name a probe makes up; no answer is wanted for one.
+const PLACEHOLDER: char = '\u{0}';
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 struct NameMap {
     id: u64,
-    callback: NameCallback,
-    thread: ThreadId,
-    answers: Mutex<HashMap<PlSmallStr, PlSmallStr>>,
 }
 
 impl NameMap {
-    fn new(id: u64, callback: NameCallback) -> Self {
-        NameMap {
-            id,
-            callback,
-            thread: thread::current().id(),
-            answers: Mutex::default(),
-        }
-    }
-
-    fn answers(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<PlSmallStr, PlSmallStr>> {
-        self.answers.lock().unwrap_or_else(PoisonError::into_inner)
+    fn new(id: u64) -> Self {
+        locked(&LIVE).insert(id, Answers::default());
+        NameMap { id }
     }
 
     fn call(&self, name: PlSmallStr) -> PolarsResult<PlSmallStr> {
-        if let Some(answer) = self.answers().get(&name) {
+        let mut live = locked(&LIVE);
+        let answers = live.entry(self.id).or_default();
+        if let Some(answer) = answers.given.get(&name) {
             return Ok(answer.clone());
         }
+        let made_up = name.contains(PLACEHOLDER);
+        if !made_up && !answers.wanted.contains(&name) {
+            answers.wanted.push(name.clone());
+        }
         polars_ensure!(
-            thread::current().id() == self.thread,
-            ComputeError: "a renaming procedure ran off the thread that made it"
+            PROBED.get() == self.id,
+            ComputeError: "name map #{} has no answer for {:?}", self.id, name.as_str()
         );
-        REPLY.take();
-        let replied = (self.callback)(self.id, str_out(&name)) != 0;
-        let answer = REPLY.take().filter(|_| replied).ok_or_else(|| {
-            polars_err!(
-                ComputeError: "renaming procedure #{} failed", self.id
-            )
-        })?;
-        self.answers().insert(name, answer.clone());
-        Ok(answer)
+        Ok(format!("{PLACEHOLDER}{name}").into())
     }
 
     fn into_plan(self) -> PlanCallback<PlSmallStr, PlSmallStr> {
@@ -110,51 +106,77 @@ impl NameMap {
 
 impl Drop for NameMap {
     fn drop(&mut self) {
-        DROPPED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(self.id);
+        locked(&LIVE).remove(&self.id);
+        locked(&DROPPED).push(self.id);
     }
 }
 
-/// An id for the next procedure, never given twice in a process.
+/// An id for the next map, never given twice in a process.
 #[no_mangle]
 pub extern "C" fn name_map_next_id() -> u64 {
     LAST_ID.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// The id of a procedure no expression holds any more, or 0 if none is left
-/// to report.
+/// The id of a map no expression holds any more, or 0 if none is left to
+/// report.
 #[no_mangle]
 pub extern "C" fn name_map_take_dropped() -> u64 {
-    scalar_result(0, || {
-        Ok(DROPPED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop()
-            .unwrap_or(0))
+    scalar_result(0, || Ok(locked(&DROPPED).pop().unwrap_or(0)))
+}
+
+/// The names the map `id` lacked an answer for since the last call.
+#[no_mangle]
+pub extern "C" fn name_map_take_wanted(id: u64) -> StrListOut {
+    scalar_result(ptr::null_mut(), || {
+        let wanted = locked(&LIVE)
+            .get_mut(&id)
+            .map(|answers| std::mem::take(&mut answers.wanted))
+            .unwrap_or_default();
+        Ok(str_list_out(wanted))
     })
 }
 
-/// The new name, from within a `NameCallback`; 1, or 0 if it is no string.
+/// Has the map `id` name `name` `answer` from now on; 1, or 0 with a reason.
 #[no_mangle]
-pub extern "C" fn name_map_reply(name: StrArg) -> u8 {
+pub extern "C" fn name_map_answer(id: u64, name: StrArg, answer: StrArg) -> u8 {
     scalar_result(0, || {
-        let name = unsafe { name_arg(name, "the new name") }?;
-        REPLY.set(Some(name.into()));
+        let name = unsafe { name_arg(name, "the name") }?;
+        let answer = unsafe { name_arg(answer, "the new name") }?;
+        if let Some(answers) = locked(&LIVE).get_mut(&id) {
+            answers.given.insert(name.into(), answer.into());
+        }
         Ok(1)
     })
 }
 
-/// `e` named by the procedure `id`, which `callback` runs.
+struct Probe;
+
+impl Drop for Probe {
+    fn drop(&mut self) {
+        PROBED.set(0);
+    }
+}
+
+/// Resolves the plan's schema so that the map `id` wants every name it will
+/// be asked at once, not only the first; 1, or 0 with a reason. The plan is
+/// a new `LazyFrame`, as clones share the resolved plan a collect reuses.
 #[no_mangle]
-pub extern "C" fn expr_name_map(
-    e: *const Expr,
-    id: u64,
-    callback: NameCallback,
-) -> *mut Expr {
+pub extern "C" fn lazyframe_probe_names(lf: *const LazyFrame, id: u64) -> u8 {
+    scalar_result(0, || {
+        let lf = unsafe { deref_arg(lf, "lazyframe") }?;
+        let mut fresh = LazyFrame::from(lf.logical_plan.clone());
+        PROBED.set(id);
+        let _probe = Probe;
+        fresh.collect_schema()?;
+        Ok(1)
+    })
+}
+
+/// `e` named by the map `id`, new to this call.
+#[no_mangle]
+pub extern "C" fn expr_name_map(e: *const Expr, id: u64) -> *mut Expr {
     boxed_result(|| {
-        let map = NameMap::new(id, callback);
+        let map = NameMap::new(id);
         let e = unsafe { deref_arg(e, "expr") }?;
         Ok(e.clone().name().map(map.into_plan()))
     })
@@ -162,13 +184,9 @@ pub extern "C" fn expr_name_map(
 
 /// As `expr_name_map`, for the names of a struct's fields.
 #[no_mangle]
-pub extern "C" fn expr_name_map_fields(
-    e: *const Expr,
-    id: u64,
-    callback: NameCallback,
-) -> *mut Expr {
+pub extern "C" fn expr_name_map_fields(e: *const Expr, id: u64) -> *mut Expr {
     boxed_result(|| {
-        let map = NameMap::new(id, callback);
+        let map = NameMap::new(id);
         let e = unsafe { deref_arg(e, "expr") }?;
         Ok(e.clone().name().map_fields(map.into_plan()))
     })
