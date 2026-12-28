@@ -12,6 +12,7 @@ mod meta;
 mod name;
 mod nested;
 mod null_nan;
+mod over;
 mod range;
 mod replace;
 mod selectors;

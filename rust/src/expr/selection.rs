@@ -174,6 +174,41 @@ pub extern "C" fn expr_over(
     }
 }
 
+/// `e` over the groups of `partitions`, or the whole frame if there are
+/// none, each group in `order_by`'s order if there is any. `mapping` is
+/// `group-to-rows`, `explode` or `join`.
+#[no_mangle]
+pub extern "C" fn expr_over_with_options(
+    e: *const Expr,
+    partitions: *const *const Expr,
+    n_partitions: usize,
+    order_by: *const *const Expr,
+    n_order_by: usize,
+    descending: u8,
+    nulls_last: u8,
+    mapping: StrArg,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let partitions = unsafe { exprs_arg(partitions, n_partitions) }?;
+        let order_by = unsafe { exprs_arg(order_by, n_order_by) }?;
+        let options = SortOptions::default()
+            .with_order_descending(descending != 0)
+            .with_nulls_last(nulls_last != 0);
+        let mapping = match unsafe { name_arg(mapping, "the mapping") }? {
+            "group-to-rows" => WindowMapping::GroupsToRows,
+            "explode" => WindowMapping::Explode,
+            "join" => WindowMapping::Join,
+            other => polars_bail!(ComputeError: "no window mapping {}", other),
+        };
+        e.clone().over_with_options(
+            (!partitions.is_empty()).then_some(partitions),
+            (!order_by.is_empty()).then_some((order_by, options)),
+            mapping,
+        )
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn expr_sort_with_options(
     e: *const Expr,
