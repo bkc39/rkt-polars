@@ -83,7 +83,7 @@ signature below spells out.
 @defproc[(Expr-ptr? [v any/c]) boolean?]{
   Returns @racket[#t] if @racket[v] is an @tech{expression}.}
 
-@deftogether[(@defproc[(col [spec (or/c string? regexp? dtype-spec?)]) Expr-ptr?]
+@deftogether[(@defproc[(col [spec (or/c string? regexp? dtype-spec?)] ...+) Expr-ptr?]
               @defproc[(lit [v (or/c boolean?
                                      (integer-in (- (expt 2 63)) (sub1 (expt 2 64)))
                                      (and/c real? (not/c exact-integer?)) string? symbol?
@@ -92,7 +92,8 @@ signature below spells out.
                        Expr-ptr?]
               @defproc[(dtype-spec? [v any/c]) boolean?])]{
   The leaves every other operation builds on. @racket[col] refers to one
-  column or to several at once, by the shape of @racket[spec]:
+  column or to several at once, by the shape of each @racket[spec], which
+  must be all names and patterns or all dtypes:
 
   @itemlist[
     @item{A string is the column of that name (@tt{pl.col("name")}). A
@@ -109,9 +110,8 @@ signature below spells out.
       another unit with its @racket[dtype]. A datetime dtype without a zone
       matches only naive columns, and @racket['(datetime unit "Zone/Name")]
       only the columns of that unit in exactly that zone, as
-      @tt{pl.col(pl.Datetime("us", "Europe/Brussels"))} does. API gap: no
-      spelling selects every datetime column whatever its unit or zone, as
-      @tt{pl.col(pl.Datetime)} and @tt{pl.Datetime("us", "*")} do (#171).
+      @tt{pl.col(pl.Datetime("us", "Europe/Brussels"))} does;
+      @racket[cs:datetime] selects datetimes of any unit or zone.
       @racket['categorical] is every categorical column, and an
       @racket['(enum ....)] dtype the columns of exactly that Enum
       (@secref["ref-categorical"]). Given a @tech{nested dtype},
@@ -135,8 +135,10 @@ signature below spells out.
       last example below.}]
 
   A multi-column @racket[col] expands inside any expression to one output
-  per matched column, in the frame's column order, each keeping the
-  matched column's name; a frame with no match yields no columns.
+  per matched column, each keeping the matched column's name, in the frame's
+  column order; several plain names keep the order given. A plain name the
+  frame lacks raises, and a pattern or dtype with no match yields no
+  columns. @secref["ref-selectors"] has selectors that combine.
 
   @racket[lit] lifts a Racket scalar to a literal expression: booleans,
   exact integers (32-bit when they fit, 64-bit otherwise, and from
@@ -169,6 +171,9 @@ signature below spells out.
              [weight '(57.9 72.5 53.6)]
              ["height" '(1.56 1.77 1.65)]))
 (select people (* (col 'float64) 1.1))
+(select people (* (col "weight" "id") 2))
+(select people (col 'i32 'f64))
+(eval:error (col "id" 'f64))
 (list (dtype-spec? 'f64) (dtype-spec? 'float))
 (dtype-spec? '(struct [a i64] [b (list str)]))
 (dtype-spec? '(struct [a i64] ["a" str]))
@@ -197,15 +202,16 @@ signature below spells out.
 (eval:error (lit (list 1 #\a)))]}
 
 @deftogether[(@defproc[(all) Expr-ptr?]
-              @defproc[(exclude [e multi-column-expr?] [name (or/c string? regexp?)] ...+)
+              @defproc[(exclude [e multi-column-expr?] [spec (or/c string? regexp? dtype-spec?)] ...+)
                        Expr-ptr?]
               @defproc[(multi-column-expr? [v any/c]) boolean?])]{
   @racket[(all)] is every column (@tt{pl.all()}); inside @racket[agg] it is
   every column that is not a group key. @racket[exclude] removes columns
   from a multi-column expression --- @racket[(all)], or a dtype or regexp
-  @racket[col], or any expression built over one --- by name or by regexp
-  (@tt{.exclude}), each read as @racket[col] reads it, so a name of the
-  form @tt{^...$} is a Polars regex. A name the frame does not have is
+  @racket[col], or any expression built over one --- by name, by regexp or
+  by dtype (@tt{.exclude}), each read as @racket[col] reads it, so a name of
+  the form @tt{^...$} is a Polars regex; names and dtypes do not mix, and
+  @racket[cs:exclude] takes both. A name the frame does not have is
   ignored, and chained @racket[exclude]s accumulate. @racket[multi-column-expr?] recognises the
   expressions @racket[exclude] accepts: those that expand to one output
   per matched column. To drop columns from a frame eagerly, @racket[drop]
@@ -216,6 +222,8 @@ signature below spells out.
 (select people (exclude (all) "id"))
 (select people (exclude (all) #rx"^w" "id"))
 (select people (exclude (all) "^h.*$"))
+(select people (exclude (all) 'f64 'string))
+(eval:error (exclude (all) "id" 'f64))
 (select people (~> (col 'float64) (exclude "height") (* 2)))
 (select people (~> (all) (exclude "id") (exclude "weight")))
 (~> people
@@ -339,7 +347,8 @@ total
   the element-wise expression (@racket[expr-and], @racket[expr-or],
   @racket[expr-not], @racket[expr-xor]), so
   @racket[(and (> (col "value") 15) (< (col "cost") 3.0))] is a predicate for
-  @racket[filter]. When an operand is a series they compute an eager boolean
+  @racket[filter]. Between two @tech{selector}s they are set operations, and
+  @racket[not] of a selector is every other column. When an operand is a series they compute an eager boolean
   mask, beside another boolean series or a boolean or @racket[polars-null];
   a series of another dtype, @racket['null] included, raises with Polars'
   reason under the connective's name, where Python's @tt{& | ^} are bitwise
@@ -393,7 +402,7 @@ total
   expression (via @racket[expr-add], @racket[expr-sub], @racket[expr-mul],
   @racket[expr-div], @racket[expr-mod]), so @racket[(* (col "value") 2)] reads
   like @tt{col("value") * 2}, and a series operand yields an eagerly computed
-  series. A plain operand beside a series follows @secref["promotion"], and
+  series. @racket[-] between two @tech{selector}s is their set difference. A plain operand beside a series follows @secref["promotion"], and
   dtypes Polars cannot combine raise with its reason under the operator's
   name. These shadow the @racketmodname[racket/base] bindings; see
   @secref["fluent-shadowing"].
@@ -861,21 +870,24 @@ far-zoned
 (reverse '(1 2 3))
 (eval:error (reverse "c"))]}
 
-@defproc[(drop [d dataframe?] [names (or/c utf-8-name/c utf-8-names/c)]) dataframe?]{
-  Removes the named column(s) (@tt{df.drop}). A name @racket[d] lacks, or one
+@defproc[(drop [d dataframe?] [names column-names/c]) dataframe?]{
+  Removes the named column(s) (@tt{df.drop}), where a
+  @racketidfont{column-names/c} is a name, a @tech{selector}, or a list of
+  them. A name @racket[d] lacks, or one
   given twice, raises. Applied to a list it falls back to
   @racketmodname[racket/list]'s @racketid[drop].
 
   @examples[#:eval ev
 (define pair (dataframe [a '(1)] [b '(2)]))
 (drop pair "a")
+(drop pair (cs:ends-with "b"))
 (eval:error (drop pair '("a" "nope")))
 (drop '(1 2 3) 1)]}
 
 @defproc[(pivot [d dataframe?]
-                [#:on on utf-8-names/c]
-                [#:index index utf-8-names/c]
-                [#:values values utf-8-names/c]
+                [#:on on column-names/c]
+                [#:index index column-names/c]
+                [#:values values column-names/c]
                 [#:agg agg (or/c #f 'none 'first 'sum 'min 'max 'mean 'count) 'first])
          dataframe?]{
   Spreads @racket[d] wide (@tt{df.pivot}): one row per distinct key of the
@@ -899,8 +911,8 @@ by-quarter
 (eval:error (pivot sales #:on '("nope") #:index '("store") #:values '("sales")))]}
 
 @defproc[(unpivot [d dataframe?]
-                  [#:on on utf-8-names/c]
-                  [#:index index utf-8-names/c])
+                  [#:on on column-names/c]
+                  [#:index index column-names/c])
          dataframe?]{
   Melts @racket[d] long (@tt{df.unpivot}): each @racket[on] column becomes
   rows of a @racket["variable"] and a @racket["value"] column beside the
@@ -910,6 +922,7 @@ by-quarter
 
   @examples[#:eval ev
 (unpivot by-quarter #:on '("q1" "q2") #:index '("store"))
+(unpivot by-quarter #:on (cs:numeric) #:index "store")
 (eval:error (unpivot by-quarter #:on '("nope") #:index '("store")))]}
 
 @defproc[(explode [x (or/c dataframe? lazyframe? series? col-expr/c)]
@@ -4409,6 +4422,187 @@ columns with @racket[in-dataframe-columns], or convert them with
 (for/list ([age ages]) age)
 (for/sum ([age ages] #:unless (polars-null? age)) age)
 (sequence? (dataframe ages))]
+
+@section[#:tag "ref-selectors"]{Selectors}
+
+@defmodule[polars/selectors]
+
+Python's @tt{polars.selectors}. The names collide with those of
+@racketmodname[racket/base] and @racketmodname[polars], so require the module
+under a prefix, as this manual does:
+
+@racketblock[
+(require polars (prefix-in cs: polars/selectors))
+]
+
+A @deftech{selector} is an @tech{expression} that picks columns by dtype, name
+or position when a frame runs it. Between two selectors @racket[or],
+@racket[and], @racket[-] and @racket[xor] are the set operations
+(@tt{| & - ^}), and @racket[not] of one is every other column (@tt{~}).
+Beside anything else, and under any other verb, a selector computes over each
+column it picks, so @racket[(- (cs:float) 1)] is arithmetic. Boolean columns
+are negated through @racket[(not (col 'bool))], as @racket[col] is no
+selector. @racket[drop], @racket[pivot] and @racket[unpivot] take a selector
+in place of column names.
+
+The columns come in the frame's order, except that @racket[cs:by-name] and
+@racket[cs:by-index] alone keep the order given.
+
+@deftogether[(@defproc[(cs:selector? [v any/c]) boolean?]
+              @defproc[(cs:expand-selector [d dataframe?] [selector cs:selector?])
+                       (listof string?)])]{
+  @racket[cs:selector?] is @racket[#t] of a selector or a combination of them
+  (@tt{cs.is_selector}), and @racket[cs:expand-selector] gives the names one
+  picks from @racket[d] (@tt{cs.expand_selector}).
+
+  @examples[#:eval ev
+(define trips
+  (dataframe [id '(1 2)]
+             [rider '("Ada" "Bo")]
+             [km '(3.5 41.0)]
+             [start (list (datetime 2024 1 1 8) (datetime 2024 1 1 9))]
+             [stops '((1) (2 3))]
+             [tags '(("new") ())]))
+(select trips (or (cs:string) (cs:contains "m")))
+(select trips (- (cs:numeric) (cs:by-name "id")))
+(select trips (* (cs:float) 2))
+(cs:expand-selector trips (not (cs:numeric)))
+(and (cs:numeric) (cs:starts-with "k"))
+(list (cs:selector? (cs:numeric)) (cs:selector? (* (cs:numeric) 2)))
+(eval:error (cs:expand-selector trips (col "id")))]}
+
+@deftogether[(@defproc[(cs:all) cs:selector?]
+              @defproc[(cs:empty) cs:selector?]
+              @defproc[(cs:first [#:strict strict boolean? #t]) cs:selector?]
+              @defproc[(cs:last [#:strict strict boolean? #t]) cs:selector?]
+              @defproc[(cs:by-index [index (or/c int64/c (listof int64/c))] ...
+                                    [#:require-all require-all boolean? #t])
+                       cs:selector?])]{
+  Every column, none, and the columns at given positions, a negative one
+  counted from the end. A position the frame lacks raises, unless
+  @racket[strict] or @racket[require-all] is @racket[#f].
+
+  @examples[#:eval ev
+(cs:expand-selector trips (cs:by-index -1 0))
+(cs:expand-selector trips (- (cs:all) (cs:first)))
+(cs:expand-selector trips (cs:by-index '(0 99) #:require-all #f))
+(eval:error (cs:expand-selector trips (cs:by-index 99)))]}
+
+@deftogether[(@defproc[(cs:by-name [name (or/c utf-8-name/c utf-8-names/c)] ...
+                                   [#:require-all require-all boolean? #t])
+                       cs:selector?]
+              @defproc[(cs:contains [substring string?] ...+) cs:selector?]
+              @defproc[(cs:starts-with [prefix string?] ...+) cs:selector?]
+              @defproc[(cs:ends-with [suffix string?] ...+) cs:selector?]
+              @defproc[(cs:matches [pattern (or/c string? regexp?)]) cs:selector?])]{
+  The columns named exactly, and those whose name contains, starts with or
+  ends with any of the strings. @racket[cs:by-name] reads no pattern, and
+  raises for a name the frame lacks unless @racket[require-all] is
+  @racket[#f]. @racket[cs:matches] finds a Polars regex anywhere in the name;
+  a regexp keeps its Racket meaning, as in @racket[col].
+
+  @examples[#:eval ev
+(cs:expand-selector trips (cs:by-name "km" "id"))
+(cs:expand-selector trips (cs:by-name "km" "fare" #:require-all #f))
+(cs:expand-selector trips (cs:starts-with "s" "t"))
+(cs:expand-selector trips (cs:matches "^.{2}$"))
+(eval:error (cs:expand-selector trips (cs:by-name "fare")))]}
+
+@deftogether[(@defproc[(cs:alpha [#:ascii-only ascii-only boolean? #f]
+                                 [#:ignore-spaces ignore-spaces boolean? #f])
+                       cs:selector?]
+              @defproc[(cs:alphanumeric [#:ascii-only ascii-only boolean? #f]
+                                        [#:ignore-spaces ignore-spaces boolean? #f])
+                       cs:selector?]
+              @defproc[(cs:digit [#:ascii-only ascii-only boolean? #f]) cs:selector?])]{
+  The columns whose name is all letters, all letters and digits, or all
+  digits. @racket[ignore-spaces] lets it hold spaces too.
+
+  @examples[#:eval ev
+(define sheet
+  (dataframe ["année" '(1)] ["2024" '(2)] ["q 1" '(3)]))
+(cs:expand-selector sheet (cs:alpha))
+(cs:expand-selector sheet (cs:alpha #:ascii-only #t))
+(cs:expand-selector sheet (cs:alphanumeric #:ignore-spaces #t))
+(cs:expand-selector sheet (cs:digit))
+(eval:error (cs:digit #:ascii-only 1))]}
+
+@deftogether[(@defproc[(cs:by-dtype [dtype dtype-spec?] ...) cs:selector?]
+              @defproc[(cs:integer) cs:selector?]
+              @defproc[(cs:signed-integer) cs:selector?]
+              @defproc[(cs:unsigned-integer) cs:selector?]
+              @defproc[(cs:float) cs:selector?]
+              @defproc[(cs:decimal) cs:selector?]
+              @defproc[(cs:numeric) cs:selector?]
+              @defproc[(cs:boolean) cs:selector?]
+              @defproc[(cs:string [#:include-categorical include-categorical boolean? #f])
+                       cs:selector?]
+              @defproc[(cs:categorical) cs:selector?]
+              @defproc[(cs:enum) cs:selector?]
+              @defproc[(cs:binary) cs:selector?]
+              @defproc[(cs:date) cs:selector?]
+              @defproc[(cs:time) cs:selector?]
+              @defproc[(cs:temporal) cs:selector?]
+              @defproc[(cs:struct) cs:selector?]
+              @defproc[(cs:nested) cs:selector?])]{
+  The columns of the dtypes given, or of a dtype or family of them.
+  @racket[cs:numeric] is every integer, float and decimal,
+  @racket[cs:temporal] every date, time, datetime and duration,
+  @racket[cs:enum] an Enum of any categories, and @racket[cs:nested] every
+  List, Array and Struct.
+
+  @examples[#:eval ev
+(cs:expand-selector trips (cs:by-dtype 'string '(list i64)))
+(cs:expand-selector trips (cs:temporal))
+(cs:expand-selector trips (or (cs:string) (cs:nested)))
+(eval:error (cs:by-dtype 'text))]}
+
+@deftogether[(@defproc[(cs:datetime
+                        [#:time-unit unit
+                         (or/c #f time-unit/c (listof time-unit/c))
+                         #f]
+                        [#:time-zone zone
+                         (or/c #f "*" time-zone-name/c (listof (or/c #f "*" time-zone-name/c)))
+                         '("*" #f)])
+                       cs:selector?]
+              @defproc[(cs:duration
+                        [#:time-unit unit
+                         (or/c #f time-unit/c (listof time-unit/c))
+                         #f])
+                       cs:selector?])]{
+  The datetime or duration columns, in one of the units given or in any for
+  @racket[#f]; a @racketidfont{time-unit/c} is @racket['nanoseconds],
+  @racket['microseconds] or @racket['milliseconds]. As a zone, @racket["*"] is any zone and @racket[#f] is none.
+
+  @examples[#:eval ev
+(cs:expand-selector trips (cs:datetime #:time-unit '(microseconds nanoseconds)))
+(cs:expand-selector trips (cs:datetime #:time-zone "*"))
+(cs:expand-selector trips (cs:duration))
+(eval:error (cs:datetime #:time-unit 'hours))]}
+
+@deftogether[(@defproc[(cs:list [inner (or/c #f cs:selector?) #f]) cs:selector?]
+              @defproc[(cs:array [inner (or/c #f cs:selector?) #f]
+                                 [#:width width (or/c #f size/c) #f])
+                       cs:selector?])]{
+  The List or Array columns, only those whose elements have a dtype
+  @racket[inner] picks, and only Arrays of @racket[width], when given.
+  @racket[inner] must select by dtype.
+
+  @examples[#:eval ev
+(cs:expand-selector trips (cs:list))
+(cs:expand-selector trips (cs:list (cs:numeric)))
+(cs:expand-selector trips (cs:array #:width 2))
+(eval:error (cs:list (cs:by-name "stops")))]}
+
+@defproc[(cs:exclude [columns (or/c cs:selector? string? regexp? dtype-spec?)] ...+)
+         cs:selector?]{
+  Every column but the ones given (@tt{cs.exclude}), each a selector or what
+  @racket[col] takes. @racket[exclude] of a selector is one too.
+
+  @examples[#:eval ev
+(cs:expand-selector trips (cs:exclude "id" 'f64 (cs:nested)))
+(cs:expand-selector trips (exclude (cs:numeric) "id"))
+(eval:error (cs:exclude 5))]}
 
 @section[#:tag "ref-ffi"]{Low-level API}
 

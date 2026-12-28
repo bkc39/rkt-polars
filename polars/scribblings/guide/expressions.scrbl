@@ -5,7 +5,8 @@
 
 @title[#:tag "expressions" #:style 'toc]{Expressions}
 
-@see-reference["ref-fluent"]{@racket[col], @racket[all], @racket[exclude] and @racket[over]}
+@see-reference["ref-fluent"]{@racket[col], @racket[all], @racket[exclude] and @racket[over],
+and @secref["ref-selectors"] for the selectors}
 
 @local-table-of-contents[]
 
@@ -32,16 +33,14 @@ df
 
 @subsubsection[#:tag "expressions-col-names"]{Explicit expansion by column name}
 
-API gap: @racket[col] takes one name, so there is no
-@tt{pl.col("price", "day_high", ...)}. A list of expressions is spliced into
-the context, so build one per name.
+@racket[col] of several names is the same expression over each.
 
 @examples[#:eval ev #:label #f
 (define eur-usd-rate 1.09)
 (~> df
-    (with-columns
-     (for/list ([name '("price" "day_high" "day_low" "year_high" "year_low")])
-       (~> (col name) (/ eur-usd-rate) (round #:decimals 2)))))
+    (with-columns (~> (col "price" "day_high" "day_low" "year_high" "year_low")
+                      (/ eur-usd-rate)
+                      (round #:decimals 2))))
 ]
 
 @subsubsection[#:tag "expressions-col-dtype"]{Expansion by data type}
@@ -53,24 +52,19 @@ A dtype selects every column of that dtype; @racket['f64] and
 (~> df (with-columns (~> (col 'float64) (/ eur-usd-rate) (round #:decimals 2))))
 ]
 
-API gap: @racket[col] takes one dtype, and selectors do not compose
-(#208), so @tt{pl.col(pl.Float32, pl.Float64)} is one expression per dtype.
-A dtype no column has matches nothing.
+@racket[col] takes several dtypes, and one no column has matches nothing.
 
 @examples[#:eval ev #:label #f
 (~> df
-    (with-columns
-     (for/list ([type '(float32 float64)])
-       (~> (col type) (/ eur-usd-rate) (round #:decimals 2)))))
+    (with-columns (~> (col 'float32 'float64) (/ eur-usd-rate) (round #:decimals 2))))
 ]
 
 @subsubsection[#:tag "expressions-col-pattern"]{Expansion by pattern matching}
 
-A string of the form @tt{^...$} is a Polars regex, as in Python. The
-context takes several specs, where Python's @tt{col} takes several names.
+A string of the form @tt{^...$} is a Polars regex, as in Python.
 
 @examples[#:eval ev #:label #f
-(select df "ticker" (col "^.*_high$") (col "^.*_low$"))
+(select df (col "ticker" "^.*_high$" "^.*_low$"))
 ]
 
 A Racket regexp is also accepted, and keeps its Racket meaning: it selects
@@ -94,10 +88,11 @@ such a regexp. Match the names in Racket instead.
 
 @subsubsection[#:tag "expressions-col-mixed"]{Arguments cannot be of mixed types}
 
-Each @racket[col] is one name, dtype or pattern, so the mixture is written
-as separate specs.
+@racket[col] takes names and patterns or dtypes, not both. Write separate
+expressions, or use a selector.
 
 @examples[#:eval ev #:label #f
+(eval:error (select df (col "ticker" 'float64)))
 (select df "ticker" (col 'float64))
 ]
 
@@ -111,15 +106,14 @@ API gap: no @tt{DataFrame.equals}.
 
 @subsection[#:tag "expressions-exclude"]{Excluding columns}
 
-@racket[exclude] takes names, Polars regex strings and Racket regexps, read
-as @racket[col] reads them, and applies to any multi-column expression.
+@racket[exclude] takes what @racket[col] takes, and applies to any
+multi-column expression.
 
 @examples[#:eval ev #:label #f
 (select df (exclude (all) "^day_.*$"))
 (select df (~> (col 'float64) (exclude #rx"^day_")))
+(select df (exclude (all) 'float64))
 ]
-
-API gap: no @tt{exclude} by dtype.
 
 @subsection[#:tag "expressions-renaming"]{Column renaming}
 
@@ -180,22 +174,40 @@ Build the expressions first, then hand them to one context.
 
 @subsection[#:tag "expressions-selectors"]{More flexible column selections}
 
-API gap: no @tt{polars.selectors}, and selectors do not compose with set
-operations (#208). A union of disjoint selections is a list of specs;
-anything else is a Racket filter over the names.
+@racketmodname[polars/selectors] is Python's @tt{polars.selectors}: functions
+that pick columns by dtype, name or position, and combine as sets.
 
-@examples[#:eval ev #:label #f
-(select df (col 'string) (col #rx"_high$"))
-(select df (filter (lambda (name)
-                     (and (regexp-match? #rx"_" name)
-                          (~> (ref df name) dtype (eq? 'string) not)))
-                   (column-names df)))
+@racketblock[
+(require (prefix-in cs: polars/selectors))
 ]
 
-@subsubsection[#:tag "expressions-debugging-selectors"]{Debugging selectors}
+The union of the strings and the names that end with @racket["_high"]:
 
-@racket[multi-column-expr?] plays @tt{cs.is_selector}, an expression prints
-as its plan, and selecting from the frame lists what a selector matches.
+@examples[#:eval ev #:label #f
+(select df (or (cs:string) (cs:ends-with "_high")))
+]
+
+@subsubsection[#:tag "expressions-set-operations"]{Combining selectors with set operations}
+
+@tabular[#:sep @hspace[2]
+         #:row-properties '(bottom-border ())
+         (list (list @bold{Operation} @bold{Racket} @bold{Python})
+               (list "Union" @racket[(or _a _b)] @tt{A | B})
+               (list "Intersection" @racket[(and _a _b)] @tt{A & B})
+               (list "Difference" @racket[(- _a _b)] @tt{A - B})
+               (list "Symmetric difference" @racket[(xor _a _b)] @tt{A ^ B})
+               (list "Complement" @racket[(not _a)] @tt{~A}))]
+
+@examples[#:eval ev #:label #f
+(select df (- (cs:contains "_") (cs:string)))
+]
+
+@subsubsection[#:tag "expressions-operator-ambiguity"]{Resolving operator ambiguity}
+
+Between selectors @racket[not] and its kin mean sets, so @racket[not] of
+@racket[cs:starts-with] picks the other columns. Python calls
+@tt{.as_expr()} to negate the values instead; here @racket[col] does, as it
+is never a selector.
 
 @examples[#:eval ev #:label #f
 (define people
@@ -204,10 +216,20 @@ as its plan, and selecting from the frame lists what a selector matches.
              [has_kids '(#f #f)]
              [has_tattoos '(#t #f)]
              [is_alive '(#t #t)]))
+(select people (not (cs:starts-with "has_")))
 (select people (not (col #rx"^has_")))
-(~> (col #rx"^has_") not multi-column-expr?)
-(not (col #rx"^has_"))
-(~> people (select (col #rx"^has_")) column-names)
+]
+
+@subsubsection[#:tag "expressions-debugging-selectors"]{Debugging selectors}
+
+@racket[cs:selector?] tells a selector from another expression, and
+@racket[cs:expand-selector] lists what one picks.
+
+@examples[#:eval ev #:label #f
+(list (cs:selector? (not (cs:starts-with "has_")))
+      (cs:selector? (not (col #rx"^has_"))))
+(cs:expand-selector people (cs:starts-with "has_"))
+(- (cs:boolean) (cs:starts-with "has_"))
 ]
 
 @racket[meta-root-names] and @racket[meta-output-name] read the plan
