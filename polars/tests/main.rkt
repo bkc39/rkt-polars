@@ -57,7 +57,8 @@
                                         (simplify-path (path->complete-path collection-dir)))))))
 
   (define section-levels '((section . 1) (subsection . 2) (subsubsection . 3)))
-  (define def-heads '(defproc defproc* defproc/arguments defform defform* defidform defthing))
+  (define def-heads
+    '(defproc defproc* defproc/arguments defform defform* defidform defselector defthing))
 
   (define (drop-options args)
     (match args
@@ -73,7 +74,7 @@
   (define (form-names head args)
     (match* (head (if (link-target? args) (drop-options args) '()))
       [(_ '()) '()]
-      [((or 'defproc 'defform) (list (cons (? symbol? name) _) _ ...)) (list name)]
+      [((or 'defproc 'defselector 'defform) (list (cons (? symbol? name) _) _ ...)) (list name)]
       [('defform (list (? symbol? name) _ ...)) (list name)]
       [('defproc* (list (list (list (cons (? symbol? names) _) _ ...) ...) _ ...))
        (remove-duplicates names)]

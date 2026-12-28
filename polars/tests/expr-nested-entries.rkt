@@ -190,7 +190,7 @@
     (define a (col 'i64))
     (define b (col 'f64))
     (check-releases (list (list expr-cols/who '("x" "y"))
-                          (list expr-dtype-cols/who '("i64" "str"))
+                          (list expr-dtype-cols/who '("int64" "string"))
                           (list expr-exclude-selector/who a b)
                           (list selector-by-name/who '("x") #t)
                           (list selector-by-index/who '(0 -1) #f)
