@@ -102,10 +102,10 @@
              [has_tattoos '(#t #f)]
              [is_alive '(#t #t)]))
 
-;; `not` of a selector is every other column; `not` of a col negates values.
-(displayln (select people (name-prefix (not (col #rx"^has_")) "not_")))
+(displayln (select people (not (cs:starts-with "has_"))))
+(displayln (select people (~> (col #rx"^has_") not (name-prefix "not_"))))
 
-(displayln (cs:selector? (not (col #rx"^has_"))))
+(displayln (~> (col #rx"^has_") not cs:selector?))
 (displayln (cs:expand-selector people (cs:starts-with "has_")))
 (displayln
  (for/list ([e (amplitude-expressions '("day" "year"))])

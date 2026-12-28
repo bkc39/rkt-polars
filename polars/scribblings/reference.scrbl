@@ -207,8 +207,8 @@ signature below spells out.
               @defproc[(multi-column-expr? [v any/c]) boolean?])]{
   @racket[(all)] is every column (@tt{pl.all()}); inside @racket[agg] it is
   every column that is not a group key. @racket[exclude] removes columns
-  from a multi-column expression --- @racket[(all)], or a dtype or regexp
-  @racket[col], or any expression built over one --- by name, by regexp or
+  from a multi-column expression --- @racket[(all)], a dtype or regexp
+  @racket[col], a selector, or any expression built over one --- by name, by regexp or
   by dtype (@tt{.exclude}), each read as @racket[col] reads it, so a name of
   the form @tt{^...$} is a Polars regex; names and dtypes do not mix, and
   @racket[cs:exclude] takes both. A name the frame does not have is
@@ -4625,7 +4625,7 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 
 @deftogether[(@defselector[(cs:list [inner (or/c #f cs:selector?) #f]) cs:selector?]
               @defselector[(cs:array [inner (or/c #f cs:selector?) #f]
-                                     [#:width width (or/c #f size/c) #f])
+                                     [#:width width (or/c #f nonnegative-int64/c) #f])
                            cs:selector?])]{
   The List or Array columns, only those whose elements have a dtype
   @racket[inner] picks, and only Arrays of @racket[width], when given.
