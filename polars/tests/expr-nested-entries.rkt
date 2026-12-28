@@ -42,19 +42,25 @@
            (only-in (submod polars/private/owned internal) series-drop)
            (only-in (submod polars/private/series-ops internal) series-str-json-decode/who)
            (only-in polars series)
-           (only-in polars/tests/test-helpers drops-during drops-once))
+           (only-in polars/tests/test-helpers drops-during drops-once settle!))
 
   (define (check-releases entries)
-    (for ([row (in-list entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry))
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
+    (define (release-each)
+      (define before (expr-drop-count))
+      (for ([row (in-list entries)] [released (in-naturals 1)])
+        (match-define (list entry args ...) row)
+        (expr-drop (apply entry 'test args))
+        (check-equal? (- (expr-drop-count) before) released (format "~a" entry)))
+      (settle!))
+    (check-equal? (drops-during expr-drop-count release-each) (length entries))
+    (define (refuse-each-argument)
+      (for ([row (in-list entries)])
+        (match-define (list entry args ...) row)
+        (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
           (check-exn exn:fail?
                      (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
+                     (format "~a ~a" entry position)))))
+    (check-equal? (drops-during expr-drop-count refuse-each-argument) 0))
 
   (test-case "the list entry points release their results once, and nothing when refused"
     (define x (col "x"))
@@ -84,18 +90,7 @@
             (list expr-unique/who x #t)
             (list expr-bool-any/who x #t)
             (list expr-bool-all/who x #t)))
-    (for ([row (in-list list-entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry)))
-    (for ([row (in-list (cdr list-entries))])
-      (match-define (list entry args ...) row)
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
-          (check-exn exn:fail?
-                     (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
+    (check-releases list-entries))
 
   (test-case "array and struct entries release a result once, and nothing when refused"
     (define x (col "x"))
