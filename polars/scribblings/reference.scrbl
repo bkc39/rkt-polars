@@ -1731,7 +1731,19 @@ stations
 (implode (ref keyed "v"))
 (eval:error (implode 1))]}
 
-@defproc[(over [e col-expr/c] [key col-expr/c] ...+) Expr-ptr?]{
+@defproc*[([(over [e col-expr/c]
+                  [key col-expr/c] ...+
+                  [#:mapping-strategy mapping-strategy
+                   (or/c 'group-to-rows 'explode 'join) 'group-to-rows])
+            Expr-ptr?]
+           [(over [e col-expr/c]
+                  [key col-expr/c] ...
+                  [#:order-by order-by (or/c col-expr/c (non-empty-listof col-expr/c))]
+                  [#:descending descending boolean? #f]
+                  [#:nulls-last nulls-last boolean? #f]
+                  [#:mapping-strategy mapping-strategy
+                   (or/c 'group-to-rows 'explode 'join) 'group-to-rows])
+            Expr-ptr?])]{
   A window function (@tt{Expr.over}): @racket[e] is computed within each
   group of the @racket[key]s — column names or expressions, as
   @racket[group-by] takes them — and broadcast back onto the group's rows
@@ -1739,8 +1751,18 @@ stations
   @racket[with-columns] where @racket[agg] would collapse it. An aggregate
   is repeated on every row of its group; an expression that keeps one value
   per row, such as @racket[rank], is computed within the group and each
-  value lands on the row it came from. Only Polars' default
-  @tt{group_to_rows} mapping is exposed.
+  value lands on the row it came from.
+
+  With @racket[#:order-by] each group is computed in that order, as a running
+  total by date needs, and the values still land on the rows they came from.
+  @racket[#:descending] and @racket[#:nulls-last] are about that order. Then
+  the keys may be left out, and the whole frame is one group.
+
+  @racket[#:mapping-strategy] says where a group's values go:
+  @racket['group-to-rows] to the group's rows, one each; @racket['join] to
+  every row of the group, as one list; @racket['explode] one after another,
+  group by group in order of first appearance, however many there are, so
+  every other column selected must be mapped the same way.
 
   @examples[#:eval ev
 (define kv (dataframe [k '("x" "y" "x")]
@@ -1754,7 +1776,15 @@ stations
                       (~> (col "v") mean (over (col "k")) (alias "mean"))
                       (~> (col "v") (rank #:descending #t) (over "k") (alias "rank"))
                       (~> (col "v") max (over (> (col "v") 1)) (alias "band_max"))))
-(eval:error (over (col "v")))]}
+(define sales (dataframe [store '("a" "b" "a" "b")]
+                         [day '(2 2 1 1)]
+                         [sold '(10 20 30 40)]))
+(~> sales (with-columns (~> (cum-sum "sold") (over "store" #:order-by "day") (alias "to_date"))
+                        (~> (cum-sum "sold") (over #:order-by '("day" "store")) (alias "all"))))
+(with-columns sales (~> "sold" (over "store" #:mapping-strategy 'join) (alias "of_store")))
+(~> sales (select (~> (all) (sort-by #:by "day") (over "store" #:mapping-strategy 'explode))))
+(eval:error (over (col "v")))
+(eval:error (select sales (over (head "sold" 1) "store")))]}
 
 @deftogether[(@defproc[(rank [x col-expr/c]
                              [#:method method (or/c 'average 'min 'max 'dense 'ordinal) 'average]
