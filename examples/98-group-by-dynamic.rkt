@@ -34,8 +34,8 @@
 
 (displayln
  (with-columns sales
-   (alias (rolling (sum "sold") "day" #:period "7d") "week")
-   (alias (- (col "sold") (rolling (mean "sold") "day" #:period "7d")) "above")))
+   (~> (sum "sold") (rolling "day" #:period "7d") (alias "week"))
+   (~> (col "sold") (- (rolling (mean "sold") "day" #:period "7d")) (alias "above"))))
 
 (with-handlers ([exn:fail:contract? (lambda (e) (displayln (exn-message e)))])
   (rolling (sum "sold") "day" #:period "7d" #:group-by "shop"))

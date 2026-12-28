@@ -374,3 +374,28 @@ fn window_groups_refuse_a_null_pointer() {
         "an expression is null",
     );
 }
+
+#[test]
+fn a_window_a_little_longer_than_its_step_overlaps() {
+    let daily = df! {
+        "day" => (JANUARY..JANUARY + 60).collect::<Vec<_>>(),
+        "sold" => (0..60i64).map(|i| i * 7 % 11).collect::<Vec<_>>(),
+    }
+    .unwrap()
+    .lazy()
+    .with_column(col("day").cast(DataType::Date));
+    let days = Duration::parse("4d");
+    let low = col("sold").min();
+    let peak = low
+        .rolling(col("day"), days, -days, ClosedWindow::Right)
+        .max();
+    let windows = DynamicGroupOptions {
+        every: Duration::parse("4w"),
+        period: Duration::parse("1mo"),
+        offset: Duration::parse("0ns"),
+        start_by: StartBy::DataPoint,
+        ..Default::default()
+    };
+    let grouped = daily.group_by_dynamic(col("day"), NO_KEYS, windows);
+    assert_eq!(sold(&grouped.agg([peak]).collect().unwrap()), [3, 9, 7]);
+}
