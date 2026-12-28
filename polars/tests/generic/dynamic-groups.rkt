@@ -5,7 +5,7 @@
            (only-in gregor date datetime)
            (only-in threading ~>)
            (only-in polars
-                    + - > agg alias all col collect column-names dataframe dataframe->rows
+                    + - > agg alias all cast col collect column-names dataframe dataframe->rows
                     dataframe? dtype filter group-by group-by-dynamic grouped? head lazy len lit
                     lazyframe? max mean over polars-null ref rolling select
                     series->list sort sum with-columns)
@@ -89,7 +89,15 @@
                   '("shop" "_lower_boundary" "_upper_boundary" "day" "sold"))
     (check-column (ref bounded "_upper_boundary") '(datetime microseconds #f)
                   (list (datetime 2024 2 1) (datetime 2024 3 1) (datetime 2024 4 1)
-                        (datetime 2024 2 1))))
+                        (datetime 2024 2 1)))
+    (define lower
+      (~> (lazy sales)
+          (group-by-dynamic "day" #:every "1mo" #:include-boundaries #t)
+          (agg total)
+          (select (cast (col "_lower_boundary") 'date))
+          collect
+          (ref "_lower_boundary")))
+    (check-column lower 'date (list jan feb mar)))
 
   (test-case "rolling aggregates the window of each row"
     (define (four-days #:offset [offset #f] #:closed [closed 'right])
@@ -174,7 +182,17 @@
                   '((1 4 4) (2)))
     (check-equal? (~> sales (group-by-dynamic "day" #:every "1mo") (agg week) (ref "sold")
                       series->list)
-                  '((1 3) (3) (4))))
+                  '((1 3) (3) (4)))
+    (define peak (max (rolling total "day" #:period "4d")))
+    (check-column (only sales (rolling peak "day" #:period "4d")) 'int64 '(1 3 5 4))
+    (check-column (~> sales (rolling "day" #:period "4d") (agg peak) (ref "sold"))
+                  'int64 '(1 3 5 4))
+    (check-column (~> sales (group-by-dynamic "day" #:every "2d" #:period "1d") (agg peak)
+                      (ref "sold"))
+                  'int64 '(1 3))
+    (check-column (~> sales (group-by-dynamic "day" #:every "1w" #:period "2w") (agg peak)
+                      (ref "sold"))
+                  'int64 '(5 4 4)))
 
   (test-case "one rolling expression serves twice in a plan"
     (define four-days (rolling total "day" #:period "4d"))

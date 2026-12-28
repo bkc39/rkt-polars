@@ -1794,9 +1794,7 @@ stations
   each row's window (@tt{Expr.rolling}); without an aggregate it is a list.
 
   In @racket[over] and in @racket[agg], Polars does not check that an expression's
-  index is sorted. Inside windows that overlap or leave gaps, those of another
-  @racket[rolling] or of @racket[group-by-dynamic], its rolling expressions fail or
-  are wrong.
+  index is sorted.
 
   @examples[#:eval ev
 (~> till (rolling "day" #:period "3d") (agg (sum "sold")))

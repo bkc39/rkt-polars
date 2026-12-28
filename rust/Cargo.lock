@@ -1623,7 +1623,7 @@ dependencies = [
 [[package]]
 name = "polars"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "getrandom 0.2.15",
  "getrandom 0.4.3",
@@ -1647,7 +1647,7 @@ dependencies = [
 [[package]]
 name = "polars-arrow"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "atoi_simd",
  "avro-schema",
@@ -1692,7 +1692,7 @@ dependencies = [
 [[package]]
 name = "polars-async"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "atomic-waker",
  "crossbeam-channel",
@@ -1711,7 +1711,7 @@ dependencies = [
 [[package]]
 name = "polars-buffer"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bytemuck",
  "either",
@@ -1723,7 +1723,7 @@ dependencies = [
 [[package]]
 name = "polars-compute"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "atoi_simd",
  "bytemuck",
@@ -1748,7 +1748,7 @@ dependencies = [
 [[package]]
 name = "polars-config"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "polars-error",
  "serde",
@@ -1757,7 +1757,7 @@ dependencies = [
 [[package]]
 name = "polars-core"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bitflags",
  "boxcar",
@@ -1797,7 +1797,7 @@ dependencies = [
 [[package]]
 name = "polars-dtype"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "boxcar",
  "hashbrown 0.17.1",
@@ -1811,7 +1811,7 @@ dependencies = [
 [[package]]
 name = "polars-error"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "avro-schema",
  "object_store",
@@ -1825,7 +1825,7 @@ dependencies = [
 [[package]]
 name = "polars-expr"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bitflags",
  "chrono-tz",
@@ -1852,7 +1852,7 @@ dependencies = [
 [[package]]
 name = "polars-io"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "async-trait",
  "atoi_simd",
@@ -1903,7 +1903,7 @@ dependencies = [
 [[package]]
 name = "polars-json"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1924,7 +1924,7 @@ dependencies = [
 [[package]]
 name = "polars-lazy"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bitflags",
  "chrono",
@@ -1953,7 +1953,7 @@ dependencies = [
 [[package]]
 name = "polars-mem-engine"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "memmap2",
  "polars-arrow",
@@ -1974,7 +1974,7 @@ dependencies = [
 [[package]]
 name = "polars-ooc"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "async-trait",
  "boxcar",
@@ -1995,7 +1995,7 @@ dependencies = [
 [[package]]
 name = "polars-ops"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "argminmax",
  "base64",
@@ -2032,7 +2032,7 @@ dependencies = [
 [[package]]
 name = "polars-parquet"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "async-stream",
  "base64",
@@ -2072,7 +2072,7 @@ dependencies = [
 [[package]]
 name = "polars-plan"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bitflags",
  "blake3",
@@ -2114,7 +2114,7 @@ dependencies = [
 [[package]]
 name = "polars-row"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -2129,7 +2129,7 @@ dependencies = [
 [[package]]
 name = "polars-schema"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "indexmap",
  "polars-error",
@@ -2141,7 +2141,7 @@ dependencies = [
 [[package]]
 name = "polars-sql"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "bitflags",
  "hex",
@@ -2160,7 +2160,7 @@ dependencies = [
 [[package]]
 name = "polars-stream"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -2204,7 +2204,7 @@ dependencies = [
 [[package]]
 name = "polars-time"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "atoi_simd",
  "bytemuck",
@@ -2226,7 +2226,7 @@ dependencies = [
 [[package]]
 name = "polars-utils"
 version = "0.55.2"
-source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
+source = "git+https://github.com/bkc39/polars?rev=e397ea0e8f3a679f2ce9f596eadb405b068a110e#e397ea0e8f3a679f2ce9f596eadb405b068a110e"
 dependencies = [
  "argminmax",
  "bincode",

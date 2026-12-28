@@ -3,6 +3,7 @@ use super::*;
 
 const LEFT: u8 = 1;
 const RIGHT: u8 = 2;
+const NO_KEYS: [Expr; 0] = [];
 
 /// Days since 1970: 30 and 31 January, 3 February and 1 March 2024.
 const DAYS: [i32; 4] = [19752, 19753, 19756, 19783];
@@ -263,6 +264,50 @@ fn a_missing_index_is_an_error_and_no_panic() {
         let rows = rolled(&sales(), index, &[], "1d", None, RIGHT);
         refuses(rows, "nope");
     }
+}
+
+#[test]
+fn a_plan_knows_the_dtype_of_its_boundaries() {
+    for index in ["day", "k"] {
+        let every = if index == "day" { "1mo" } else { "3i" };
+        let options = DynamicGroupOptions {
+            every: Duration::parse(every),
+            period: Duration::parse(every),
+            offset: Duration::parse("0ns"),
+            include_boundaries: true,
+            ..Default::default()
+        };
+        let mut plan = sales()
+            .group_by_dynamic(col(index), NO_KEYS, options)
+            .agg([col("sold").sum()]);
+        let planned = plan.collect_schema().unwrap();
+        assert_eq!(&planned, plan.collect().unwrap().schema());
+    }
+}
+
+#[test]
+fn a_rolling_expression_runs_inside_windows_that_overlap_or_leave_gaps() {
+    let span = Duration::parse("4d");
+    let sum = col("sold").sum();
+    let peak = [sum
+        .rolling(col("day"), span, -span, ClosedWindow::Right)
+        .max()];
+    let windows = RollingGroupOptions {
+        period: span,
+        offset: -span,
+        closed_window: ClosedWindow::Right,
+        ..Default::default()
+    };
+    let overlapping = sales().rolling(col("day"), NO_KEYS, windows).agg(&peak);
+    assert_eq!(sold(&overlapping.collect().unwrap()), [1, 3, 5, 4]);
+    let gaps = DynamicGroupOptions {
+        every: Duration::parse("2d"),
+        period: Duration::parse("1d"),
+        offset: Duration::parse("0ns"),
+        ..Default::default()
+    };
+    let gapped = sales().group_by_dynamic(col("day"), NO_KEYS, gaps);
+    assert_eq!(sold(&gapped.agg(&peak).collect().unwrap()), [1, 3]);
 }
 
 #[test]
