@@ -2281,7 +2281,8 @@ stations
                        (or/c series? Expr-ptr?)])]{
   The standard deviation or variance over the same windows as
   @racket[rolling-mean] (@tt{Expr.rolling_std}). The divisor is the number of
-  values less @racket[ddof]. A weighted result ignores @racket[ddof].
+  values less @racket[ddof]. With @racket[weights], a row counts as many times as
+  its weight, and @racket[ddof] is ignored.
 
   @examples[#:eval ev
 (rolling-std visits 3)

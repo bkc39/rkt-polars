@@ -2,6 +2,7 @@ use super::range::{closed_window, interval_arg};
 use crate::prelude::*;
 use crate::{boxed_result, deref_arg, quantile_method, slice_or_empty, StrArg};
 use polars::polars_compute::rolling::RollingQuantileParams;
+use polars_plan::prelude::FunctionOptions;
 
 const MICROSECONDS_IN_DAY: f64 = 86_400_000_000.0;
 
@@ -33,6 +34,21 @@ impl Reduction {
                 RollingFnParams::Kurtosis { fisher, bias }
             }
         })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Mean => "rolling_mean",
+            Self::Sum => "rolling_sum",
+            Self::Min => "rolling_min",
+            Self::Max => "rolling_max",
+            Self::Quantile(_) => "rolling_quantile",
+            Self::Std(_) => "rolling_std",
+            Self::Var(_) => "rolling_var",
+            Self::Rank(..) => "rolling_rank",
+            Self::Skew { .. } => "rolling_skew",
+            Self::Kurtosis { .. } => "rolling_kurtosis",
+        }
     }
 
     /// Whether a reduction of dates or times is itself one.
@@ -192,6 +208,23 @@ fn reduced(
     }
 }
 
+/// The function `e` as one that keeps its input's length, so that polars
+/// spreads its value of a scalar over the rows as it does its own functions'.
+fn length_preserving(e: Expr, name: &'static str) -> Expr {
+    let Expr::AnonymousFunction {
+        input, function, ..
+    } = e
+    else {
+        unreachable!("apply builds an anonymous function");
+    };
+    Expr::AnonymousFunction {
+        input,
+        function,
+        options: FunctionOptions::length_preserving(),
+        fmt_str: Box::new(PlSmallStr::from_static(name)),
+    }
+}
+
 /// `reduced` as an expression: polars' own panics on weights beside a null,
 /// on the skew of an empty column, on weighted integers within `over`, and on
 /// the rank of a null in no rows, and allocates the window of a quantile.
@@ -200,7 +233,7 @@ fn rolled(
     reduction: Reduction,
     options: RollingOptionsFixedWindow,
 ) -> Expr {
-    e.apply_with_fmt_str(
+    let rolled = e.apply(
         move |c| {
             reduced(c.as_materialized_series(), reduction, options.clone())
                 .map(Column::from)
@@ -209,8 +242,8 @@ fn rolled(
             let dtype = reduction.dtype(field.dtype());
             Ok(Field::new(field.name().clone(), dtype))
         },
-        "rolling",
-    )
+    );
+    length_preserving(rolled, reduction.name())
 }
 
 /// `Expr::rolling_rank_by`, but of the rank's dtype where no row has a rank:
@@ -221,7 +254,7 @@ fn ranked_by(
     reduction: Reduction,
     options: RollingOptionsDynamicWindow,
 ) -> Expr {
-    e.apply_many(
+    let ranked = e.apply_many(
         move |columns| {
             let s = columns[0].as_materialized_series();
             let by = columns[1].as_materialized_series();
@@ -234,7 +267,8 @@ fn ranked_by(
             let dtype = reduction.dtype(fields[0].dtype());
             Ok(Field::new(fields[0].name().clone(), dtype))
         },
-    )
+    );
+    length_preserving(ranked, "rolling_rank_by")
 }
 
 /// Each row's reduction (0 mean, 1 sum, 2 min, 3 max, 4 quantile, 5 std,
