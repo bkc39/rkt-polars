@@ -7,7 +7,7 @@
                     * + / alias agg all cast col collect column-names dataframe dtype explain
                     expr->string expr-drop filter group-by lazy lit mean meta-output-name
                     name-keep name-map name-map-fields name-prefix name-prefix-fields name-replace
-                    name-suffix name-to-lowercase name-to-uppercase over ref select series->list
+                    name-suffix name-to-lowercase name-to-uppercase over ref select series series->list
                     struct-fields sum with-columns ~>)
            (only-in (rename-in polars [not pl:not]) pl:not)
            (only-in (submod polars/private/name-maps internal) procedures)
@@ -106,10 +106,10 @@
 
   (test-case "name-map-fields calls it on each field of a struct"
     (check-equal? (dtype (ref (select points (name-map-fields "p" string-upcase)) "p"))
-                  '(struct (X int64) (Y int64)))
+                  '(struct ("Y" int64) ("X" int64)))
     (define twice (~> "p" (name-prefix-fields "a") (name-map-fields reversed)))
     (check-equal? (dtype (ref (select points twice) "p"))
-                  '(struct (xa int64) (Ya int64)))
+                  '(struct ("Ya" int64) ("xa" int64)))
     (check-exn #rx"^select: .*not supported for dtype `i64`"
                (lambda () (names-of (name-map-fields "n" string-upcase)))))
 
@@ -153,7 +153,7 @@
                   '("name" "avg_width" "avg_height")))
 
   (test-case "a name is asked for once, however wide the frame"
-    (define wide (apply dataframe (for/list ([i 40]) (list (format "c~a" i) '(1)))))
+    (define wide (apply dataframe (for/list ([i 40]) (series '(1) #:name (format "c~a" i)))))
     (define asked '())
     (define e (name-map (name-map (all) (lambda (name) (set! asked (cons name asked)) name))
                         string-upcase))
