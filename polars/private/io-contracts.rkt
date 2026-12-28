@@ -36,5 +36,5 @@
     [(list (? string?) ...) (values 1 columns '())]
     [_ (values 2 '() columns)]))
 
-(define (given v default)
+(define (given v [default #f])
   (if (unsupplied-arg? v) default v))

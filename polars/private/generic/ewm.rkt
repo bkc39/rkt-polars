@@ -2,28 +2,30 @@
 
 (require (for-syntax racket/base)
          (only-in racket/contract/base
-                  ->i <=/c >/c >=/c and/c contract-out rename-contract unsupplied-arg?)
+                  ->i <=/c >/c >=/c and/c contract-out or/c rename-contract)
          (only-in racket/list count)
          syntax/parse/define
+         (only-in threading ~>)
          (only-in polars/private/c-integer uint32/c)
          (only-in (submod polars/private/expr internal) expr-ewm-mean-by/who expr-ewm/who)
          (only-in polars/private/generic/core series?)
          (only-in polars/private/generic/expr-util
                   call-with-key column/c define-column-op finite-double? like/c
-                  series-or-expr/c))
+                  series-or-expr/c)
+         (only-in polars/private/io-contracts given))
 
 (define (decays-mismatch . decays)
-  (or (= 1 (count (lambda (decay) (not (unsupplied-arg? decay))) decays))
+  (or (= 1 (count given decays))
       "the decay is exactly one of #:com, #:span, #:half-life and #:alpha"))
 
 (define-syntax-parse-rule (define-ewm-contract name:id option ...)
   (define name
     (rename-contract
      (->i ([x column/c])
-          (#:com [com (and/c finite-double? (>=/c 0))]
-           #:span [span (and/c finite-double? (>=/c 1))]
-           #:half-life [half-life (and/c finite-double? (>/c 0))]
-           #:alpha [alpha (and/c finite-double? (>/c 0) (<=/c 1))]
+          (#:com [com (or/c #f (and/c finite-double? (>=/c 0)))]
+           #:span [span (or/c #f (and/c finite-double? (>=/c 1)))]
+           #:half-life [half-life (or/c #f (and/c finite-double? (>/c 0)))]
+           #:alpha [alpha (or/c #f (and/c finite-double? (>/c 0) (<=/c 1)))]
            #:adjust [adjust boolean?]
            option ...
            #:min-samples [min-samples uint32/c]
@@ -49,7 +51,7 @@
   (cond
     [com (/ 1 (+ 1.0 com))]
     [span (/ 2 (+ 1.0 span))]
-    [half-life (- 1 (exp (- (/ (log 2.0) half-life))))]
+    [half-life (~> (log 2.0) (/ half-life) - exp (- 1 _))]
     [else alpha]))
 
 (define-syntax-parse-rule (define-ewm (name:id option ...) kind:expr bias:expr)

@@ -19,6 +19,8 @@
     (for ([smoothed (in-list (list (ewm-mean x #:com 1) (ewm-mean x #:span 3)
                                    (ewm-mean x #:half-life 1) (ewm-mean x #:alpha 1/2)))])
       (check-floats smoothed '(1 1.6666666666666665 2.4285714285714284 3.8)))
+    (check-floats (ewm-mean x #:com 1 #:span #f #:half-life #f #:alpha #f)
+                  '(1 1.6666666666666665 2.4285714285714284 3.8))
     (check-floats (ewm-mean x #:com 0) '(1 2 3 5))
     (check-floats (ewm-mean x #:alpha 1) '(1 2 3 5))
     (check-equal? (series-name (ewm-mean x #:com 1)) "x"))
@@ -84,6 +86,7 @@
 
   (test-case "a misused argument is the caller's violation"
     (for ([bad (in-list (list (lambda () (ewm-mean x))
+                              (lambda () (ewm-mean x #:com #f))
                               (lambda () (ewm-mean x #:com 1 #:span 3))
                               (lambda () (ewm-mean x #:com -1))
                               (lambda () (ewm-mean x #:com +inf.0))

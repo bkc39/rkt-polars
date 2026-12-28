@@ -3,6 +3,8 @@
 (module+ test
   (require rackunit
            (only-in gregor date datetime)
+           (only-in gregor/time time)
+           (only-in racket/list make-list)
            (only-in threading ~>)
            (only-in polars
                     agg alias col dataframe dtype group-by over polars-null ref
@@ -26,10 +28,8 @@
     (check-column (rolling-min x 2) 'int64 (list none 1 2 3 4))
     (check-column (rolling-max x 2) 'int64 (list none 2 3 4 5))
     (check-floats (rolling-median visits 3) (list none none 2 4 3))
-    (check-floats (rolling-std x 2) (cons none (build-list 4 (lambda (_) 0.7071067811865476))))
-    (check-floats (rolling-var x 2) (list none 0.5 0.5 0.5 0.5))
-    (check-floats (rolling-var visits 3 #:ddof 0)
-                  (list none none 1.5555555555555556 8.666666666666666 9.555555555555555))
+    (check-floats (rolling-std x 2) (cons none (make-list 4 0.7071067811865476)))
+    (check-floats (rolling-var x 2) (cons none (make-list 4 1/2)))
     (check-equal? (series-name (rolling-mean x 2)) "x"))
 
   (test-case "min-samples keeps a short window, and center puts its row in the middle"
@@ -39,13 +39,22 @@
     (check-floats (rolling-mean x 3 #:center #t) (list none 2 3 4 none))
     (check-floats (rolling-median x 3 #:center #t) (list none 2 3 4 none)))
 
+  (test-case "a window longer than the column holds every row"
+    (for ([values (in-list `((1 4 2) (1 ,none 2)))] [median (in-list '(2 1.5))])
+      (define ys (series values))
+      (check-floats (rolling-median ys 4294967295 #:min-samples 1 #:center #t)
+                    (make-list 3 median))
+      (check-floats (rolling-median ys 4294967295) (make-list 3 none))))
+
   (test-case "a null counts for no sample"
     (define holed (series (list 1 none 3 4 none)))
     (check-floats (rolling-mean holed 2) (list none none none 3.5 none))
     (check-floats (rolling-mean holed 2 #:min-samples 1) '(1 1 3 3.5 4))
     (check-column (rolling-sum holed 2 #:min-samples 1) 'int64 '(1 1 3 7 4))
     (check-column (rolling-rank holed 2 #:min-samples 1 #:method 'min) 'uint32
-                  (list 1 none 1 2 none)))
+                  (list 1 none 1 2 none))
+    (check-column (rolling-rank holed 0) 'float64 (make-list 5 none))
+    (check-column (rolling-rank holed 0 #:method 'dense) 'uint32 (make-list 5 none)))
 
   (test-case "an empty column stays empty, in the dtype of a full one"
     (define empty-ints (series '() #:dtype 'int64))
@@ -54,7 +63,10 @@
                                rolling-skew rolling-kurtosis))])
       (check-column (roll empty-ints 3) 'float64 '()))
     (check-column (rolling-rank empty-ints 3 #:method 'dense) 'uint32 '())
-    (check-column (rolling-sum empty-ints "2i" #:by empty-ints) 'int64 '()))
+    (check-column (rolling-sum empty-ints "2i" #:by empty-ints) 'int64 '())
+    (define empty-dates (series '() #:dtype 'date))
+    (for ([roll (in-list (list rolling-mean rolling-median))])
+      (check-column (roll empty-dates 2) '(datetime microseconds #f) '())))
 
   (test-case "a rolling result has Polars' dtype"
     (define dates (series (list (date 2024 1 1) (date 2024 1 3))))
@@ -62,7 +74,8 @@
     (check-column (rolling-mean dates 2) '(datetime microseconds #f)
                   (list none (datetime 2024 1 2)))
     (check-column (rolling-max dates 2) 'date (list none (date 2024 1 3)))
-    (check-equal? (dtype (rolling-mean (series '(1.0 2.0) #:dtype 'float32) 2)) 'float32)
+    (for ([roll (in-list (list rolling-mean rolling-median))])
+      (check-equal? (dtype (roll (series '(1.0 2.0) #:dtype 'float32) 2)) 'float32))
     (check-column (rolling-mean (series '("a" "b")) 1) 'float64 (list none none))
     (check-exn #rx"^rolling-sum: .*str" (lambda () (rolling-sum (series '("a" "b")) 1)))
     (check-exn #rx"^rolling-rank: .*str" (lambda () (rolling-rank (series '("a" "b")) 1))))
@@ -73,9 +86,9 @@
     (check-floats (rolling-min x 3 #:weights '(1 2 3)) (list none none 1 2 3))
     (check-floats (rolling-max x 3 #:weights '(1 2 3)) (list none none 9 12 15))
     (check-floats (rolling-var x 3 #:weights '(1 2 3))
-                  (cons none (cons none (build-list 3 (lambda (_) 0.5555555555555571)))))
+                  (list* none none (make-list 3 0.5555555555555571)))
     (check-floats (rolling-std x 3 #:weights '(1 2 3))
-                  (cons none (cons none (build-list 3 (lambda (_) 0.745355992499931)))))
+                  (list* none none (make-list 3 0.745355992499931)))
     (check-floats (rolling-mean x 3 #:weights '(1 2 3) #:min-samples 1)
                   '(1 1.6 2.3333333333333335 3.3333333333333335 4.333333333333333))
     (check-floats (rolling-mean x 3 #:weights '(1 2 3) #:min-samples 1 #:center #t)
@@ -96,13 +109,28 @@
       (check-floats (rolling-median (series '(1 2)) 3 #:weights '(1 1 1) #:center center)
                     (list none none))))
 
-  (test-case "weights refuse nulls and anything but numbers"
+  (test-case "a weighted mean, median or quantile of dates and times is one"
+    (define dates (series (for/list ([d (in-list '(1 2 4 8))]) (date 2024 3 d))))
+    (define medians (list none (datetime 2024 3 1 12) (datetime 2024 3 3) (datetime 2024 3 6)))
+    (check-column (rolling-mean dates 2 #:weights '(1 2)) '(datetime microseconds #f)
+                  (list none (datetime 2024 3 1 16) (datetime 2024 3 3 8) (datetime 2024 3 6 16)))
+    (for ([rolled (in-list (list (rolling-median dates 2) (rolling-median dates 2 #:weights '(1 2))
+                                 (rolling-quantile dates 1/2 2 #:interpolation 'linear
+                                                   #:weights '(1 2))))])
+      (check-column rolled '(datetime microseconds #f) medians))
+    (check-column (rolling-mean (series (list (time 1) (time 2) (time 4))) 2 #:weights '(1 2))
+                  'time (list none (time 1 40) (time 3 20))))
+
+  (test-case "weights refuse nulls, text, and dates in any other reduction"
     (check-exn #rx"^rolling-mean: .*weights take a column without nulls"
                (lambda () (rolling-mean (series (list 1 none 3)) 2 #:weights '(1 1))))
     (check-exn #rx"^rolling-median: .*weights take a column without nulls"
                (lambda () (rolling-median (series (list 1 none 3)) 2 #:weights '(1 1))))
-    (check-exn #rx"^rolling-max: .*weights take numbers, not dtype `date`"
-               (lambda () (rolling-max days 2 #:weights '(1 1)))))
+    (check-exn #rx"^rolling-mean: .*weights take numbers.*got dtype `str`"
+               (lambda () (rolling-mean (series '("a" "b")) 2 #:weights '(1 1))))
+    (for ([roll (in-list (list rolling-sum rolling-min rolling-max rolling-std rolling-var))])
+      (check-exn #rx"weights take numbers, and dates and times only in a mean.*got dtype `date`"
+                 (lambda () (roll days 2 #:weights '(1 1))))))
 
   (test-case "a quantile interpolates between the values of its window"
     (define ys (series '(1 4 2 9)))
@@ -115,14 +143,14 @@
     (check-floats (rolling-quantile ys 0.3 "3i" #:by at #:interpolation 'linear)
                   '(1 1.9 1.6 3.2)))
 
-  (test-case "a rank is the last row's among its window"
+  (test-case "a rank is of the row's own value among its window's"
     (define ys (series '(2 2 1 3 2)))
     (define by (series '(1 2 3 4 5)))
     (check-column (rolling-rank ys 3) 'float64 (list none none 1.0 3.0 2.0))
     (check-column (rolling-rank ys 3 #:center #t) 'float64 (list none 2.5 1.0 3.0 none))
-    (check-column (rolling-rank ys "3i" #:by by) 'float64 '(1.0 1.5 1.0 2.0 1.0))
+    (check-column (rolling-rank ys "3i" #:by by) 'float64 '(1.0 1.5 1.0 3.0 2.0))
     (for ([method (in-list '(min max dense))]
-          [ranks (in-list '((1 1 1 2 1) (1 2 1 2 1) (1 1 1 2 1)))])
+          [ranks (in-list '((1 1 1 3 2) (1 2 1 3 2) (1 1 1 3 2)))])
       (check-column (rolling-rank ys 3 #:method method) 'uint32 (list none none 1 3 2))
       (check-column (rolling-rank ys "3i" #:by by #:method method) 'uint32 ranks))
     (define (random-ranks seed)
@@ -134,6 +162,20 @@
     (check-column (rolling-rank ys 4294967295 #:min-samples 1 #:method 'min) 'uint32
                   '(1 1 1 4 2)))
 
+  (test-case "a rank by a column keeps its dtype where no row has a rank"
+    (define no-rows (series '() #:dtype 'int64))
+    (define grouped
+      (dataframe [g '(1 1 2 2)] [y '(2 1 5 7)] [at (series (list none none 1 2))]))
+    (for ([method (in-list '(average min max dense random))]
+          [kind (in-list '(float64 uint32 uint32 uint32 uint32))])
+      (define (ranks y k) (rolling-rank y "2i" #:by k #:method method))
+      (check-column (ranks no-rows no-rows) kind '())
+      (check-column (ranks x (series (make-list 5 none) #:dtype 'int64)) kind (make-list 5 none)))
+    (check-column (only grouped (over (rolling-rank "y" "2i" #:by "at") "g")) 'float64
+                  (list none none 1.0 2.0))
+    (check-column (only grouped (over (rolling-rank "y" "2i" #:by "at" #:method 'min) "g")) 'uint32
+                  (list none none 1 2)))
+
   (test-case "skew and kurtosis take a bias, and kurtosis a definition"
     (define ys (series '(1 4 2 9)))
     (check-floats (rolling-skew ys 3) (list none none 0.3818017741606063 0.47033046033698594))
@@ -141,8 +183,7 @@
                   (list none none 0.9352195295828245 1.1520696383139373))
     (check-floats (rolling-skew ys 3 #:center #t #:min-samples 1)
                   '(0 0.3818017741606063 0.47033046033698594 0))
-    (define (kurtosis . options)
-      (define-values (fisher bias) (apply values options))
+    (define (kurtosis fisher bias)
       (rolling-kurtosis ys 4 #:fisher fisher #:bias bias))
     (check-floats (rolling-kurtosis ys 4) (list none none none -1))
     (check-floats (kurtosis #f #t) (list none none none 2))
@@ -164,6 +205,7 @@
                     (list none 3 5 none none))))
 
   (test-case "closed chooses the ends of a window with by"
+    (check-column (rolling-sum x 2 #:closed 'right) 'int64 (list none 3 5 7 9))
     (for ([closed (in-list '(right left both none))]
           [sums (in-list '((1 3 5 4 5) (0 1 3 3 0) (1 3 6 7 5) (0 1 2 0 0)))]
           [means (in-list `((1 1.5 2.5 4 5) (,none 1 1.5 3 ,none) (1 1.5 2 3.5 5)
@@ -252,8 +294,7 @@
                   (list none 2.3333333333333335 5 4.666666666666667 none))
     (check-floats (rolling-mean visits 3 #:min-samples 1)
                   '(1 2.5 2.3333333333333335 5 4.666666666666667))
-    (check-column (rolling-max visits 2) 'int64 (list none 4 4 9 9))
-    (check-column (rolling-min visits 2) 'int64 (list none 1 2 2 3))
+    (check-floats (rolling-mean visits 3 #:weights '(1 2 1)) (list none none 2.75 4.25 5.75))
     (define stall
       (dataframe [day (for/list ([d (in-list '(1 2 4 5 9))]) (date 2024 3 d))]
                  [sold '(3 5 2 8 4)]))
@@ -262,15 +303,27 @@
         (alias (rolling-max "sold" "3d" #:by "day" #:closed 'left) "before")))
     (check-column (ref summed "3-days") 'int64 '(3 8 7 10 4))
     (check-column (ref summed "before") 'int64 (list none 3 5 5 none))
+    (define trailing
+      (select stall (alias (rolling-min "sold" 2) "min") (alias (rolling-median "sold" 3) "median")))
+    (check-column (ref trailing "min") 'int64 (list none 3 2 2 4))
+    (check-floats (ref trailing "median") (list none none 3 5 4))
     (check-column (rolling-sum (ref stall "sold") "3d" #:by (ref stall "day") #:min-samples 2)
                   'int64 (list none 8 7 10 none))
+    (check-exn #rx"^rolling-mean: .*a window that is a duration takes #:by"
+               (lambda () (rolling-mean visits "3d")))
+    (check-exn #rx"^rolling-mean: .*#:weights has a number for each row of the window"
+               (lambda () (rolling-mean visits 3 #:weights '(1 2))))
     (check-floats (rolling-quantile visits 0.25 3) (list none none 2 4 3))
     (check-floats (rolling-quantile visits 0.25 3 #:interpolation 'linear)
                   (list none none 1.5 3 2.5))
     (check-floats (rolling-std visits 3)
                   (list none none 1.5275252316519468 3.605551275463989 3.7859388972001824))
-    (check-floats (rolling-var visits 3) (list none none 2.3333333333333335 13 14.333333333333334))
+    (check-floats (rolling-var visits 3 #:ddof 0)
+                  (list none none 1.5555555555555556 8.666666666666666 9.555555555555555))
     (check-column (rolling-rank visits 3) 'float64 (list none none 2.0 3.0 2.0))
+    (define twos (series '(2 2 2)))
+    (check-column (rolling-rank twos 3 #:min-samples 1 #:method 'dense) 'uint32 '(1 1 1))
+    (check-column (rolling-rank twos 3 #:min-samples 1 #:method 'random #:seed 1) 'uint32 '(1 2 1))
     (check-floats (rolling-skew visits 3)
                   (list none none 0.3818017741606063 0.47033046033698594 0.6520121170440463))
     (check-floats (rolling-skew visits 3 #:bias #f)

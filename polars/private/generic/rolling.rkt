@@ -3,7 +3,7 @@
 (require (for-syntax racket/base)
          (only-in racket/contract/base
                   ->i contract-out flat-named-contract non-empty-listof or/c real-in
-                  rename-contract unsupplied-arg?)
+                  rename-contract)
          (only-in racket/list index-of)
          (only-in racket/match match-define)
          syntax/parse/define
@@ -13,7 +13,8 @@
          (only-in polars/private/generic/core series?)
          (only-in polars/private/generic/expr-util
                   call-with-key closed-ends/c column/c define-column-op finite-double? like/c
-                  series-or-expr/c))
+                  series-or-expr/c)
+         (only-in polars/private/io-contracts given))
 
 (define window/c
   (flat-named-contract 'window/c (or/c uint32/c string?)))
@@ -23,9 +24,6 @@
 
 (define rolling-rank-methods '(average min max dense random))
 (define rolling-rank-method/c (apply or/c rolling-rank-methods))
-
-(define (given v)
-  (and (not (unsupplied-arg? v)) v))
 
 (define (samples-mismatch window min-samples)
   (or (<= (or (given min-samples) 0) window)
@@ -40,7 +38,7 @@
 
 (define (window-mismatch window by min-samples weights center closed)
   (cond
-    [(and (not (given by)) (given closed)) "#:closed takes #:by"]
+    [(not (or (given by) (eq? (given closed 'right) 'right))) "#:closed takes #:by"]
     [(not (given by)) (rows-mismatch window min-samples weights)]
     [(not (string? window)) "with #:by the window is a duration, such as \"7d\""]
     [(given weights) "#:weights takes a window of rows, without #:by"]
@@ -78,6 +76,21 @@
   full-window-mismatch)
 (define-rolling-contract rolling-dispersion/c () (#:ddof [ddof uint8/c]) window-mismatch)
 
+(define-syntax-parse-rule (define-shape-contract name:id option ...)
+  (define name
+    (rename-contract
+     (->i ([x column/c] [window uint32/c])
+          (option ...
+           #:bias [bias boolean?]
+           #:min-samples [min-samples samples/c]
+           #:center [center boolean?])
+          #:pre/desc (window min-samples) (samples-mismatch window min-samples)
+          [result (x) (series-or-expr/c x series?)])
+     'name)))
+
+(define-shape-contract rolling-skew/c)
+(define-shape-contract rolling-kurtosis/c #:fisher [fisher boolean?])
+
 (provide
  (contract-out
   [rolling-mean rolling/c]
@@ -99,19 +112,8 @@
         #:pre/desc (window by min-samples center closed)
         (window-mismatch window by min-samples #f center closed)
         [result (x) (series-or-expr/c x series?)])]
-  [rolling-skew
-   (->i ([x column/c] [window uint32/c])
-        (#:bias [bias boolean?] #:min-samples [min-samples samples/c] #:center [center boolean?])
-        #:pre/desc (window min-samples) (samples-mismatch window min-samples)
-        [result (x) (series-or-expr/c x series?)])]
-  [rolling-kurtosis
-   (->i ([x column/c] [window uint32/c])
-        (#:fisher [fisher boolean?]
-         #:bias [bias boolean?]
-         #:min-samples [min-samples samples/c]
-         #:center [center boolean?])
-        #:pre/desc (window min-samples) (samples-mismatch window min-samples)
-        [result (x) (series-or-expr/c x series?)])]))
+  [rolling-skew rolling-skew/c]
+  [rolling-kurtosis rolling-kurtosis/c]))
 
 (struct reduction (kind option quantile seed))
 
@@ -160,12 +162,11 @@
 (define (flags bias fisher)
   (+ (if bias 1 0) (if fisher 2 0)))
 
-(define-column-op (rolling-skew e window #:bias [bias #t] #:min-samples [min-samples #f]
-                                #:center [center #f])
-  (rolled who e window (reduce 'skew (flags bias #f))
-          #:min-samples min-samples #:center center))
+(define-syntax-parse-rule (define-rolling-shape (name:id option ...) kind:expr fisher:expr)
+  (define-column-op (name e window option ... #:bias [bias #t] #:min-samples [min-samples #f]
+                          #:center [center #f])
+    (rolled 'name e window (reduce kind (flags bias fisher))
+            #:min-samples min-samples #:center center)))
 
-(define-column-op (rolling-kurtosis e window #:fisher [fisher #t] #:bias [bias #t]
-                                    #:min-samples [min-samples #f] #:center [center #f])
-  (rolled who e window (reduce 'kurtosis (flags bias fisher))
-          #:min-samples min-samples #:center center))
+(define-rolling-shape (rolling-skew) 'skew #f)
+(define-rolling-shape (rolling-kurtosis #:fisher [fisher #t]) 'kurtosis fisher)
