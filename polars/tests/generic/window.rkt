@@ -120,6 +120,7 @@
     (check-window '(40 20 30 60) total "store" #:order-by "day" #:nulls-last #t)
     (check-window '(10 20 40 60) total "store" #:order-by "day" #:descending #t #:nulls-last #t)
     (check-window '(40 60 30 40) total "store" #:order-by (list "day" (col "sold")))
+    (check-window '(40 60 30 40) total "store" #:order-by '("day" "sold") #:nulls-last #t)
     (check-window '(40 60 30 40) total "store" #:order-by (p* (col "sold") -1))
     (check-window '(100 90 70 40) total #:order-by "sold" #:descending #t)
     (check-window '(10 40 10 40) (first "sold") "store" #:order-by "day" #:descending #t))
@@ -132,6 +133,15 @@
     (check-window '(40 60 40 60) (sum "sold") "store" #:mapping-strategy 'join)
     (check-window '((30 10) (40 20) (30 10) (40 20))
                   "sold" "store" #:order-by "sold" #:descending #t #:mapping-strategy 'join))
+
+  (test-case "an order may change which group is exploded first"
+    (define moved
+      (dataframe [store '("a" "b" "a" "b")] [day '(2 1 1 2)] [sold '(10 20 30 40)]))
+    (check-equal? (columns
+                   (select moved
+                           (over "store" "store" #:mapping-strategy 'explode)
+                           (over "sold" "store" #:order-by "day" #:mapping-strategy 'explode)))
+                  '(("a" "a" "b" "b") (20 40 30 10))))
 
   (test-case "what a window refuses"
     (define-syntax-parse-rule (check-refused rx:expr call:expr)

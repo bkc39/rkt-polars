@@ -1755,14 +1755,16 @@ stations
 
   With @racket[#:order-by] each group is computed in that order, as a running
   total by date needs, and the values still land on the rows they came from.
-  @racket[#:descending] and @racket[#:nulls-last] are about that order. Then
-  the keys may be left out, and the whole frame is one group.
+  @racket[#:descending] and @racket[#:nulls-last] are about that order, the
+  latter for a single order key only. Then the keys may be left out, and the
+  whole frame is one group.
 
   @racket[#:mapping-strategy] says where a group's values go:
   @racket['group-to-rows] to the group's rows, one each; @racket['join] to
-  every row of the group, as one list; @racket['explode] one after another,
-  group by group in order of first appearance, however many there are, so
-  every other column selected must be mapped the same way.
+  every row of the group, as one list, where an aggregate stays one value;
+  @racket['explode] one after another, group by group, however many there are.
+  An exploded column lines up only with others of the same keys, order and
+  mapping: @racket[#:order-by] may change which group comes first.
 
   @examples[#:eval ev
 (define kv (dataframe [k '("x" "y" "x")]

@@ -714,7 +714,8 @@ default.
 @subsubsection[#:tag "window-explode"]{explode}
 
 The groups come one after another, each in the order it was computed. Every
-column selected must be mapped this way, or the rows no longer line up.
+column selected must have the same keys, order and mapping, or the rows no
+longer line up.
 
 @examples[#:eval ev #:label #f
 (select athletes
