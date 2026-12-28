@@ -203,7 +203,7 @@
   (test-case "the window entry releases a result once, and nothing when refused"
     (define x (col "x"))
     (check-releases
-     (for*/list ([(keys order) (in-parallel (list (list x) '() (list x)) (list '() (list x) (list x)))]
+     (for*/list ([(keys order) (in-parallel `((,x) () (,x)) `(() (,x) (,x)))]
                  [mapping (in-list '("group-to-rows" "explode" "join"))])
        (list expr-over-with-options/who x keys order #t #f mapping)))
     (for ([refused (in-list

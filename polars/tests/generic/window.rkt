@@ -6,7 +6,8 @@
            (only-in polars/private/generic/window [over provided-over])
            (only-in (submod polars/private/generic/window internal) over)
            (only-in polars/private/generic/clauses dataframe)
-           (only-in polars/private/generic/core column-names height series)
+           (only-in polars/private/generic/core column-names height series series?)
+           (only-in polars/private/bulk series->list)
            (only-in polars/private/generic/operators > p* p- p/)
            (only-in polars/private/generic/cumulative cum-sum)
            (only-in polars/private/generic/ordering sort sort-by)
@@ -16,6 +17,11 @@
            (only-in polars/private/generic/reshape
                     agg collect group-by head lazy select with-columns)
            (only-in polars/tests/generic/test-fixtures Expr-ptr? col column ops-df polars-null))
+  (define (cells df name)
+    (for/list ([cell (in-list (column df name))])
+      (if (series? cell) (series->list cell) cell)))
+  (define (columns df)
+    (for/list ([name (in-list (column-names df))]) (cells df name)))
   (define total (~> (col "value") sum (over "group") (alias "group_total")))
   (check-pred Expr-ptr? total)
   (define df (with-columns ops-df total))
@@ -84,7 +90,7 @@
                       (alias "sorted_by_alphabet")))))
     (check-equal? (column-names top)
                   '("Type 1" "fastest/group" "strongest/group" "sorted_by_alphabet"))
-    (check-equal? (for/list ([name (in-list (column-names top))]) (column top name))
+    (check-equal? (columns top)
                   '((Grass Grass Grass Water Water Water Fire Fire Fire)
                     ("Venusaur" "Ivysaur" "Bulbasaur" "Blastoise" "Wartortle" "Squirtle"
                      "Charizard" "Mega Charizard X" "Charmeleon")
@@ -104,8 +110,8 @@
                [sold '(10 20 30 40)]))
   (define-syntax-parse-rule (check-window expected:expr arg ...)
     (let ([e (provided-over arg ...)])
-      (check-equal? (column (select sales (alias e "w")) "w") expected)
-      (check-equal? (~> sales lazy (select (alias e "w")) collect (column "w")) expected)))
+      (check-equal? (cells (select sales (alias e "w")) "w") expected)
+      (check-equal? (~> sales lazy (select (alias e "w")) collect (cells "w")) expected)))
 
   (test-case "a window computed in an order"
     (define total (cum-sum "sold"))
@@ -121,7 +127,7 @@
   (test-case "the three ways to map a window's values"
     (check-window '(10 20 30 40) "sold" "store" #:mapping-strategy 'group-to-rows)
     (check-window '(10 30 20 40) "sold" "store" #:mapping-strategy 'explode)
-    (check-window '(10 20) (head "sold" 1) "store" #:mapping-strategy 'explode)
+    (check-window '(10 20) (head (col "sold") 1) "store" #:mapping-strategy 'explode)
     (check-window '((10 30) (20 40) (10 30) (20 40)) "sold" "store" #:mapping-strategy 'join)
     (check-window '(40 60 40 60) (sum "sold") "store" #:mapping-strategy 'join)
     (check-window '((30 10) (40 20) (30 10) (40 20))
@@ -130,18 +136,18 @@
   (test-case "what a window refuses"
     (define-syntax-parse-rule (check-refused rx:expr call:expr)
       (check-exn rx (lambda () call)))
-    (check-refused #rx"^over: contract violation.*'explode"
+    (check-refused #rx"^over: contract violation.*quote explode"
                    (provided-over "sold" "store" #:mapping-strategy 'group_to_rows))
     (check-refused #rx"^over: contract violation.*sort-keys/c"
                    (provided-over "sold" "store" #:order-by '()))
     (check-refused #rx"^over: contract violation.*boolean[?]"
                    (provided-over "sold" "store" #:order-by "day" #:descending '(#t)))
     (check-refused #rx"^select: .*length of the window expression did not match"
-                   (select sales (over (head "sold" 1) "store")))
+                   (select sales (over (head (col "sold") 1) "store")))
     (check-refused #rx"^select: .*unable to find column \"zz\""
                    (select sales (over "sold" "store" #:order-by "zz")))
     (check-refused #rx"^select: .*order by expression evaluated to a length: 1"
-                   (select sales (over "sold" "store" #:order-by (head "sold" 1)))))
+                   (select sales (over "sold" "store" #:order-by (head (col "sold") 1)))))
 
   (test-case "the reference's ordered and mapped windows"
     (define sales
@@ -155,11 +161,11 @@
     (check-equal? (~> sales
                       (with-columns (~> "sold" (over "store" #:mapping-strategy 'join)
                                         (alias "of_store")))
-                      (column "of_store"))
+                      (cells "of_store"))
                   '((10 30) (20 40) (10 30) (20 40)))
     (define exploded
       (select sales (~> (all) (sort-by #:by "day") (over "store" #:mapping-strategy 'explode))))
-    (check-equal? (for/list ([name (in-list (column-names exploded))]) (column exploded name))
+    (check-equal? (columns exploded)
                   '(("a" "a" "b" "b") (1 2 1 2) (30 10 40 20))))
 
   (test-case "the guide's athletes, mapped three ways"
@@ -167,7 +173,6 @@
       (dataframe [athlete '("A" "B" "C" "D" "E" "F")]
                  [country '("PT" "NL" "NL" "PT" "PT" "NL")]
                  ["rank" '(6 1 5 4 2 3)]))
-    (define (columns df) (for/list ([name (in-list (column-names df))]) (column df name)))
     (check-equal? (columns (select athletes
                                    (~> (col "athlete" "rank")
                                        (sort-by #:by (col "rank"))
@@ -179,8 +184,8 @@
                                        (sort-by #:by (col "rank"))
                                        (over (col "country") #:mapping-strategy 'explode))))
                   '(("E" "D" "A" "B" "F" "C") ("PT" "PT" "PT" "NL" "NL" "NL") (2 4 6 1 3 5)))
-    (check-equal? (column (with-columns athletes
-                            (~> (col "rank") sort
-                                (over (col "country") #:mapping-strategy 'join)))
-                          "rank")
+    (check-equal? (cells (with-columns athletes
+                           (~> (col "rank") sort
+                               (over (col "country") #:mapping-strategy 'join)))
+                         "rank")
                   '((2 4 6) (1 3 5) (1 3 5) (2 4 6) (2 4 6) (1 3 5)))))

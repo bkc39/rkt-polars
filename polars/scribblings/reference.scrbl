@@ -1784,7 +1784,7 @@ stations
 (with-columns sales (~> "sold" (over "store" #:mapping-strategy 'join) (alias "of_store")))
 (~> sales (select (~> (all) (sort-by #:by "day") (over "store" #:mapping-strategy 'explode))))
 (eval:error (over (col "v")))
-(eval:error (select sales (over (head "sold" 1) "store")))]}
+(eval:error (select sales (over (head (col "sold") 1) "store")))]}
 
 @deftogether[(@defproc[(rank [x col-expr/c]
                              [#:method method (or/c 'average 'min 'max 'dense 'ordinal) 'average]

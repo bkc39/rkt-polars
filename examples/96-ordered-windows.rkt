@@ -32,4 +32,4 @@
              (over "shop" #:mapping-strategy 'explode))))
 
 (with-handlers ([exn:fail? (lambda (e) (displayln (exn-message e)))])
-  (select takings (over (head "sold" 1) "shop")))
+  (select takings (over (head (col "sold") 1) "shop")))

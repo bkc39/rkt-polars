@@ -53,7 +53,6 @@
 
 (displayln athletes)
 
-;; group_to_rows, the default
 (displayln
  (select athletes
          (~> (col "athlete" "rank")
@@ -61,14 +60,12 @@
              (over (col "country")))
          (col "country")))
 
-;; explode
 (displayln
  (select athletes
          (~> (all)
              (sort-by #:by (col "rank"))
              (over (col "country") #:mapping-strategy 'explode))))
 
-;; join
 (displayln
  (with-columns athletes
    (~> (col "rank") sort (over (col "country") #:mapping-strategy 'join))))
