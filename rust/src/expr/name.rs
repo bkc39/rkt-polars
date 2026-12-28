@@ -9,7 +9,7 @@ use crate::{
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[no_mangle]
 pub extern "C" fn expr_name_prefix(
@@ -208,5 +208,46 @@ pub extern "C" fn expr_name_map_fields(e: *const Expr, id: u64) -> *mut Expr {
         let map = NameMap::new(id);
         let e = unsafe { deref_arg(e, "expr") }?;
         Ok(e.clone().name().map_fields(map.into_plan()))
+    })
+}
+
+/// `e` with the output name of `like`, the renamings in it included: the
+/// walk is `expr_output_name`'s, which fails where `like` is many columns.
+fn named_as(e: Expr, like: &Expr) -> Expr {
+    for part in like {
+        match part {
+            Expr::RenameAlias { expr, function } => {
+                return Expr::RenameAlias {
+                    expr: Arc::new(named_as(e, expr)),
+                    function: function.clone(),
+                }
+            }
+            Expr::Over { function, .. } => return named_as(e, function),
+            Expr::Column(_)
+            | Expr::Alias(..)
+            | Expr::KeepName(_)
+            | Expr::Literal(_)
+            | Expr::Len
+            | Expr::Selector(_) => break,
+            _ => {}
+        }
+    }
+    match like.clone().meta().output_name() {
+        Ok(name) => e.alias(name),
+        Err(_) => e.name().keep(),
+    }
+}
+
+/// `e` named as `like` would be: for an operation whose first operand is not
+/// the one that names it.
+#[no_mangle]
+pub extern "C" fn expr_named_as(
+    e: *const Expr,
+    like: *const Expr,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?;
+        let like = unsafe { deref_arg(like, "expr") }?;
+        Ok(named_as(e.clone(), like))
     })
 }

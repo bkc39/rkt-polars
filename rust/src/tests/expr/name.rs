@@ -221,3 +221,23 @@ fn a_null_expression_is_refused() {
     assert!(expr_name_prefix(&floats(), ptr::null()).is_null());
     assert_eq!(recorded_error().as_deref(), Some("the prefix is null"));
 }
+
+#[test]
+fn a_name_is_taken_with_its_renamings() {
+    let named =
+        |like: Expr| names(expr_named_as(&(lit(1.0) / like.clone()), &like));
+    assert_eq!(named(col("Wide")), ["Wide"]);
+    assert_eq!(named(col("Wide").alias("z")), ["z"]);
+    assert_eq!(named(floats()), ["Wide", "high"]);
+    assert_eq!(named(floats().name().prefix("in_")), ["in_Wide", "in_high"]);
+    assert_eq!(
+        named(floats().name().prefix("in_").name().suffix("_cm") * lit(2.0)),
+        ["in_Wide_cm", "in_high_cm"]
+    );
+    assert_eq!(
+        named(floats().name().to_uppercase().sum().over([col("high")])),
+        ["WIDE", "HIGH"]
+    );
+    assert_eq!(named(col("Wide").alias("z").name().keep()), ["Wide"]);
+    assert_eq!(named(lit(2.0)), ["literal"]);
+}
