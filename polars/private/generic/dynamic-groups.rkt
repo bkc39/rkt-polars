@@ -53,7 +53,8 @@
         [result (x) (if (frame/c x) grouped? Expr-ptr?)])
    'rolling/c))
 
-(provide (contract-out [group-by-dynamic group-by-dynamic/c]
+(provide positive-duration/c
+         (contract-out [group-by-dynamic group-by-dynamic/c]
                        [rolling rolling/c]))
 
 ;; A zero length of time suits an index of integers too; "0i" suits no index of dates.

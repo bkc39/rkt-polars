@@ -21,7 +21,8 @@
  explode unnest implode as-struct concat-list
  read-csv scan-csv write-csv read-parquet scan-parquet write-parquet
  read-json write-json read-ndjson scan-ndjson write-ndjson
- lazy lazyframe? collect explain group-by group-by-dynamic rolling agg grouped? over
+ lazy lazyframe? collect explain group-by group-by-dynamic rolling upsample agg
+ grouped? over
  arg-sort top-k bottom-k rank gather shift diff forward-fill backward-fill
  sum mean min max count n-unique median quantile std var corr cov alias first last
  value-counts mode rle rle-id

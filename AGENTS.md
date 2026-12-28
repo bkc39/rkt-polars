@@ -450,7 +450,7 @@ it. Racket side: `define-compat` with `#:c-id`.
   the rolling and exponentially weighted functions (`expr_rolling`,
   `expr_rolling_by`, `expr_ewm`, `expr_ewm_mean_by`),
   the windows on an index column (`expr_rolling_index`,
-  `lazyframe_group_by_dynamic`, `lazyframe_rolling`),
+  `lazyframe_group_by_dynamic`, `lazyframe_rolling`), `dataframe_upsample`,
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,

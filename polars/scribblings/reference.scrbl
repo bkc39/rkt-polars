@@ -1808,6 +1808,42 @@ stations
 (select till (rolling "sold" "day" #:period "3d" #:offset "-1d" #:closed 'both))
 (eval:error (rolling (sum "sold") "day" #:period "3d" #:group-by "shop"))]}
 
+@defproc[(upsample [d dataframe?]
+                   [index utf-8-name/c]
+                   [#:every every string?]
+                   [#:group-by group-by (or/c utf-8-name/c (listof utf-8-name/c)) '()]
+                   [#:maintain-order maintain-order boolean? #f])
+         dataframe?]{
+  The rows of @racket[d] at every step of @racket[every] from the first
+  @racket[index] to the last, with a row of nulls where @racket[d] has none
+  (@tt{DataFrame.upsample}). A row between two steps is left out, and so is one
+  whose @racket[index] is null. Without @racket[group-by], @racket[index] is the
+  first column of the result.
+
+  @racket[every] is a duration, more than zero, as in @racket[group-by-dynamic].
+  The index is a sorted column of dates, datetimes or 32- or 64-bit integers.
+  Steps of less than a day repeat dates.
+
+  With @racket[group-by], one name or a list of them without @racket[index], each
+  group is sorted, has its own first and last step, and keeps its keys in the new
+  rows. @racket[#:maintain-order #t] keeps the groups in the order they first
+  appear.
+
+  Fill the nulls with @racket[forward-fill], @racket[interpolate] or
+  @racket[fill-null].
+
+  @examples[#:eval ev
+(define inventory
+  (dataframe [day (for/list ([d '(1 3 2 5)]) (date 2024 1 d))]
+             [shop '("a" "a" "b" "b")]
+             [on-hand '(9 7 4 1)]))
+(define daily
+  (upsample inventory "day" #:every "1d" #:group-by "shop" #:maintain-order #t))
+daily
+(with-columns daily (forward-fill "on-hand"))
+(upsample (head inventory 2) "day" #:every "2d")
+(eval:error (upsample inventory "day" #:every "1d"))]}
+
 @defproc[(implode [x (or/c series? col-expr/c)]
                   [#:maintain-order maintain-order boolean? #t])
          (or/c series? Expr-ptr?)]{

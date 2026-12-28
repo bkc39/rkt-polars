@@ -11,6 +11,7 @@
          (only-in polars/private/reason call/foreign-error call/polars-reason)
          (only-in (submod polars/private/dataframe-core internal) define-frame-op/reason)
          (only-in (submod polars/private/owned internal) dataframe-drop)
+         (only-in (submod polars/private/reason internal) define-reasoned)
          (only-in polars/private/join-options
                   asof-keys asof-strategy-symbol->code asof-tolerance->parts frame-join-asof/c
                   frame-join/c join-keys join-symbol->code)
@@ -199,6 +200,10 @@
 (define (dataframe-unpivot df #:on on #:index index)
   (unpivot-frame 'dataframe-unpivot df (and (pair? on) on) index))
 
+(define-reasoned (dataframe-upsample df index every by maintain-order)
+  #:who-variant dataframe-upsample/who
+  (_fun _DataFrame-ptr _str _str _str-list _stdbool -> _DataFrame-ptr/null))
+
 (module+ internal
   (provide dataframe-join dataframe-join-asof dataframe-join-asof/who dataframe-join/who
-           dataframe-sort dataframe-sort/who))
+           dataframe-sort dataframe-sort/who dataframe-upsample/who))
