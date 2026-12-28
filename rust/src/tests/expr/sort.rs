@@ -487,3 +487,63 @@ fn lazy_sort_then_projection_handles_booleans() {
     series_drop(a);
     series_drop(b);
 }
+
+#[test]
+fn lazyframe_sort_takes_expressions() {
+    let (df, cols) = frame();
+    let lf = dataframe_lazy(df);
+    let sorted = |by: &[Expr], descending: &[u8], nulls_last: &[u8]| {
+        let by = expr_pointers(by);
+        let out = collect_plan(lazyframe_sort_by_exprs(
+            lf,
+            by.as_ptr(),
+            descending.as_ptr(),
+            nulls_last.as_ptr(),
+            by.len(),
+            1,
+        ));
+        let rows = (read_opt_i32_col(out, "a"), read_opt_i32_col(out, "b"));
+        dataframe_drop(out);
+        rows
+    };
+    let (one, two, three) = (Some(1), Some(2), Some(3));
+    assert_eq!(
+        sorted(&[col("b") * lit(-1i32)], &[0], &[1]),
+        (vec![one, None, one, None], vec![three, two, None, None])
+    );
+    assert_eq!(
+        sorted(&[col("a"), col("b").abs()], &[0, 1], &[1, 1]),
+        (vec![one, one, None, None], vec![three, None, two, None])
+    );
+    assert_eq!(
+        sorted(&[all().as_expr()], &[1], &[0]),
+        (vec![None, None, one, one], vec![None, two, None, three])
+    );
+    lazyframe_drop(lf);
+    release(df, cols);
+}
+
+#[test]
+fn lazyframe_sort_by_expressions_reports_what_is_missing() {
+    let (df, cols) = frame();
+    let lf = dataframe_lazy(df);
+    let by = [ptr::null()];
+    let reason = |lf, by: &[*const Expr]| {
+        let flags = [0u8];
+        let out = lazyframe_sort_by_exprs(
+            lf,
+            by.as_ptr(),
+            flags.as_ptr(),
+            flags.as_ptr(),
+            by.len(),
+            0,
+        );
+        assert!(out.is_null());
+        recorded_error().unwrap()
+    };
+    assert_eq!(reason(lf, &by), "an expression is null");
+    assert_eq!(reason(lf, &[]), "sort needs at least one key");
+    assert_eq!(reason(ptr::null_mut(), &by), "lazyframe is null");
+    lazyframe_drop(lf);
+    release(df, cols);
+}
