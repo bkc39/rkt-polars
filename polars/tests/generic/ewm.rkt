@@ -34,14 +34,15 @@
                   (list 1 none 2.333333333333333 3.8571428571428568)))
 
   (test-case "a std and a var take a bias"
-    (check-floats (ewm-std x #:com 1) '(0 0.7071067811865476 0.9636241116594315 1.7443787268988187))
-    (check-floats (ewm-var x #:com 1) '(0 0.5 0.9285714285714286 3.042857142857143))
+    (check-floats (ewm-std x #:com 1)
+                  (list none 0.7071067811865476 0.9636241116594315 1.7443787268988187))
+    (check-floats (ewm-var x #:com 1) (list none 0.5 0.9285714285714286 3.042857142857143))
     (check-floats (ewm-std x #:com 1 #:bias #t)
                   '(0 0.4714045207910317 0.7284313590846836 1.3759844960366863))
     (check-floats (ewm-var x #:com 1 #:bias #t)
                   '(0 0.22222222222222224 0.5306122448979592 1.8933333333333335))
-    (check-floats (ewm-var x #:com 1 #:adjust #f) '(0 0.5 1.1 3.4047619047619047))
-    (check-floats (ewm-std x #:com 0) (list 0 none none none)))
+    (check-floats (ewm-var x #:com 1 #:adjust #f) (list none 0.5 1.1 3.4047619047619047))
+    (check-floats (ewm-std x #:com 0) (list none none none none)))
 
   (test-case "an ewm result is a float, and an empty column stays empty"
     (check-equal? (dtype (ewm-mean (series '(1 2) #:dtype 'float32) #:com 1)) 'float32)

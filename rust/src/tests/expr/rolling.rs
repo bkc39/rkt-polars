@@ -292,7 +292,10 @@ fn ewm_weights_later_rows_more() {
     assert_eq!(of(0, 1, 0, 1), some([1.0, 1.666667, 2.428571, 3.8]));
     assert_eq!(of(0, 0, 0, 1), some([1.0, 1.5, 2.25, 3.625]));
     assert_eq!(of(0, 1, 0, 3), [None, None, Some(2.428571), Some(3.8)]);
-    assert_eq!(of(1, 1, 0, 1), some([0.0, 0.707107, 0.963624, 1.744379]));
+    assert_eq!(
+        of(1, 1, 0, 1),
+        [None, Some(0.707107), Some(0.963624), Some(1.744379)]
+    );
     assert_eq!(of(2, 1, 1, 1), some([0.0, 0.222222, 0.530612, 1.893333]));
 }
 
