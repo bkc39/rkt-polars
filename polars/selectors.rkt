@@ -18,7 +18,7 @@
          (only-in polars/private/generic/core dataframe?)
          (only-in polars/private/generic/expr-util define-named spliced spliced/c)
          (only-in polars/private/generic/reshape selected-names)
-         (only-in polars/private/resource utf-8-name/c)
+         (only-in polars/private/resource utf-8-name/c with-release)
          syntax/parse/define)
 
 (define time-units/c (or/c #f time-unit/c (listof time-unit/c)))
@@ -80,10 +80,13 @@
   (as-selector (dtypes-col 'by-dtype dtypes)))
 
 (define (string #:include-categorical [include-categorical #f])
-  (define strings (as-selector (dtypes-col 'string '(string))))
-  (if include-categorical
-      (selector-union/who 'string strings (categorical))
-      strings))
+  (define (strings) (as-selector (dtypes-col 'string '(string))))
+  (cond
+    [include-categorical
+     (with-release ([texts (strings) expr-drop]
+                    [categoricals (categorical) expr-drop])
+       (selector-union/who 'string texts categoricals))]
+    [else (strings)]))
 
 (define-named (list-columns list [inner #f])
   (selector-list-selector/who 'list inner))
@@ -126,7 +129,7 @@
   (selector-matches-selector/who 'matches (->column-pattern pattern)))
 
 (define (one-of literals)
-  (string-append "(" (string-join (map regexp-quote literals) "|") ")"))
+  (string-join (map regexp-quote literals) "|" #:before-first "(" #:after-last ")"))
 
 (define (contains . substrings)
   (selector-matches-selector/who 'contains (one-of substrings)))
@@ -158,9 +161,10 @@
 
 (define (exclude . columns)
   (for/fold ([kept (all)]) ([column (in-list columns)])
-    (if (selector? column)
-        (selector-difference/who 'exclude kept column)
-        (expr-exclude/who 'exclude kept (list column)))))
+    (with-release ([wider kept expr-drop])
+      (if (selector? column)
+          (selector-difference/who 'exclude wider column)
+          (expr-exclude/who 'exclude wider (list column))))))
 
 (define (expand-selector df selector)
   (selected-names 'expand-selector df selector))

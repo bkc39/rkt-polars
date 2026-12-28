@@ -11,30 +11,30 @@
                     - * [and pl:and] [not pl:not] [or pl:or] alias cast col collect column-names
                     dataframe drop exclude expr->string group-by agg lazy multi-column-expr?
                     pivot select series shape sum unpivot with-columns xor)
-           (only-in polars/tests/test-helpers message-of))
+           (only-in polars/private/expr-core expr-drop expr-drop-count)
+           (only-in polars/tests/test-helpers message-of settle!))
 
   (define noon (datetime 2024 1 1 12))
   (define everything
-    (dataframe
-     (list (series '(1) #:name "id")
-           (series '(0.5) #:name "w")
-           (series '(1) #:name "small" #:dtype 'u8)
-           (series '("a") #:name "name")
-           (series '(#t) #:name "ok")
-           (series (list (date 2024 1 1)) #:name "day")
-           (series (list (time 1)) #:name "at")
-           (series (list noon) #:name "naive" #:dtype '(datetime microseconds))
-           (series (list noon) #:name "paris" #:dtype '(datetime microseconds "Europe/Paris"))
-           (series (list noon) #:name "utc_ms" #:dtype '(datetime milliseconds "UTC"))
-           (series (list (days 1)) #:name "took" #:dtype '(duration microseconds))
-           (series '("x") #:name "level" #:dtype '(enum x))
-           (series '("x") #:name "cat" #:dtype 'categorical)
-           (series '((1 2)) #:name "pair" #:dtype '(array i64 2))
-           (series '((1)) #:name "ints")
-           (series '(("a")) #:name "words")
-           (series (list (hash "x" 1)) #:name "point")
-           (series '(1) #:name "\u00e9t\u00e9 1")
-           (series '(1) #:name "42"))))
+    (dataframe [id '(1)]
+               [w '(0.5)]
+               [small '(1) #:dtype 'u8]
+               [name '("a")]
+               [ok '(#t)]
+               [day (list (date 2024 1 1))]
+               [at (list (time 1))]
+               [naive (list noon) #:dtype '(datetime microseconds)]
+               [paris (list noon) #:dtype '(datetime microseconds "Europe/Paris")]
+               [utc_ms (list noon) #:dtype '(datetime milliseconds "UTC")]
+               [took (list (days 1)) #:dtype '(duration microseconds)]
+               [level '("x") #:dtype '(enum x)]
+               [cat '("x") #:dtype 'categorical]
+               [pair '((1 2)) #:dtype '(array i64 2)]
+               [ints '((1))]
+               [words '(("a"))]
+               [point (list (hash "x" 1))]
+               ["\u00e9t\u00e9 1" '(1)]
+               ["42" '(1)]))
   (define names (column-names everything))
   (define summer "\u00e9t\u00e9 1")
 
@@ -160,6 +160,19 @@
     (check-picked (cs:exclude "zz") names)
     (check-picked (exclude (cs:numeric) "id") (list "w" "small" summer "42"))
     (check-picked (exclude (cs:numeric) 'f64 'u8) (list "id" summer "42")))
+
+  (test-case "the selectors a constructor combines are released before it returns"
+    (define rest (list "id" (cs:float) (cs:string)))
+    (define (dropped make)
+      (settle!)
+      (define before (expr-drop-count))
+      (define made (make))
+      (define during (- (expr-drop-count) before))
+      (expr-drop made)
+      during)
+    (check-equal? (dropped (lambda () (apply cs:exclude rest))) 3)
+    (check-equal? (dropped (lambda () (cs:string #:include-categorical #t))) 2)
+    (check-equal? (dropped cs:string) 0))
 
   (test-case "the operators are set operations between two selectors"
     (check-picked (pl:or (cs:integer) (cs:string)) (list "id" "small" "name" summer "42"))

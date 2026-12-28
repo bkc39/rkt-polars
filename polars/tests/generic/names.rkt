@@ -232,7 +232,23 @@
           (name-replace "[^a-zA-Z]" "")
           (name-map (lambda (name) (set! asked (cons name asked)) name))))
     (check-names e '("LWidth" "Lhigh"))
-    (check-equal? asked '("Lhigh" "LWidth")))
+    (check-equal? asked '("Lhigh" "LWidth"))
+    (define marked (name-map (cs:float) (lambda (name) (string-append "L-" name))))
+    (check-equal? (names-of marked (dataframe ["Width" '(1.5)])) '("L-Width"))
+    (set! asked '())
+    (check-names (~> marked
+                     (name-replace "[^a-zA-Z]" "")
+                     (name-map (lambda (name) (set! asked (cons name asked)) name)))
+                 '("LWidth" "Lhigh"))
+    (check-equal? asked '("Lhigh" "LWidth"))
+    (define renames (hash "a" "b" "x" "y"))
+    (define again (name-map (all) (lambda (name) (hash-ref renames name))))
+    (define plan
+      (~> (lazy (dataframe [a '(1)]))
+          (select again)
+          (select (name-replace (all) "^." "x"))
+          (select again)))
+    (check-equal? (column-names (collect plan)) '("y")))
 
   (test-case "a message that reads like a missing answer is only a message"
     (check-exn #rx"^select: .*name map #1 has no answer for "
