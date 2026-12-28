@@ -45,7 +45,7 @@
 (define column-result/c (or/c series? Expr-ptr?))
 
 (define sort-keys/c
-  (flat-named-contract 'sort-keys/c (or/c string? (non-empty-listof string?))))
+  (flat-named-contract 'sort-keys/c (or/c col-expr/c (non-empty-listof col-expr/c))))
 (define (->keys by) (if (list? by) by (list by)))
 (define frame-only/c (flat-named-contract 'frame-only/c none/c))
 

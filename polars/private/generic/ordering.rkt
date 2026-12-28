@@ -7,17 +7,17 @@
                   rename-contract the-unsupplied-arg unsupplied-arg?)
          (only-in polars/private/c-integer uint64/c)
          (only-in polars/private/expr
-                  Expr-ptr? expr-gather expr-rank expr-sort expr-sort-by index-list/c lazyframe-sort
-                  rank-method/c)
+                  Expr-ptr? expr-gather expr-rank expr-sort expr-sort-by index-list/c rank-method/c)
          (only-in polars/private/expr-core sort-by/c)
          (only-in polars/private/foreign sort-flags-mismatch sort-flags/c)
          (only-in (submod polars/private/foreign internal) dataframe-sort/who series-sort/who)
          (only-in polars/private/generic/core
-                  dataframe? frame? lazyframe? series? wrap-dataframe wrap-lazyframe wrap-series)
-         (only-in (submod polars/private/expr internal) expr-arg-sort/who)
+                  dataframe? frame? lazyframe? series? wrap-dataframe wrap-series)
+         (only-in (submod polars/private/expr internal) expr-arg-sort/who lazyframe-sort-by/who)
          (only-in polars/private/generic/expr-util
                   ->col-expr ->keys col-expr/c column/c define-column-op frame-only/c
-                  series-or-expr/c sort-keys/c))
+                  series-or-expr/c sort-keys/c)
+         (only-in polars/private/generic/reshape extend-frame))
 
 (provide (contract-out [sort sort/c]
                        [arg-sort (->i ([x column/c])
@@ -70,6 +70,9 @@
                           [else Expr-ptr?])])
    'sort/c))
 
+(define (plain-name? key)
+  (and (string? key) (not (regexp-match? #rx"^\\^.*[$]$" key))))
+
 (define (sort x [by the-unsupplied-arg]
               #:descending [descending #f]
               #:nulls-last [nulls-last #f]
@@ -77,13 +80,14 @@
               #:key [extract-key #f]
               #:cache-keys? [cache-keys? #f])
   (cond
-    [(dataframe? x)
+    [(and (dataframe? x) (andmap plain-name? (->keys by)))
      (wrap-dataframe
       (dataframe-sort/who 'sort x (->keys by) descending nulls-last maintain-order))]
-    [(lazyframe? x)
-     (wrap-lazyframe
-      (lazyframe-sort x (->keys by) #:descending descending #:nulls-last nulls-last
-                      #:maintain-order maintain-order))]
+    [(frame? x)
+     (extend-frame 'sort x
+                   (lambda (plan)
+                     (lazyframe-sort-by/who 'sort plan (->keys by)
+                                            descending nulls-last maintain-order)))]
     [(series? x)
      (wrap-series (series-sort/who 'sort x descending nulls-last))]
     [(list? x)
