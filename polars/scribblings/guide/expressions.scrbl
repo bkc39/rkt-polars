@@ -212,7 +212,7 @@ is never a selector.
              [has_tattoos '(#t #f)]
              [is_alive '(#t #t)]))
 (select people (not (cs:starts-with "has_")))
-(select people (name-prefix (not (col #rx"^has_")) "not_"))
+(select people (~> (col #rx"^has_") not (name-prefix "not_")))
 ]
 
 @subsubsection[#:tag "expressions-debugging-selectors"]{Debugging selectors}

@@ -1,6 +1,10 @@
 use super::test_util::*;
 use super::*;
 
+fn new_id() -> u64 {
+    name_map_next_owner() << 32 | 1
+}
+
 fn frame() -> Vec<Series> {
     let point = [("Xa", 1i64), ("Yb", 2)]
         .map(|(name, v)| Series::new(name.into(), [v]));
@@ -48,7 +52,7 @@ fn mapped(
     e: Expr,
     map: extern "C" fn(*const Expr, u64) -> *mut Expr,
 ) -> (u64, LazyFrame) {
-    let id = name_map_next_id();
+    let id = new_id();
     (id, plan_of(frame()).select([built(map(&e, id))]))
 }
 
@@ -113,7 +117,7 @@ fn a_map_fails_a_query_until_it_has_its_answers() {
 fn a_probe_wants_every_name_and_leaves_the_plan_alone() {
     let (id, plan) = mapped(floats(), expr_name_map);
     assert!(schema_names(&plan).is_err());
-    assert_eq!(lazyframe_probe_names(&plan), 1);
+    assert_eq!(lazyframe_probe_names(&plan, id), 1);
     let names = wanted(id);
     assert_eq!(names, ["Wide", "high"]);
     assert!(schema_names(&plan).is_err());
@@ -123,10 +127,10 @@ fn a_probe_wants_every_name_and_leaves_the_plan_alone() {
 
 #[test]
 fn a_probe_wants_no_name_it_made_up() {
-    let id = name_map_next_id();
+    let id = new_id();
     let e = built(expr_name_map(&floats(), id));
     let twice = plan_of(frame()).select([e.clone()]).select([e]);
-    assert_eq!(lazyframe_probe_names(&twice), 1);
+    assert_eq!(lazyframe_probe_names(&twice, id), 1);
     let names = wanted(id);
     assert_eq!(names, ["Wide", "high"]);
     answer(id, &names);
@@ -134,28 +138,27 @@ fn a_probe_wants_no_name_it_made_up() {
     let names = wanted(id);
     assert_eq!(names, ["ediW"]);
     answer(id, &names);
-    assert_eq!(lazyframe_probe_names(&twice), 1);
+    assert_eq!(lazyframe_probe_names(&twice, id), 1);
     answer(id, &wanted(id));
     assert_eq!(schema_names(&twice).unwrap(), ["Wide", "high"]);
 }
 
 #[test]
-fn a_probe_asks_every_map_of_a_chain_for_the_names_it_can_know() {
-    let [inner, outer] = [name_map_next_id(), name_map_next_id()];
+fn a_probe_asks_one_map_and_no_other() {
+    let [inner, outer] = [new_id(), new_id()];
     let e = built(expr_name_map(&floats(), inner));
     let both = plan_of(frame()).select([
         built(expr_name_map(&e, outer)),
         built(expr_name_map(&col("At"), outer)),
     ]);
-    assert_eq!(lazyframe_probe_names(&both), 1);
-    assert_eq!(wanted(outer), ["At"]);
+    assert_eq!(lazyframe_probe_names(&both, inner), 1);
+    assert!(wanted(outer).is_empty());
     let names = wanted(inner);
     assert_eq!(names, ["Wide", "high"]);
     answer(inner, &names);
-    answer(outer, &["At".to_string()]);
-    assert_eq!(lazyframe_probe_names(&both), 1);
+    assert_eq!(lazyframe_probe_names(&both, outer), 1);
     let names = wanted(outer);
-    assert_eq!(names, ["ediW", "hgih"]);
+    assert_eq!(names, ["ediW", "hgih", "At"]);
     answer(outer, &names);
     assert_eq!(schema_names(&both).unwrap(), ["Wide", "high", "tA"]);
 }
@@ -164,19 +167,19 @@ fn a_probe_asks_every_map_of_a_chain_for_the_names_it_can_know() {
 fn a_probe_that_fails_says_why_and_ends() {
     let (id, plan) = mapped(floats(), expr_name_map);
     let missing = plan.select([col("zz")]);
-    assert_eq!(lazyframe_probe_names(&missing), 0);
+    assert_eq!(lazyframe_probe_names(&missing, id), 0);
     let reason = recorded_error().unwrap();
     assert!(reason.contains("zz"), "{reason}");
     assert_eq!(wanted(id), ["Wide", "high"]);
     assert!(schema_names(&missing).is_err());
-    assert_eq!(lazyframe_probe_names(ptr::null()), 0);
+    assert_eq!(lazyframe_probe_names(ptr::null(), id), 0);
     assert_eq!(recorded_error().as_deref(), Some("lazyframe is null"));
 }
 
 #[test]
 fn a_map_names_each_struct_field() {
     let (id, plan) = mapped(col("At"), expr_name_map_fields);
-    assert_eq!(lazyframe_probe_names(&plan), 1);
+    assert_eq!(lazyframe_probe_names(&plan, id), 1);
     answer(id, &wanted(id));
     let df = plan.collect().unwrap();
     let fields = df
@@ -190,14 +193,17 @@ fn a_map_names_each_struct_field() {
 }
 
 #[test]
-fn an_answer_serves_every_thread_and_may_come_late() {
+fn the_first_answer_serves_every_thread() {
     let (id, plan) = mapped(floats(), expr_name_map);
     answer(id, &["Wide", "high"].map(String::from));
+    let kept = plan.clone();
     let names = std::thread::spawn(move || schema_names(&plan).unwrap())
         .join()
         .unwrap();
     assert_eq!(names, ["ediW", "hgih"]);
-    answer(id, &["Wide".to_string()]);
+    let [old, new] = ["Wide", "late"].map(str_block);
+    assert_eq!(name_map_answer(id, old.as_ptr(), new.as_ptr()), 1);
+    assert_eq!(schema_names(&kept).unwrap(), ["ediW", "hgih"]);
     assert!(wanted(id).is_empty());
     let text = str_block("x");
     assert_eq!(name_map_answer(id, text.as_ptr(), ptr::null()), 0);
@@ -205,14 +211,27 @@ fn an_answer_serves_every_thread_and_may_come_late() {
 }
 
 #[test]
+fn a_name_that_holds_nul_is_asked_for() {
+    let id = new_id();
+    let e = built(expr_name_map(&all().as_expr(), id));
+    let plan = plan_of(vec![Series::new("a\0b".into(), [1i64])]).select([e]);
+    assert!(schema_names(&plan).is_err());
+    assert_eq!(lazyframe_probe_names(&plan, id), 1);
+    let names = wanted(id);
+    assert_eq!(names, ["a\0b"]);
+    answer(id, &names);
+    assert_eq!(schema_names(&plan).unwrap(), ["b\0a"]);
+}
+
+#[test]
 fn a_dropped_map_is_reported_once() {
-    let id = name_map_next_id();
+    let id = new_id();
     let held = built(expr_name_map(&floats(), id));
     let copy = held.clone();
     let mut seen = Vec::new();
     let mut dropped = || {
         seen.extend(
-            std::iter::from_fn(|| Some(name_map_take_dropped()))
+            std::iter::from_fn(|| Some(name_map_take_dropped(id >> 32)))
                 .take_while(|&id| id != 0),
         );
         seen.iter().filter(|&&other| other == id).count()
@@ -220,6 +239,7 @@ fn a_dropped_map_is_reported_once() {
     drop(held);
     assert_eq!(dropped(), 0);
     drop(copy);
+    assert_eq!(name_map_take_dropped(name_map_next_owner()), 0);
     assert_eq!(dropped(), 1);
     assert_eq!(dropped(), 1);
 }
@@ -233,8 +253,8 @@ fn a_null_expression_is_refused() {
         expr_name_replace(ptr::null(), text.as_ptr(), text.as_ptr(), 0),
         expr_name_to_lowercase(ptr::null()),
         expr_name_to_uppercase(ptr::null()),
-        expr_name_map(ptr::null(), name_map_next_id()),
-        expr_name_map_fields(ptr::null(), name_map_next_id()),
+        expr_name_map(ptr::null(), new_id()),
+        expr_name_map_fields(ptr::null(), new_id()),
     ] {
         assert!(e.is_null());
         assert_eq!(recorded_error().as_deref(), Some("expr is null"));

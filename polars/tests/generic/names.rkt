@@ -207,6 +207,32 @@
               (for/list ([i 8]) (thread (lambda () (vector-set! results i (names-of e))))))
     (check-equal? (vector->list results) (for/list ([_ 8]) '("NAME" "WIDTH" "HIGH" "N"))))
 
+  (test-case "queries that run at once agree on a name"
+    (define calls 0)
+    (define e (name-map "n" (lambda (_)
+                              (set! calls (add1 calls))
+                              (define answer (format "v~a" calls))
+                              (sleep 0.01)
+                              answer)))
+    (define results (make-vector 4 #f))
+    (for-each thread-wait
+              (for/list ([i 4]) (thread (lambda () (vector-set! results i (names-of e))))))
+    (check-equal? (vector->list results) (for/list ([_ 4]) (names-of e))))
+
+  (test-case "a procedure is asked for the names a frame has, and no others"
+    (define odd (dataframe ["a\0b" '(1)] [c '(2)]))
+    (check-equal? (names-of (name-map (all) string-upcase) odd) '("A\0B" "C"))
+    (check-equal? (names-of (name-map (name-map "c" (lambda (_) "x\0y")) string-upcase) odd)
+                  '("X\0Y"))
+    (define asked '())
+    (define e
+      (~> (cs:float)
+          (name-map (lambda (name) (string-append "L-" name)))
+          (name-replace "[^a-zA-Z]" "")
+          (name-map (lambda (name) (set! asked (cons name asked)) name))))
+    (check-names e '("LWidth" "Lhigh"))
+    (check-equal? asked '("Lhigh" "LWidth")))
+
   (test-case "a message that reads like a missing answer is only a message"
     (check-exn #rx"^select: .*name map #1 has no answer for "
                (lambda () (names-of (col "name map #1 has no answer for \"n\"")))))
@@ -223,4 +249,23 @@
     (forget!)
     (check-equal? (column-names (collect plan)) '("N"))
     (for ([_ 20]) (forget!))
-    (check-true (<= (held) (add1 before)))))
+    (check-true (<= (held) (add1 before))))
+
+  (test-case "a procedure is not held for a map that was never made"
+    (define dropped (col "n"))
+    (expr-drop dropped)
+    (define before (hash-count procedures))
+    (for ([_ 20])
+      (check-exn exn:fail? (lambda () (name-map dropped values))))
+    (check-true (<= (hash-count procedures) before)))
+
+  (test-case "another instance of the library leaves this one's maps to it"
+    (expr-drop (name-map "n" values))
+    (define before (hash-count procedures))
+    (for ([e (for/list ([_ 20]) (name-map "n" values))]) (expr-drop e))
+    (parameterize ([current-namespace (make-base-empty-namespace)])
+      (define their-map (dynamic-require 'polars 'name-map))
+      (define their-drop (dynamic-require 'polars 'expr-drop))
+      (their-drop (their-map "n" values)))
+    (expr-drop (name-map "n" values))
+    (check-true (<= (hash-count procedures) (add1 before)))))

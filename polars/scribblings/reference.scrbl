@@ -2217,7 +2217,8 @@ stations
   plain text, and a regexp is refused.
 
   @racket[rename] runs when a query first needs the names, once for each, and
-  is remembered; what it raises is the query's error.
+  is remembered; what it raises is the query's error. Queries that run at the
+  same time may each ask for a name, and all of them use the first answer.
 
   @examples[#:eval ev
 (define sizes
@@ -2228,7 +2229,7 @@ stations
 (select sizes (name-replace (cs:float) #rx"(.)i" "${1}y"))
 (select sizes (name-replace (cs:float) "t" "T" #:literal #t))
 (select sizes (name-map (all) (lambda (name) (substring name 0 1))))
-(select sizes (name-keep (alias (+ (col "width") (col "height")) "sum")))
+(select sizes (~> (col "width") (+ (col "height")) (alias "sum") name-keep))
 (eval:error (name-prefix (cs:float) 'in_))
 (eval:error (select sizes (name-map "width" string-length)))]}
 

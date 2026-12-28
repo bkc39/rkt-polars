@@ -75,13 +75,17 @@ struct Answers {
     wanted: Vec<PlSmallStr>,
 }
 
-static LAST_ID: AtomicU64 = AtomicU64::new(0);
+static LAST_OWNER: AtomicU64 = AtomicU64::new(0);
 static LIVE: Mutex<BTreeMap<u64, Answers>> = Mutex::new(BTreeMap::new());
-static DROPPED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// By owner, the maps no expression holds any more.
+static DROPPED: Mutex<BTreeMap<u64, Vec<u64>>> = Mutex::new(BTreeMap::new());
+
+/// An id is its owner in the high half and the owner's count in the low.
+const OWNER_SHIFT: u32 = 32;
 
 thread_local! {
-    /// Whether `lazyframe_probe_names` is asking for every name.
-    static PROBING: Cell<bool> = const { Cell::new(false) };
+    /// The map `lazyframe_probe_names` is asking for every name, or 0.
+    static PROBING: Cell<u64> = const { Cell::new(0) };
 }
 
 /// In every name a probe makes up; no answer is wanted for one.
@@ -107,12 +111,16 @@ impl NameMap {
         if let Some(answer) = answers.given.get(&name) {
             return Ok(answer.clone());
         }
-        let made_up = name.contains(PLACEHOLDER);
-        if !made_up && !answers.wanted.contains(&name) {
+        let probing = PROBING.get();
+        let known = match probing {
+            0 => true,
+            probed => probed == self.id && !name.contains(PLACEHOLDER),
+        };
+        if known && !answers.wanted.contains(&name) {
             answers.wanted.push(name.clone());
         }
         polars_ensure!(
-            PROBING.get(),
+            probing != 0,
             ComputeError: "name map #{} has no answer for {:?}", self.id, name.as_str()
         );
         Ok(format!("{PLACEHOLDER}{name}").into())
@@ -126,21 +134,29 @@ impl NameMap {
 impl Drop for NameMap {
     fn drop(&mut self) {
         locked(&LIVE).remove(&self.id);
-        locked(&DROPPED).push(self.id);
+        locked(&DROPPED)
+            .entry(self.id >> OWNER_SHIFT)
+            .or_default()
+            .push(self.id);
     }
 }
 
-/// An id for the next map, never given twice in a process.
+/// A new owner of maps. It numbers its own, each `owner << 32` and a count.
 #[no_mangle]
-pub extern "C" fn name_map_next_id() -> u64 {
-    scalar_result(0, || Ok(LAST_ID.fetch_add(1, Ordering::Relaxed) + 1))
+pub extern "C" fn name_map_next_owner() -> u64 {
+    scalar_result(0, || Ok(LAST_OWNER.fetch_add(1, Ordering::Relaxed) + 1))
 }
 
-/// The id of a map no expression holds any more, or 0 if none is left to
-/// report.
+/// The id of a map of `owner`'s no expression holds any more, or 0 if none is
+/// left to report.
 #[no_mangle]
-pub extern "C" fn name_map_take_dropped() -> u64 {
-    scalar_result(0, || Ok(locked(&DROPPED).pop().unwrap_or(0)))
+pub extern "C" fn name_map_take_dropped(owner: u64) -> u64 {
+    scalar_result(0, || {
+        Ok(locked(&DROPPED)
+            .get_mut(&owner)
+            .and_then(Vec::pop)
+            .unwrap_or(0))
+    })
 }
 
 /// The names the map `id` lacked an answer for since the last call.
@@ -155,14 +171,15 @@ pub extern "C" fn name_map_take_wanted(id: u64) -> StrListOut {
     })
 }
 
-/// Has the map `id` name `name` `answer` from now on; 1, or 0 with a reason.
+/// Has the map `id` name `name` `answer`, unless it has an answer already; 1,
+/// or 0 with a reason.
 #[no_mangle]
 pub extern "C" fn name_map_answer(id: u64, name: StrArg, answer: StrArg) -> u8 {
     scalar_result(0, || {
         let name = unsafe { name_arg(name, "the name") }?;
         let answer = unsafe { name_arg(answer, "the new name") }?;
         if let Some(answers) = locked(&LIVE).get_mut(&id) {
-            answers.given.insert(name.into(), answer.into());
+            answers.given.entry(name.into()).or_insert(answer.into());
         }
         Ok(1)
     })
@@ -172,19 +189,20 @@ struct Probe;
 
 impl Drop for Probe {
     fn drop(&mut self) {
-        PROBING.set(false);
+        PROBING.set(0);
     }
 }
 
-/// Resolves the plan's schema so that each map wants every name it will be
-/// asked at once, not only the first; 1, or 0 with a reason. The plan is a
-/// new `LazyFrame`, as clones share the resolved plan a collect reuses.
+/// Resolves the plan's schema so that the map `id` wants every name it will be
+/// asked at once, not only the first; 1, or 0 with a reason. The other maps
+/// want none, as one may see a name made from a placeholder. The plan is a new
+/// `LazyFrame`, as clones share the resolved plan a collect reuses.
 #[no_mangle]
-pub extern "C" fn lazyframe_probe_names(lf: *const LazyFrame) -> u8 {
+pub extern "C" fn lazyframe_probe_names(lf: *const LazyFrame, id: u64) -> u8 {
     scalar_result(0, || {
         let lf = unsafe { deref_arg(lf, "lazyframe") }?;
         let mut fresh = LazyFrame::from(lf.logical_plan.clone());
-        PROBING.set(true);
+        PROBING.set(id);
         let _probe = Probe;
         fresh.collect_schema()?;
         Ok(1)
