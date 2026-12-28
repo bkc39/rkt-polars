@@ -19,15 +19,17 @@
          polars/private/expr
          (only-in polars/private/generic/core series?)
          (only-in polars/private/generic/operands series-through-expr)
+         (only-in polars/private/resource with-release)
          syntax/parse/define
          (for-syntax racket/base
                      racket/syntax
                      (only-in syntax/parse/lib/function-header formals)))
 
-(provide ->col-expr ->keys ->operand-expr col-expr/c column-result/c column/c
-         define-column-op define-column-unops define-expr-unop define-math-unop define-named
-         expr-input/c expr-inputs/c field-count/c field-names/c frame-only/c inputs->exprs
-         series-or-expr/c sort-keys/c spliced spliced-of? spliced/c)
+(provide ->col-expr ->keys ->operand-expr call-with-key closed-ends/c col-expr/c
+         column-result/c column/c define-column-op define-column-unops define-expr-unop
+         define-math-unop define-named expr-input/c expr-inputs/c field-count/c field-names/c
+         finite-double? frame-only/c inputs->exprs like/c series-or-expr/c sort-keys/c spliced
+         spliced-of? spliced/c)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -55,6 +57,19 @@
 
 (define field-count/c
   (flat-named-contract 'field-count/c (integer-in 0 1024)))
+
+(define closed-ends/c (or/c 'both 'left 'right 'none))
+
+(define (finite-double? v)
+  (and (real? v) (rational? (real->double-flonum v))))
+
+(define (like/c x)
+  (if (series? x) series? col-expr/c))
+
+(define (call-with-key who by proc)
+  (if (series? by)
+      (with-release ([key (expr-lit-series by) expr-drop]) (proc key))
+      (proc (->col-expr who by))))
 
 (define (series-or-expr/c x on-series)
   (if (series? x) on-series Expr-ptr?))

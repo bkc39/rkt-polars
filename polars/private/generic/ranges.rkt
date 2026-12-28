@@ -12,7 +12,7 @@
          (only-in polars/private/expr-core lit-integer/c time-unit/c)
          (only-in polars/private/generic/construction-errors integer-dtype-ranges)
          (only-in polars/private/generic/core series? unset)
-         (only-in polars/private/generic/expr-util ->operand-expr col-expr/c)
+         (only-in polars/private/generic/expr-util ->operand-expr closed-ends/c col-expr/c)
          (only-in polars/private/generic/operands expr->series)
          (only-in polars/private/temporal temporal-value-dtype))
 
@@ -34,8 +34,6 @@
 
 (define date-bound/c
   (flat-named-contract 'date-bound/c (or/c date-value? col-expr/c)))
-
-(define closed-ends/c (or/c 'both 'left 'right 'none))
 
 (define (range-result/c eager)
   (if (or (unsupplied-arg? eager) (not eager)) Expr-ptr? series?))

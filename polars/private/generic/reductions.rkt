@@ -17,7 +17,8 @@
          (rename-in polars/private/generic/core [len sized-len])
          polars/private/generic/dtype
          (only-in polars/private/dtype-spelling nested-dtype?)
-         (only-in polars/private/generic/expr-util ->col-expr col-expr/c column/c define-column-op)
+         (only-in polars/private/generic/expr-util
+                  ->col-expr col-expr/c column/c define-column-op like/c)
          (only-in polars/private/generic/literals literal->expr/who)
          (only-in (submod polars/private/bulk internal) series-plain-value)
          (only-in polars/private/generic/operands series-scalars)
@@ -42,9 +43,6 @@
 
 (define quantile/c
   (flat-named-contract 'quantile/c (or/c (real-in 0 1) (listof (real-in 0 1)) Expr-ptr?)))
-
-(define (like/c a)
-  (if (series? a) series? col-expr/c))
 
 (define (reduction-route op dt)
   (match* (op dt)

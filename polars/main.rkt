@@ -31,6 +31,9 @@
  sum-horizontal mean-horizontal min-horizontal max-horizontal any-horizontal all-horizontal
  concat-str replace replace-strict cut qcut
  int-range date-range datetime-range
+ rolling-mean rolling-sum rolling-min rolling-max rolling-median rolling-quantile
+ rolling-std rolling-var rolling-rank rolling-skew rolling-kurtosis
+ ewm-mean ewm-std ewm-var ewm-mean-by
  is-between is-in is-unique is-duplicated is-first-distinct is-last-distinct
  cum-sum cum-prod cum-min cum-max cum-count
  dt-year dt-month dt-day dt-hour dt-minute dt-second

@@ -52,6 +52,17 @@
     ("using `str.strptime`, `str.to_date`, or `str.to_datetime` and providing a format string"
      . "passing str->date or str->datetime a #:format string")
     ("while allow_duplicates=False" . "while #:allow-duplicates is #f")
+    ("`by` column in `rolling_*_by` must be the same length as values column"
+     . "the #:by column must be as long as the column it reduces")
+    ("in `rolling_*_by` operation, `by` argument of dtype" . "a #:by column of dtype")
+    (,(string-append "`rolling_rank_by` window needs to be closed on the right side"
+                     " (i.e., `closed` must be `right` or `both`)")
+     . "a rank needs a window closed on the right, #:closed 'right or 'both")
+    ("`window_size` duration" . "the window's duration")
+    ("`window_size`" . "the window")
+    ("`half_life`" . "#:half-life")
+    ("half_life cannot be negative" . "#:half-life cannot be negative")
+    ("arguments for `ewm_mean_by`" . "arguments for `ewm-mean-by`")
     ("Pass a `default` value to set unmapped values" . "Pass #:default to set unmapped values")
     (" passed to `LazyFrame.with_columns` is duplicate" . " is duplicate")
     ("The predicate passed to 'LazyFrame.filter' expanded" . "The predicate expanded")
