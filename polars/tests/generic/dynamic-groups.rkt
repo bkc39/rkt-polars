@@ -33,7 +33,7 @@
   (define (only frame e) (ref (select frame (alias e "out")) "out"))
 
   (test-case "group-by-dynamic aggregates windows a step apart"
-    (check-equal? (index-and-sold (agg (group-by-dynamic sales "day" #:every "1mo") total))
+    (check-equal? (~> sales (group-by-dynamic "day" #:every "1mo") (agg total) index-and-sold)
                   `((,jan ,feb ,mar) (3 3 4)))
     (check-equal? (index-and-sold
                    (~> sales
@@ -56,14 +56,14 @@
                                ((,(date 2024 1 2) ,(date 2024 2 2)) (3 7))
                                ((,(date 2023 12 31) ,(date 2024 1 31) ,(date 2024 2 29))
                                 (1 5 4))))])
-      (check-equal? (index-and-sold
-                     (agg (group-by-dynamic sales "day" #:every "1mo" #:offset offset) total))
+      (check-equal? (~> sales (group-by-dynamic "day" #:every "1mo" #:offset offset) (agg total)
+                        index-and-sold)
                     expected))
     (for ([label (in-list '(left right datapoint))]
           [labels (in-list `((,jan ,feb ,mar) (,feb ,mar ,apr)
                              (,(date 2024 1 30) ,(date 2024 2 3) ,mar)))])
-      (check-equal? (index-and-sold
-                     (agg (group-by-dynamic sales "day" #:every "1mo" #:label label) total))
+      (check-equal? (~> sales (group-by-dynamic "day" #:every "1mo" #:label label) (agg total)
+                        index-and-sold)
                     (list labels '(3 3 4)))))
 
   (test-case "#:group-by takes a key, or a list of them"
@@ -75,8 +75,8 @@
       (check-equal? (by keys) by-shop))
     (check-equal? (by (list "shop" (alias (> (col "sold") 1) "more")))
                   `(("a" #f ,jan 1) ("a" #t ,feb 3) ("a" #t ,mar 4) ("b" #t ,jan 2)))
-    (check-equal? (index-and-sold
-                   (agg (group-by-dynamic sales "day" #:every "1mo" #:group-by '()) total))
+    (check-equal? (~> sales (group-by-dynamic "day" #:every "1mo" #:group-by '()) (agg total)
+                      index-and-sold)
                   `((,jan ,feb ,mar) (3 3 4))))
 
   (test-case "#:include-boundaries adds each window's ends"
@@ -101,8 +101,8 @@
 
   (test-case "rolling aggregates the window of each row"
     (define (four-days #:offset [offset #f] #:closed [closed 'right])
-      (index-and-sold
-       (agg (rolling sales "day" #:period "4d" #:offset offset #:closed closed) total)))
+      (~> sales (rolling "day" #:period "4d" #:offset offset #:closed closed) (agg total)
+          index-and-sold))
     (define each-day (series->list (ref sales "day")))
     (check-equal? (four-days) (list each-day '(1 3 5 4)))
     (check-equal? (four-days #:closed 'left) (list each-day '(0 1 3 0)))
@@ -112,18 +112,19 @@
                       (sort '("shop" "day")) rows)
                   `(("a" ,(date 2024 1 30) 1) ("a" ,(date 2024 2 3) 3) ("a" ,mar 4)
                                               ("b" ,(date 2024 1 31) 2)))
-    (check-equal? (series->list (ref (agg (rolling sales "day" #:period "4d") (col "sold")) "sold"))
+    (check-equal? (~> sales (rolling "day" #:period "4d") (agg (col "sold")) (ref "sold")
+                      series->list)
                   '((1) (1 2) (2 3) (4))))
 
   (test-case "an integer or a computed column is an index"
-    (check-equal? (index-and-sold (agg (group-by-dynamic sales "k" #:every "3i") total) "k")
+    (check-equal? (~> sales (group-by-dynamic "k" #:every "3i") (agg total) (index-and-sold "k"))
                   '((0 3 9) (3 3 4)))
-    (check-equal? (index-and-sold (agg (rolling sales "k" #:period "3i") total) "k")
+    (check-equal? (~> sales (rolling "k" #:period "3i") (agg total) (index-and-sold "k"))
                   '((1 2 4 9) (1 3 5 4)))
     (define next (+ (col "k") 1))
-    (check-equal? (index-and-sold (agg (group-by-dynamic sales next #:every "3i") total) "k")
+    (check-equal? (~> sales (group-by-dynamic next #:every "3i") (agg total) (index-and-sold "k"))
                   '((0 3 9) (1 5 4)))
-    (check-equal? (index-and-sold (agg (rolling sales next #:period "3i") total) "k")
+    (check-equal? (~> sales (rolling next #:period "3i") (agg total) (index-and-sold "k"))
                   '((2 3 5 10) (1 3 5 4))))
 
   (test-case "a lazyframe's groups aggregate to a lazyframe"
@@ -133,7 +134,7 @@
       (check-pred grouped? grouped)
       (define plan (agg grouped total))
       (check-pred lazyframe? plan)
-      (check-equal? (series->list (ref (collect plan) "sold")) sold))
+      (check-equal? (~> plan collect (ref "sold") series->list) sold))
     (check-equal? (~> (lazy sales)
                       (rolling "day" #:period "4d")
                       (agg total)
@@ -280,10 +281,10 @@
   (test-case "the reference's group-by-dynamic examples"
     (define till (dataframe [day (days 1 2 4 8 9)] [shop '("a" "b" "a" "a" "b")]
                             [sold '(1 2 3 4 5)]))
-    (check-equal? (index-and-sold (agg (group-by-dynamic till "day" #:every "3d") total))
+    (check-equal? (~> till (group-by-dynamic "day" #:every "3d") (agg total) index-and-sold)
                   (list (cons (date 2023 12 31) (days 3 6 9)) '(3 3 4 5)))
-    (check-equal? (index-and-sold
-                   (agg (group-by-dynamic till "day" #:every "3d" #:start-by 'datapoint) total))
+    (check-equal? (~> till (group-by-dynamic "day" #:every "3d" #:start-by 'datapoint) (agg total)
+                      index-and-sold)
                   (list (days 1 4 7) '(3 3 9)))
     (check-equal? (~> till
                       (group-by-dynamic "day" #:every "1w" #:group-by "shop"
@@ -312,7 +313,7 @@
   (test-case "the reference's rolling examples"
     (define till (dataframe [day (days 1 2 4 8 9)] [shop '("a" "b" "a" "a" "b")]
                             [sold '(1 2 3 4 5)]))
-    (check-equal? (index-and-sold (agg (rolling till "day" #:period "3d") total))
+    (check-equal? (~> till (rolling "day" #:period "3d") (agg total) index-and-sold)
                   (list (days 1 2 4 8 9) '(1 3 5 4 9)))
     (check-equal? (~> till
                       (rolling "day" #:period "3d" #:offset "0d" #:closed 'left

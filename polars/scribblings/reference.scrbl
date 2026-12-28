@@ -1789,9 +1789,9 @@ stations
   than zero. Durations, @racket[index] and @racket[group-by] are as in
   @racket[group-by-dynamic], but the index may also be an unsigned integer.
 
-  Of a frame, the windows are groups for @racket[agg], one for each row
-  (@tt{DataFrame.rolling}). Of an expression, the result is @racket[e] computed in
-  each row's window (@tt{Expr.rolling}); without an aggregate it is a list.
+  Given a frame, the result is one group for each row, for @racket[agg]
+  (@tt{DataFrame.rolling}). Given an expression, it is @racket[e] computed over each
+  row's window (@tt{Expr.rolling}); without an aggregate it is a list.
 
   In @racket[over] and in @racket[agg], Polars does not check that an expression's
   index is sorted.
@@ -1802,9 +1802,9 @@ stations
     (rolling "day" #:period "3d" #:offset "0d" #:closed 'left #:group-by "shop")
     (agg (sum "sold")))
 (with-columns till
-  (alias (rolling (sum "sold") "day" #:period "3d") "3-days")
-  (alias (- (col "sold") (rolling (mean "sold") "day" #:period "3d")) "above")
-  (alias (over (rolling (sum "sold") "day" #:period "7d") "shop") "shop-week"))
+  (~> (sum "sold") (rolling "day" #:period "3d") (alias "3-days"))
+  (~> (col "sold") (- (rolling (mean "sold") "day" #:period "3d")) (alias "above"))
+  (~> (sum "sold") (rolling "day" #:period "7d") (over "shop") (alias "shop-week")))
 (select till (rolling "sold" "day" #:period "3d" #:offset "-1d" #:closed 'both))
 (eval:error (rolling (sum "sold") "day" #:period "3d" #:group-by "shop"))]}
 
