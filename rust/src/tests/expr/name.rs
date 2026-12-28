@@ -2,7 +2,7 @@ use super::test_util::*;
 use super::*;
 
 fn new_id() -> u64 {
-    name_map_next_owner() << 32 | 1
+    (name_map_next_owner() << 32) | 1
 }
 
 fn frame() -> Vec<Series> {
@@ -276,7 +276,14 @@ fn a_name_is_taken_with_its_renamings() {
         ["in_Wide_cm", "in_high_cm"]
     );
     assert_eq!(
-        named(floats().name().to_uppercase().sum().over([col("high")])),
+        named(
+            floats()
+                .name()
+                .to_uppercase()
+                .sum()
+                .over([col("high")])
+                .unwrap()
+        ),
         ["WIDE", "HIGH"]
     );
     assert_eq!(named(col("Wide").alias("z").name().keep()), ["Wide"]);
