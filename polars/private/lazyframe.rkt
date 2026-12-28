@@ -5,13 +5,14 @@
          (only-in racket/contract/base contract-out or/c)
          (only-in polars/private/expr-core Expr-ptr? LazyFrame-ptr? _Expr-ptr _LazyFrame-ptr
                   _LazyFrame-ptr/null define-compat explain/c lazyframe-drop lazyframe-explain)
+         (only-in (submod polars/private/expr-functions internal) _closed-ends)
          (only-in polars/private/expr-select ->key-expr)
          (only-in polars/private/foreign
                   DataFrame-ptr? _DataFrame-ptr _DataFrame-ptr/null call/foreign-error
                   dataframe-drop frame-sort/c provide-row-windows sort-flags)
          (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/join-options frame-join/c join-keys join-symbol->code)
-         (only-in polars/private/resource _str-list _str/null with-release))
+         (only-in polars/private/resource _str _str-list _str/null with-release))
 
 (provide dataframe-lazy
          lazyframe-with-columns lazyframe-collect lazyframe-collect/raw
@@ -107,6 +108,47 @@
 
 (define (dataframe-group-by-agg df keys aggs)
   (collect-plan/who 'dataframe-group-by-agg df (lambda (lf) (lazyframe-group-by-agg lf keys aggs))))
+
+(define window-labels '(left right datapoint))
+(define window-starts
+  '(window datapoint monday tuesday wednesday thursday friday saturday sunday))
+
+(define-reasoned (lazyframe-group-by-dynamic lf index keys aggs every period offset closed label
+                                             start-by include-boundaries)
+  #:who-variant lazyframe-group-by-dynamic/who
+  (define-compat lazyframe-group-by-dynamic/raw
+    (_fun _LazyFrame-ptr
+          _Expr-ptr
+          (keys : (_list i _Expr-ptr))
+          (_size = (length keys))
+          (aggs : (_list i _Expr-ptr))
+          (_size = (length aggs))
+          _str
+          _str
+          _str
+          _closed-ends
+          (_enum window-labels _uint8)
+          (_enum window-starts _uint8)
+          _stdbool
+          -> _LazyFrame-ptr/null)
+    #:c-id lazyframe_group_by_dynamic
+    #:wrap (allocator lazyframe-drop)))
+
+(define-reasoned (lazyframe-rolling lf index keys aggs period offset closed)
+  #:who-variant lazyframe-rolling/who
+  (define-compat lazyframe-rolling/raw
+    (_fun _LazyFrame-ptr
+          _Expr-ptr
+          (keys : (_list i _Expr-ptr))
+          (_size = (length keys))
+          (aggs : (_list i _Expr-ptr))
+          (_size = (length aggs))
+          _str
+          _str/null
+          _closed-ends
+          -> _LazyFrame-ptr/null)
+    #:c-id lazyframe_rolling
+    #:wrap (allocator lazyframe-drop)))
 
 (define-compat lazyframe-sort/raw
   (_fun _LazyFrame-ptr
@@ -228,6 +270,7 @@
 
 (module+ internal
   (provide call-with-plan collect-plan/who lazyframe-collect/who lazyframe-explain
-           lazyframe-explode/who lazyframe-head lazyframe-join lazyframe-join/who lazyframe-slice
-           lazyframe-sort lazyframe-sort-by/who lazyframe-sort-by-exprs/who
-           lazyframe-tail lazyframe-unnest/who))
+           lazyframe-explode/who lazyframe-group-by-dynamic/who lazyframe-head lazyframe-join
+           lazyframe-join/who lazyframe-rolling/who lazyframe-slice lazyframe-sort
+           lazyframe-sort-by/who lazyframe-sort-by-exprs/who lazyframe-tail lazyframe-unnest/who
+           window-labels window-starts))

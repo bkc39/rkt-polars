@@ -82,3 +82,9 @@
 
 (define-reasoned-expr (expr-ewm-mean-by e by half-life)
   (_fun _Expr-ptr _Expr-ptr _str -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-rolling-index e index period offset closed)
+  (_fun _Expr-ptr _Expr-ptr _str _str/null _closed-ends -> _Expr-ptr/null))
+
+(module+ internal
+  (provide _closed-ends))

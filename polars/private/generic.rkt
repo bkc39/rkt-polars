@@ -36,6 +36,7 @@
          polars/private/generic/bins
          polars/private/generic/ranges
          polars/private/generic/rolling
+         polars/private/generic/dynamic-groups
          polars/private/generic/ewm
          polars/private/generic/replace
          polars/private/generic/predicates
@@ -94,7 +95,7 @@
          select drop with-column with-columns cast join vstack hstack
          join-asof pivot unpivot
          explode unnest implode as-struct concat-list
-         group-by agg grouped? lazy collect explain scan-csv scan-parquet
+         group-by group-by-dynamic rolling agg grouped? lazy collect explain scan-csv scan-parquet
          str-to-lowercase str-to-uppercase
          str-contains str-starts-with str-ends-with
          str-strip-chars str-strip-prefix str-strip-suffix
