@@ -2,13 +2,16 @@
 
 (module+ test
   (require rackunit
+           racket/runtime-path
            (only-in gregor date datetime)
+           (only-in racket/list range)
            (only-in threading ~>)
            (only-in polars
-                    + - > agg alias all cast col collect column-names dataframe dataframe->rows
-                    dataframe? dtype filter group-by group-by-dynamic grouped? head lazy len lit
-                    lazyframe? max mean over polars-null ref rolling select
-                    series->list sort sum with-columns)
+                    + - > agg alias all cast col collect column-names cum-count dataframe
+                    dataframe->rows dataframe? date-range datetime-range dt-day dt-year dtype
+                    filter group-by group-by-dynamic grouped? head last lazy len lit lazyframe?
+                    max mean over polars-null read-csv ref reverse rolling select series->list
+                    sort sum tail with-columns)
            (only-in polars/tests/generic/test-fixtures check-column check-floats))
 
   (define (days . ds) (map (lambda (d) (date 2024 1 d)) ds))
@@ -332,4 +335,63 @@
                                              #:closed 'both)))
                   '((1 2) (1 2 3) (3) (4 5) (4 5)))
     (check-exn #rx"^rolling: contract violation"
-               (lambda () (rolling total "day" #:period "3d" #:group-by "shop")))))
+               (lambda () (rolling total "day" #:period "3d" #:group-by "shop"))))
+
+  (define-runtime-path stock-path "../../scribblings/data/apple_stock.csv")
+
+  (test-case "the guide's yearly means"
+    (define by-date (sort (read-csv stock-path #:try-parse-dates #t) "Date"))
+    (define yearly
+      (~> by-date
+          (group-by-dynamic "Date" #:every "1y")
+          (agg (mean "Close"))
+          (with-columns (~> (col "Date") dt-year (alias "year")))))
+    (check-column (ref yearly "Date") 'date (for/list ([year (in-range 1981 2015)]) (date year)))
+    (check-column (ref yearly "year") 'int32 (range 1981 2015))
+    (check-floats (head (ref yearly "Close") 5) '(23.5625 11 30.543333 27.583333 18.166667))
+    (check-floats (tail (ref yearly "Close") 3) '(560.965 464.955 522.06))
+    (define labelled
+      (~> by-date
+          (group-by-dynamic "Date" #:every "1y" #:label 'datapoint)
+          (agg (mean "Close"))
+          (head 3)))
+    (check-column (ref labelled "Date") 'date
+                  (list (date 1981 2 23) (date 1982 7 8) (date 1983 1 3)))
+    (check-floats (ref labelled "Close") '(23.5625 11 30.543333)))
+
+  (test-case "the guide's expressions in windows"
+    (define days-2021
+      (dataframe ["time" (date-range (date 2021 1 1) (date 2021 12 31) "1d" #:eager #t)]))
+    (define months
+      (~> days-2021
+          (group-by-dynamic "time" #:every "1mo" #:period "1mo" #:closed 'left)
+          (agg (~> (col "time") cum-count reverse (head 3) (alias "day/eom"))
+               (~> (last "time") dt-day (alias "days_in_month")))))
+    (define lengths '(31 28 31 30 31 30 31 31 30 31 30 31))
+    (check-column (ref months "time") 'date
+                  (for/list ([month (in-range 1 13)]) (date 2021 month)))
+    (check-column (ref months "day/eom") '(list uint32)
+                  (for/list ([n (in-list lengths)]) (list n (- n 1) (- n 2))))
+    (check-column (ref months "days_in_month") 'int8 lengths))
+
+  (test-case "the guide's rolling windows and combined groups"
+    (check-equal? (~> (dataframe [day (list (date 2021 1 6) (date 2021 1 10))] [sold '(3 4)])
+                      (rolling "day" #:period "5d")
+                      (agg total)
+                      rows)
+                  (list (list (date 2021 1 6) 3) (list (date 2021 1 10) 7)))
+    (define half-hours
+      (dataframe
+       ["time" (datetime-range (datetime 2021 12 16) (datetime 2021 12 16 3) "30m" #:eager #t)]
+       ["groups" '("a" "a" "a" "b" "b" "a" "a")]))
+    (check-equal? (~> half-hours
+                      (group-by-dynamic "time" #:every "1h" #:closed 'both #:group-by "groups"
+                                        #:include-boundaries #t)
+                      (agg (len))
+                      (sort '("groups" "time"))
+                      rows)
+                  (for/list ([group (in-list '("a" "a" "a" "a" "b" "b"))]
+                             [hour (in-list '(0 1 2 3 1 2))]
+                             [n (in-list '(3 1 2 1 2 1))])
+                    (define start (datetime 2021 12 16 hour))
+                    (list group start (datetime 2021 12 16 (add1 hour)) start n)))))

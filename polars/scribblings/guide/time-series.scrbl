@@ -14,9 +14,6 @@
 The examples read upstream's @filepath{apple_stock.csv}, a hundred closing
 prices of Apple stock from 1981 to 2014.
 
-API gaps: no @tt{group_by_dynamic}, @tt{rolling} or @tt{upsample}, so
-upstream's Grouping and Resampling pages have no counterpart.
-
 @section[#:tag "ts-parsing"]{Parsing}
 
 Polars has four temporal dtypes, and each crosses into Racket as a gregor
@@ -148,6 +145,153 @@ compares directly too:
       (with-columns (str->date "ts"))))
 (filter negative-dates (< (dt-year "ts") -1300))
 (filter negative-dates (= (col "ts") (date -1300 5 23)))
+]
+
+@section[#:tag "ts-grouping"]{Grouping}
+
+@subsection[#:tag "ts-grouping-fixed"]{Grouping by fixed windows}
+
+@racket[group-by-dynamic] groups rows by the day, month, year or any other
+window of a date column. The column must be sorted. The mean closing price of
+each year:
+
+@examples[#:eval ev #:label #f
+(define by-date (sort stock "Date"))
+(~> by-date
+    (group-by-dynamic "Date" #:every "1y")
+    (agg (mean "Close"))
+    (with-columns (~> (col "Date") dt-year (alias "year"))))
+]
+
+Three durations define the windows:
+
+@itemlist[
+  @item{@racket[#:every]: the time from one window's start to the next's, such
+    as @racket["2y"] or @racket["6mo"];}
+  @item{@racket[#:period]: a window's length, by default that of
+    @racket[#:every];}
+  @item{@racket[#:offset]: how far to move every window.}]
+
+Windows a day apart and a day long are adjacent:
+
+@verbatim[#:indent 2]{
+|--|
+   |--|
+      |--|
+}
+
+With @racket[#:every "1d"] and @racket[#:period "2d"] they overlap by a day, so
+a row is in two groups:
+
+@verbatim[#:indent 2]{
+|----|
+   |----|
+      |----|
+}
+
+With @racket[#:every "2d"] and @racket[#:period "1d"] they leave gaps, and a row
+in a gap is in no group:
+
+@verbatim[#:indent 2]{
+|--|
+       |--|
+              |--|
+}
+
+A group is labelled with its window's start. @racket[#:label 'datapoint] takes
+its first row's date instead, as upstream's @tt{truncate=False} did; the windows
+stay the same:
+
+@examples[#:eval ev #:label #f
+(~> by-date
+    (group-by-dynamic "Date" #:every "1y" #:label 'datapoint)
+    (agg (mean "Close"))
+    (head 3))
+]
+
+@subsection[#:tag "ts-grouping-expressions"]{Expressions in dynamic groups}
+
+@racket[agg] takes any expression. For each month of 2021, the days left at the
+start of its first three days and its number of days. API gap: no
+@tt{dt.total_days}, so the latter is the day of its last date:
+
+@examples[#:eval ev #:label #f
+(define days-2021
+  (dataframe ["time" (date-range (date 2021 1 1) (date 2021 12 31) "1d" #:eager #t)]))
+(~> days-2021
+    (group-by-dynamic "time" #:every "1mo" #:period "1mo" #:closed 'left)
+    (agg (~> (col "time") cum-count reverse (head 3) (alias "day/eom"))
+         (~> (last "time") dt-day (alias "days_in_month"))))
+]
+
+@subsection[#:tag "ts-grouping-rolling"]{Grouping by rolling windows}
+
+The windows of @racket[rolling] are not fixed: each row has its own, which ends
+at the row and is @racket[#:period] long. There are as many groups as rows. For
+@tt{2021-01-06} and @tt{2021-01-10} with a period of @racket["5d"]:
+
+@verbatim[#:indent 2]{
+2021-01-01   2021-01-06
+    |----------|
+
+       2021-01-05   2021-01-10
+             |----------|
+}
+
+@examples[#:eval ev #:label #f
+(~> (dataframe [day (list (date 2021 1 6) (date 2021 1 10))]
+               [sold '(3 4)])
+    (rolling "day" #:period "5d")
+    (agg (sum "sold")))
+]
+
+@subsection[#:tag "ts-grouping-keys"]{Combining groups}
+
+@racket[#:group-by] adds ordinary keys to the windows of either function:
+
+@examples[#:eval ev #:label #f
+(define half-hours
+  (dataframe
+   ["time" (datetime-range (datetime 2021 12 16) (datetime 2021 12 16 3) "30m" #:eager #t)]
+   ["groups" '("a" "a" "a" "b" "b" "a" "a")]))
+half-hours
+(~> half-hours
+    (group-by-dynamic "time" #:every "1h" #:closed 'both #:group-by "groups"
+                      #:include-boundaries #t)
+    (agg (len)))
+]
+
+@section[#:tag "ts-resampling"]{Resampling}
+
+Downsampling, to a lower frequency, is grouping by windows
+(@secref["ts-grouping"]). Upsampling, to a higher one, is @racket[upsample].
+
+@subsection[#:tag "ts-resampling-up"]{Upsampling to a higher frequency}
+
+Readings half an hour apart:
+
+@examples[#:eval ev #:label #f
+(define readings (with-column half-hours (series '(1.0 2.0 3.0 4.0 5.0 6.0 7.0) #:name "values")))
+readings
+]
+
+@racket[upsample] adds a row at each missing step, with nulls in its other
+columns. Fill them with the value before, @racket[forward-fill]:
+
+@examples[#:eval ev #:label #f
+(~> readings
+    (upsample "time" #:every "15m")
+    (with-columns (forward-fill (all))))
+]
+
+or between the values on either side, @racket[interpolate], which leaves the
+nulls of a string column to @racket[forward-fill]:
+
+@examples[#:eval ev #:label #f
+(~> readings
+    (upsample "time" #:every "15m")
+    (with-columns (interpolate (all)))
+    (with-columns (forward-fill (all))))
 ]
 
 @section[#:tag "ts-time-zones"]{Time zones}
