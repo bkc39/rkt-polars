@@ -90,6 +90,21 @@ pub extern "C" fn dataframe_pivot_v2(
     })
 }
 
+/// As `dataframe_unpivot_v2`, but no `on` names are no columns.
+#[no_mangle]
+pub extern "C" fn dataframe_unpivot_only(
+    df_ptr: *const DataFrame,
+    on: StrListArg,
+    index: StrListArg,
+) -> *mut DataFrame {
+    boxed_result(|| {
+        let df = unsafe { deref_arg(df_ptr, "dataframe") }?;
+        let on = unsafe { str_list_arg(on) }?;
+        let index = unsafe { str_list_arg(index) }?;
+        df.unpivot(Some(on), index)
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn dataframe_unpivot_v2(
     df_ptr: *const DataFrame,
