@@ -314,15 +314,15 @@
       (dataframe [at (series (list (datetime 2020 1 1) (datetime 2024 1 1))
                              #:dtype '(datetime nanoseconds #f))]
                  [sold '(1 2)]))
-    (define (sold grouped) (series->list (ref (agg grouped total) "sold")))
-    (check-equal? (sold (group-by-dynamic nanos "at" #:every "200y")) '(3))
-    (check-equal? (sold (rolling nanos "at" #:period "200y")) '(1 3))
+    (define (sums grouped) (series->list (ref (agg grouped total) "sold")))
+    (check-equal? (sums (group-by-dynamic nanos "at" #:every "200y")) '(3))
+    (check-equal? (sums (rolling nanos "at" #:period "200y")) '(1 3))
     (for ([long (in-list '("300y" "600y" "110000d" "16000w"))])
       (define rx #rx"^agg: .*(too long for the unit of|past the range of)")
-      (check-exn rx (lambda () (sold (group-by-dynamic nanos "at" #:every long)))))
+      (check-exn rx (lambda () (sums (group-by-dynamic nanos "at" #:every long)))))
     (for ([long (in-list '("400y" "150000d" "21000w"))])
       (check-exn #rx"^agg: .*too long for the unit of the column"
-                 (lambda () (sold (rolling nanos "at" #:period long))))))
+                 (lambda () (sums (rolling nanos "at" #:period long))))))
 
   (test-case "a misused argument is the caller's violation"
     (for ([bad (in-list (list (lambda () (group-by-dynamic sales "day" #:every "0d"))
