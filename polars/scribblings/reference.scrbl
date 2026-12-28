@@ -4448,9 +4448,9 @@ in place of column names.
 The columns come in the frame's order, except that @racket[cs:by-name] and
 @racket[cs:by-index] alone keep the order given.
 
-@deftogether[(@defproc[(cs:selector? [v any/c]) boolean?]
-              @defproc[(cs:expand-selector [d dataframe?] [selector cs:selector?])
-                       (listof string?)])]{
+@deftogether[(@defselector[(cs:selector? [v any/c]) boolean?]
+              @defselector[(cs:expand-selector [d dataframe?] [selector cs:selector?])
+                           (listof string?)])]{
   @racket[cs:selector?] is @racket[#t] of a selector or a combination of them
   (@tt{cs.is_selector}), and @racket[cs:expand-selector] gives the names one
   picks from @racket[d] (@tt{cs.expand_selector}).
@@ -4462,7 +4462,7 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
              [km '(3.5 41.0)]
              [start (list (datetime 2024 1 1 8) (datetime 2024 1 1 9))]
              [stops '((1) (2 3))]
-             [tags '(("new") ())]))
+             [labels '(("new") ())]))
 (select trips (or (cs:string) (cs:contains "m")))
 (select trips (- (cs:numeric) (cs:by-name "id")))
 (select trips (* (cs:float) 2))
@@ -4471,13 +4471,13 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (list (cs:selector? (cs:numeric)) (cs:selector? (* (cs:numeric) 2)))
 (eval:error (cs:expand-selector trips (col "id")))]}
 
-@deftogether[(@defproc[(cs:all) cs:selector?]
-              @defproc[(cs:empty) cs:selector?]
-              @defproc[(cs:first [#:strict strict boolean? #t]) cs:selector?]
-              @defproc[(cs:last [#:strict strict boolean? #t]) cs:selector?]
-              @defproc[(cs:by-index [index (or/c int64/c (listof int64/c))] ...
-                                    [#:require-all require-all boolean? #t])
-                       cs:selector?])]{
+@deftogether[(@defselector[(cs:all) cs:selector?]
+              @defselector[(cs:empty) cs:selector?]
+              @defselector[(cs:first [#:strict strict boolean? #t]) cs:selector?]
+              @defselector[(cs:last [#:strict strict boolean? #t]) cs:selector?]
+              @defselector[(cs:by-index [index (or/c int64/c (listof int64/c))] ...
+                                        [#:require-all require-all boolean? #t])
+                           cs:selector?])]{
   Every column, none, and the columns at given positions, a negative one
   counted from the end. A position the frame lacks raises, unless
   @racket[strict] or @racket[require-all] is @racket[#f].
@@ -4488,13 +4488,13 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (cs:expand-selector trips (cs:by-index '(0 99) #:require-all #f))
 (eval:error (cs:expand-selector trips (cs:by-index 99)))]}
 
-@deftogether[(@defproc[(cs:by-name [name (or/c utf-8-name/c utf-8-names/c)] ...
-                                   [#:require-all require-all boolean? #t])
-                       cs:selector?]
-              @defproc[(cs:contains [substring string?] ...+) cs:selector?]
-              @defproc[(cs:starts-with [prefix string?] ...+) cs:selector?]
-              @defproc[(cs:ends-with [suffix string?] ...+) cs:selector?]
-              @defproc[(cs:matches [pattern (or/c string? regexp?)]) cs:selector?])]{
+@deftogether[(@defselector[(cs:by-name [name (or/c utf-8-name/c utf-8-names/c)] ...
+                                       [#:require-all require-all boolean? #t])
+                           cs:selector?]
+              @defselector[(cs:contains [substring string?] ...+) cs:selector?]
+              @defselector[(cs:starts-with [prefix string?] ...+) cs:selector?]
+              @defselector[(cs:ends-with [suffix string?] ...+) cs:selector?]
+              @defselector[(cs:matches [pattern (or/c string? regexp?)]) cs:selector?])]{
   The columns named exactly, and those whose name contains, starts with or
   ends with any of the strings. @racket[cs:by-name] reads no pattern, and
   raises for a name the frame lacks unless @racket[require-all] is
@@ -4508,13 +4508,13 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (cs:expand-selector trips (cs:matches "^.{2}$"))
 (eval:error (cs:expand-selector trips (cs:by-name "fare")))]}
 
-@deftogether[(@defproc[(cs:alpha [#:ascii-only ascii-only boolean? #f]
-                                 [#:ignore-spaces ignore-spaces boolean? #f])
-                       cs:selector?]
-              @defproc[(cs:alphanumeric [#:ascii-only ascii-only boolean? #f]
-                                        [#:ignore-spaces ignore-spaces boolean? #f])
-                       cs:selector?]
-              @defproc[(cs:digit [#:ascii-only ascii-only boolean? #f]) cs:selector?])]{
+@deftogether[(@defselector[(cs:alpha [#:ascii-only ascii-only boolean? #f]
+                                     [#:ignore-spaces ignore-spaces boolean? #f])
+                           cs:selector?]
+              @defselector[(cs:alphanumeric [#:ascii-only ascii-only boolean? #f]
+                                            [#:ignore-spaces ignore-spaces boolean? #f])
+                           cs:selector?]
+              @defselector[(cs:digit [#:ascii-only ascii-only boolean? #f]) cs:selector?])]{
   The columns whose name is all letters, all letters and digits, or all
   digits. @racket[ignore-spaces] lets it hold spaces too.
 
@@ -4527,24 +4527,24 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (cs:expand-selector sheet (cs:digit))
 (eval:error (cs:digit #:ascii-only 1))]}
 
-@deftogether[(@defproc[(cs:by-dtype [dtype dtype-spec?] ...) cs:selector?]
-              @defproc[(cs:integer) cs:selector?]
-              @defproc[(cs:signed-integer) cs:selector?]
-              @defproc[(cs:unsigned-integer) cs:selector?]
-              @defproc[(cs:float) cs:selector?]
-              @defproc[(cs:decimal) cs:selector?]
-              @defproc[(cs:numeric) cs:selector?]
-              @defproc[(cs:boolean) cs:selector?]
-              @defproc[(cs:string [#:include-categorical include-categorical boolean? #f])
-                       cs:selector?]
-              @defproc[(cs:categorical) cs:selector?]
-              @defproc[(cs:enum) cs:selector?]
-              @defproc[(cs:binary) cs:selector?]
-              @defproc[(cs:date) cs:selector?]
-              @defproc[(cs:time) cs:selector?]
-              @defproc[(cs:temporal) cs:selector?]
-              @defproc[(cs:struct) cs:selector?]
-              @defproc[(cs:nested) cs:selector?])]{
+@deftogether[(@defselector[(cs:by-dtype [dtype dtype-spec?] ...) cs:selector?]
+              @defselector[(cs:integer) cs:selector?]
+              @defselector[(cs:signed-integer) cs:selector?]
+              @defselector[(cs:unsigned-integer) cs:selector?]
+              @defselector[(cs:float) cs:selector?]
+              @defselector[(cs:decimal) cs:selector?]
+              @defselector[(cs:numeric) cs:selector?]
+              @defselector[(cs:boolean) cs:selector?]
+              @defselector[(cs:string [#:include-categorical include-categorical boolean? #f])
+                           cs:selector?]
+              @defselector[(cs:categorical) cs:selector?]
+              @defselector[(cs:enum) cs:selector?]
+              @defselector[(cs:binary) cs:selector?]
+              @defselector[(cs:date) cs:selector?]
+              @defselector[(cs:time) cs:selector?]
+              @defselector[(cs:temporal) cs:selector?]
+              @defselector[(cs:struct) cs:selector?]
+              @defselector[(cs:nested) cs:selector?])]{
   The columns of the dtypes given, or of a dtype or family of them.
   @racket[cs:numeric] is every integer, float and decimal,
   @racket[cs:temporal] every date, time, datetime and duration,
@@ -4557,19 +4557,19 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (cs:expand-selector trips (or (cs:string) (cs:nested)))
 (eval:error (cs:by-dtype 'text))]}
 
-@deftogether[(@defproc[(cs:datetime
-                        [#:time-unit unit
-                         (or/c #f time-unit/c (listof time-unit/c))
-                         #f]
-                        [#:time-zone zone
-                         (or/c #f "*" time-zone-name/c (listof (or/c #f "*" time-zone-name/c)))
-                         '("*" #f)])
-                       cs:selector?]
-              @defproc[(cs:duration
-                        [#:time-unit unit
-                         (or/c #f time-unit/c (listof time-unit/c))
-                         #f])
-                       cs:selector?])]{
+@deftogether[(@defselector[(cs:datetime
+                            [#:time-unit unit
+                             (or/c #f time-unit/c (listof time-unit/c))
+                             #f]
+                            [#:time-zone zone
+                             (or/c #f "*" time-zone-name/c (listof (or/c #f "*" time-zone-name/c)))
+                             '("*" #f)])
+                           cs:selector?]
+              @defselector[(cs:duration
+                            [#:time-unit unit
+                             (or/c #f time-unit/c (listof time-unit/c))
+                             #f])
+                           cs:selector?])]{
   The datetime or duration columns, in one of the units given or in any for
   @racket[#f]; a @racketidfont{time-unit/c} is @racket['nanoseconds],
   @racket['microseconds] or @racket['milliseconds]. As a zone, @racket["*"] is any zone and @racket[#f] is none.
@@ -4580,10 +4580,10 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (cs:expand-selector trips (cs:duration))
 (eval:error (cs:datetime #:time-unit 'hours))]}
 
-@deftogether[(@defproc[(cs:list [inner (or/c #f cs:selector?) #f]) cs:selector?]
-              @defproc[(cs:array [inner (or/c #f cs:selector?) #f]
-                                 [#:width width (or/c #f size/c) #f])
-                       cs:selector?])]{
+@deftogether[(@defselector[(cs:list [inner (or/c #f cs:selector?) #f]) cs:selector?]
+              @defselector[(cs:array [inner (or/c #f cs:selector?) #f]
+                                     [#:width width (or/c #f size/c) #f])
+                           cs:selector?])]{
   The List or Array columns, only those whose elements have a dtype
   @racket[inner] picks, and only Arrays of @racket[width], when given.
   @racket[inner] must select by dtype.
@@ -4594,8 +4594,8 @@ The columns come in the frame's order, except that @racket[cs:by-name] and
 (cs:expand-selector trips (cs:array #:width 2))
 (eval:error (cs:list (cs:by-name "stops")))]}
 
-@defproc[(cs:exclude [columns (or/c cs:selector? string? regexp? dtype-spec?)] ...+)
-         cs:selector?]{
+@defselector[(cs:exclude [columns (or/c cs:selector? string? regexp? dtype-spec?)] ...+)
+             cs:selector?]{
   Every column but the ones given (@tt{cs.exclude}), each a selector or what
   @racket[col] takes. @racket[exclude] of a selector is one too.
 

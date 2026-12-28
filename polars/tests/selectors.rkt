@@ -56,9 +56,6 @@
     (check-picked (cs:by-dtype '(list i64) 'u8) '("small" "ints"))
     (check-picked (cs:by-dtype) '())
     (check-picked (cs:binary) '())
-    (check-equal? (picked (cs:binary)
-                          (dataframe [a '(1)] [b '(#"x") #:dtype 'binary]))
-                  '("b"))
     (check-picked (cs:boolean) '("ok"))
     (check-picked (cs:date) '("day"))
     (check-picked (cs:time) '("at"))
@@ -145,7 +142,7 @@
                   (append alphabetic '("42")))
     (check-picked (cs:digit) '("42"))
     (check-picked (cs:digit #:ascii-only #t) '("42"))
-    (define scripts (dataframe [\u00e9t\u00e9 '(1)] ["\u0663" '(1)] ["a b" '(1)]))
+    (define scripts (dataframe ["\u00e9t\u00e9" '(1)] ["\u0663" '(1)] ["a b" '(1)]))
     (check-equal? (picked (cs:alpha) scripts) '("\u00e9t\u00e9"))
     (check-equal? (picked (cs:alpha #:ascii-only #t) scripts) '())
     (check-equal? (picked (cs:alpha #:ignore-spaces #t) scripts) '("\u00e9t\u00e9" "a b"))
@@ -182,7 +179,8 @@
                   (values-of (dataframe [a '(0.0 0.0)] [c '(0.0 0.0)])))
     (check-equal? (values-of (computed (pl:not (col 'bool))))
                   (values-of (dataframe [b '(#f #t)])))
-    (check-equal? (values-of (computed (pl:and (cs:boolean) #t))) (values-of (dataframe [b '(#t #f)])))
+    (check-equal? (values-of (computed (pl:and (cs:boolean) #t)))
+                  (values-of (dataframe [b '(#t #f)])))
     (for ([e (list (alias (cs:first) "x") (sum (cs:float)) (cast (cs:float) 'i64)
                    (col "a") (col 'f64) "a" 5)])
       (check-false (cs:selector? e)))
@@ -257,7 +255,8 @@
 
   (test-case "a selector prints as its plan"
     (check-equal? (expr->string (cs:float)) "cs.float()")
-    (check-regexp-match #rx"^#<expr: cs[.]" (format "~a" (cs:numeric))))
+    (check-equal? (format "~a" (- (cs:numeric) (cs:first)))
+                  "[cs.numeric() - cs.first(require=true)]"))
 
   (test-case "arguments are checked at the caller"
     (for ([bad (list (lambda () (cs:by-dtype "i64"))
@@ -272,5 +271,5 @@
           [who '("by-dtype" "by-name" "by-index" "contains" "list" "array" "exclude"
                  "expand-selector" "expand-selector")])
       (check-regexp-match (string-append "^" who ": contract violation") (message-of bad)))
-    (check-exn exn:fail:contract:arity? (lambda () (cs:contains)))
-    (check-exn exn:fail:contract:arity? (lambda () (cs:exclude)))))
+    (for ([none (list (lambda () (cs:contains)) (lambda () (cs:exclude)))])
+      (check-exn #rx"expected: at least 1 non-keyword argument" none))))

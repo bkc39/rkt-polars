@@ -95,9 +95,9 @@
   (check-equal? (column-names (select ints-only (col 'float64 'string))) '())
   (check-exn #rx"^select: .*\"nope\" not found"
              (lambda () (select people (col "weight" "nope"))))
-  (check-exn #rx"^col: contract violation\n names and dtypes cannot be mixed"
+  (check-exn #rx"^col: contract violation;\n names and dtypes cannot be mixed"
              (lambda () (col "weight" 'string)))
-  (check-exn #rx"^exclude: contract violation\n names and dtypes cannot be mixed"
+  (check-exn #rx"^exclude: contract violation;\n names and dtypes cannot be mixed"
              (lambda () (contracted:exclude (all) 'string "weight")))
   (check-exn #rx"^col: contract violation" (lambda () (col "weight" 5)))
   (check-equal? (column-names (select people (exclude (all) 'float64))) '("name" "birthdate"))

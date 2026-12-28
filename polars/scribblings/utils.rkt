@@ -61,6 +61,7 @@
          make-polars-eval
          examples-in-temporary-directory
          see-reference
+         defselector
          exnraise
          (contract-out
           [make-shell (-> #:directory path-string? (-> command/c command/c ... block?))]))
@@ -113,6 +114,13 @@
          (decode-content (append (list "See " (secref tag) " for ")
                                  what
                                  (list ".")))))
+
+;; `defproc` of a polars/selectors export written under the manual's cs:
+;; prefix, filed under the exported name so that references link to it.
+(define-syntax-parse-rule (defselector (prefixed:id . args) . rest)
+  #:with exported (let ([name (symbol->string (syntax-e #'prefixed))])
+                    (datum->syntax #f (string->symbol (regexp-replace #rx"^cs:" name ""))))
+  (defproc #:id [prefixed (quote-syntax exported)] (prefixed . args) . rest))
 
 (define command/c
   (or/c (list/c (or/c 'head 'tail) relative-path?)
