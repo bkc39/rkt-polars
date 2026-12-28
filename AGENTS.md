@@ -159,7 +159,15 @@ For #431, `list.agg` (and `arr.agg`) of a literal gives one value per list
 panics; `deposit` puts null rows back in a Null (F-A2) and a Struct (F-A3)
 column, where upstream panics; `diff` with `'drop` past a series' end drops
 every element (F-A4), where upstream raises; and `list.diff` gives the dtype
-its schema names for an all-null, empty or Decimal column (F-A5). Its
+its schema names for an all-null, empty or Decimal column (F-A5).
+For #40, a rolling or ewm expression works inside a group (`over`, `agg`,
+`list-eval`). A dynamic window's groups are marked as overlapping whenever
+they do, `rolling` looks behind only when the offset is minus the period, an
+empty frame's boundary columns keep their dtype, and `#:every` must be at
+least one unit of the index. Durations are checked: one longer than a date
+can move is refused when parsed, adding or truncating past the range of the
+column's unit is an error, and a range or a grid of windows ends there.
+Upstream wraps around, loops or panics on each. Its
 polars-expr and polars-parquet also carry upstream fixes (the `SortExpr` and
 `write-parquet` facts). The `polars-fork` flake check holds `Cargo.toml` and
 `Cargo.lock` to the one rev, and `polars/native-libs/BUILDING.md` has the

@@ -33,8 +33,7 @@ fn spans(
         .collect())
 }
 
-/// Refuses the grids polars does not: a step past the end of an i64 wraps
-/// around, and the allocation of too many rows aborts the process.
+/// Refuses a grid of too many rows, whose allocation aborts the process.
 fn check_grid(
     df: &DataFrame,
     by: &[&str],
@@ -42,25 +41,18 @@ fn check_grid(
     every: &Duration,
 ) -> PolarsResult<()> {
     let micros = DataType::Datetime(TimeUnit::Microseconds, None);
-    let (unit, zone, index) = match index.dtype() {
-        DataType::Date => (TimeUnit::Microseconds, None, index.cast(&micros)?),
-        DataType::Datetime(unit, zone) => (*unit, zone.as_ref(), index.clone()),
-        _ => (TimeUnit::Nanoseconds, None, index.clone()),
+    let (unit, index) = match index.dtype() {
+        DataType::Date => (TimeUnit::Microseconds, index.cast(&micros)?),
+        DataType::Datetime(unit, _) => (*unit, index.clone()),
+        _ => (TimeUnit::Nanoseconds, index.clone()),
     };
     let spans = spans(df, by, &index.strict_cast(&DataType::Int64)?)?;
 
-    let days = i128::from(every.weeks()) * 7 + i128::from(every.days());
-    let fixed = days * NS_PER_DAY + i128::from(every.nanoseconds());
-    let month = 31 * NS_PER_DAY;
-    let step = (fixed + i128::from(every.months()) * month) / ns_per_tick(unit);
-    let past_end = |ticks: i128| !(0..=i128::from(i64::MAX)).contains(&ticks);
-    let last = spans.iter().map(|(_, last)| *last).max().unwrap_or(0);
-    polars_ensure!(
-        !past_end(fixed)
-            && (every.is_constant_duration(zone)
-                || !past_end(step + i128::from(last.max(0)))),
-        InvalidOperation: "`every` duration is too long for the index"
-    );
+    let days = i128::from(every.months()) * 31
+        + i128::from(every.weeks()) * 7
+        + i128::from(every.days());
+    let step = (days * NS_PER_DAY + i128::from(every.nanoseconds()))
+        / ns_per_tick(unit);
 
     // Shorter than a tick: polars refuses that itself.
     if step == 0 {
@@ -95,6 +87,11 @@ pub extern "C" fn dataframe_upsample(
         let by = unsafe { str_list_arg(by) }?;
         let index = df.column(name)?;
         ensure_duration_matches_dtype(every, index.dtype(), "every")?;
+        if by.is_empty() {
+            index
+                .as_materialized_series()
+                .ensure_sorted_arg("upsample")?;
+        }
         check_grid(df, &by, index, &every)?;
         if maintain_order != 0 {
             df.upsample_stable(by, name, every)

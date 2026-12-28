@@ -11,8 +11,8 @@
                     + - > agg alias all cast col collect column-names cum-count dataframe
                     dataframe->rows dataframe? date-range datetime-range dt-day dt-year dtype
                     filter group-by group-by-dynamic grouped? head last lazy len lit lazyframe?
-                    max mean min over polars-null read-csv ref reverse rolling select series->list
-                    sort sum tail with-columns)
+                    max mean min over polars-null read-csv ref reverse rolling select series
+                    series->list sort sum tail with-columns)
            (only-in polars/tests/generic/test-fixtures check-column check-floats))
 
   (define (days . ds) (map (lambda (d) (date 2024 1 d)) ds))
@@ -309,9 +309,23 @@
                (lambda () (agg (group-by-dynamic sales "day" #:every "1ns") total)))
     (for ([every (in-list '("18446744073709551616d" "9223372036854775808d" "9223372036854775807d"
                             "9223372036854775807w" "3074457345618258603q" "2562048h"
-                            "9223372036854775807ns1ns"))])
+                            "9223372036854775807ns1ns" "4294967296y" "51539607552mo"
+                            "51539607553mo" "270000y"))])
       (check-exn #rx"is too large"
-                 (lambda () (agg (group-by-dynamic sales "day" #:every every) total)))))
+                 (lambda () (agg (group-by-dynamic sales "day" #:every every) total))))
+    (define nanos
+      (dataframe [at (series (list (datetime 2020 1 1) (datetime 2024 1 1))
+                             #:dtype '(datetime nanoseconds #f))]
+                 [sold '(1 2)]))
+    (define (sums grouped) (series->list (ref (agg grouped total) "sold")))
+    (check-equal? (sums (group-by-dynamic nanos "at" #:every "200y")) '(3))
+    (check-equal? (sums (rolling nanos "at" #:period "200y")) '(1 3))
+    (for ([long (in-list '("300y" "600y" "110000d" "16000w"))])
+      (define rx #rx"^agg: .*(too long for the unit of|past the range of)")
+      (check-exn rx (lambda () (sums (group-by-dynamic nanos "at" #:every long)))))
+    (for ([long (in-list '("400y" "150000d" "21000w"))])
+      (check-exn #rx"^agg: .*too long for the unit of the column"
+                 (lambda () (sums (rolling nanos "at" #:period long))))))
 
   (test-case "a misused argument is the caller's violation"
     (for ([bad (in-list (list (lambda () (group-by-dynamic sales "day" #:every "0d"))

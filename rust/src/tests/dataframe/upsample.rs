@@ -128,20 +128,21 @@ fn a_calendar_day_crosses_a_clock_change() {
 }
 
 #[test]
-fn a_step_past_the_end_of_the_index_is_refused() {
+fn a_step_past_the_end_of_the_index_ends_the_grid() {
     let day_ns = DAY_US * 1000;
     let ends = [18262, 19783];
     let nanos = ends.map(|day| day * day_ns);
     let nanos = datetimes(&nanos, TimeUnit::Nanoseconds, None);
     let nanos = frame(vec![nanos]);
-    for every in ["300y", "30501w", "4294967296y"] {
-        assert_refuses(&nanos, "at", every, "`every` duration is too long");
+    for every in ["238y", "300y", "30501w"] {
+        assert_eq!(upsampled(&nanos, "at", every, &[]).unwrap().height(), 1);
     }
+    assert_refuses(&nanos, "at", "4294967296y", "is too large");
     let micros = ends.map(|day| day * DAY_US);
     let micros = datetimes(&micros, TimeUnit::Microseconds, None);
     let micros = frame(vec![micros]);
     assert_eq!(upsampled(&micros, "at", "300y", &[]).unwrap().height(), 1);
-    assert_refuses(&micros, "at", "4294967296y", "too long");
+    assert_refuses(&micros, "at", "4294967296y", "is too large");
     assert_refuses(&nanos, "at", "1ns", "rows, more than a dataframe holds");
 }
 
@@ -150,6 +151,7 @@ fn an_index_with_no_grid_is_refused() {
     let sales = sales();
     let reversed = sales.reverse();
     assert_refuses(&reversed, "day", "1d", "'upsample' is not sorted");
+    assert_refuses(&reversed, "day", "1us", "'upsample' is not sorted");
     let none = "cannot determine upsample boundaries";
     assert_refuses(&sales.head(Some(0)), "day", "1d", none);
     let empty = upsampled(&sales.head(Some(0)), "day", "1d", &["shop"]);

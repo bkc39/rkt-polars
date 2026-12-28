@@ -7,7 +7,7 @@
            (only-in threading ~>)
            (only-in polars
                     all col column-names dataframe dataframe->rows datetime-range forward-fill
-                    head interpolate lazy polars-null ref series series->list sort upsample
+                    head interpolate lazy polars-null ref reverse series series->list sort upsample
                     with-columns)
            (only-in polars/tests/generic/test-fixtures check-column))
 
@@ -134,9 +134,12 @@
                              #:dtype '(datetime nanoseconds #f))]))
     (check-exn #rx"^upsample: #:every gives [0-9]+ rows, more than a dataframe holds$"
                (lambda () (upsample nanos "at" #:every "1ns")))
-    (for ([every (in-list '("300y" "30501w"))])
-      (check-exn #rx"^upsample: #:every is too long for the index$"
-                 (lambda () (upsample nanos "at" #:every every))))
+    (check-exn #rx"^upsample: .*is not sorted"
+               (lambda () (upsample (reverse nanos) "at" #:every "1ns")))
+    (check-exn #rx"^upsample: .*is too large"
+               (lambda () (upsample nanos "at" #:every "4294967296y")))
+    (for ([every (in-list '("238y" "300y" "30501w"))])
+      (check-equal? (rows (upsample nanos "at" #:every every)) (rows (head nanos 1))))
     (check-equal? (rows (upsample sales "day" #:every "300y")) (rows (head sales 1))))
 
   (test-case "a misused argument is the caller's violation"
