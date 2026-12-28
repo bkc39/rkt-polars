@@ -22,7 +22,7 @@
    (~> (rolling-mean "sold" 3 #:min-samples 1) (over "shop") (alias "last-3"))
    (~> (ewm-mean "sold" #:com 1) (over "shop") (alias "smooth"))))
 
-(define north (ref (filter sales (= (col "shop") "north")) "sold"))
+(define north (~> sales (filter (= (col "shop") "north")) (ref "sold")))
 (displayln (rolling-median north 3 #:center #t))
 (displayln (rolling-rank north 4 #:method 'max))
 
