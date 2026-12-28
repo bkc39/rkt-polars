@@ -62,5 +62,6 @@
 
 (define-named (p-xor xor a b)
   (cond
-    [(or (operand? a) (operand? b)) (combine 'xor selector-symmetric-difference/who expr-xor series-xor/who a b)]
+    [(or (operand? a) (operand? b))
+     (combine 'xor selector-symmetric-difference/who expr-xor series-xor/who a b)]
     [else (and (or a b) (not (and a b)))]))

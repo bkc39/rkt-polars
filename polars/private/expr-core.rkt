@@ -353,7 +353,8 @@
    name))
 
 (module+ internal
-  (provide as-selector col column-spec/c define-reasoned-expr dtypes-col unmixed-specs? define-unary-exprs expr->string expr-all expr-drop
+  (provide as-selector col column-spec/c define-reasoned-expr define-unary-exprs dtypes-col
+           expr->string expr-all expr-drop unmixed-specs?
            expr-dtype-col expr-exclude expr-exclude/who lit lit-value/c
            multi-column-expr?
            expr-dtype-col-datetime-tz/raw expr-dtype-col-text/raw expr-lit-datetime-tz/raw
