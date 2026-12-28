@@ -384,7 +384,7 @@ fn an_expression_reduces_each_rows_window() {
 #[test]
 fn a_rolling_expression_runs_within_over() {
     let sum = windowed(col("sold").sum(), "4d", None, RIGHT);
-    let by_shop = sum.clone().over([col("shop")]).unwrap();
+    let by_shop = sum.over([col("shop")]).unwrap();
     assert_eq!(
         i64_values(&selected(sales(), by_shop)),
         [1, 2, 3, 4].map(Some)

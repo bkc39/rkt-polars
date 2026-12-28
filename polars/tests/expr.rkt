@@ -26,9 +26,10 @@
                     expr-concat-list/who expr-diff expr-explode/who expr-forward-fill expr-head
                     expr-implode/who expr-rank expr-round expr-shift expr-slice expr-sort
                     expr-sort-by expr-std expr-tail expr-var lazyframe-explain lazyframe-explode/who
-                    lazyframe-head lazyframe-join lazyframe-slice lazyframe-sort
-                    lazyframe-sort-by-exprs/who lazyframe-tail
-                    lazyframe-unnest/who rank-methods)
+                    lazyframe-group-by-dynamic/who lazyframe-head lazyframe-join
+                    lazyframe-rolling/who lazyframe-slice lazyframe-sort
+                    lazyframe-sort-by-exprs/who lazyframe-tail lazyframe-unnest/who
+                    rank-methods)
            (only-in polars/private/expr-core
                     Expr-ptr? LazyFrame-ptr? col expr-alias expr-drop expr-drop-count
                     expr-dtype-col expr-lit-i32
@@ -1175,6 +1176,11 @@
                             (list x) #t #t)
                       (list lazyframe-drop-count lazyframe-drop lazyframe-unnest/who plan '() #t
                             "_")
+                      (list lazyframe-drop-count lazyframe-drop
+                            lazyframe-group-by-dynamic/who plan x (list x) (list x) "1d" "2d"
+                            "0ns" 'left 'left 'window #t)
+                      (list lazyframe-drop-count lazyframe-drop lazyframe-rolling/who plan x
+                            '() '() "1d" #f 'right)
                       (list lazyframe-drop-count lazyframe-drop lazyframe-sort-by-exprs/who plan
                             (list x) '(#f) '(#t) #t)))])
       (match-define (list count drop verb args ...) row)
@@ -1186,6 +1192,11 @@
                       (list "at least one key" lazyframe-drop-count lazyframe-sort-by-exprs/who
                             plan '() '() '() #f)
                       (list "concat_list" expr-drop-count expr-concat-list/who '())
+                      (list "expected leading integer" lazyframe-drop-count
+                            lazyframe-group-by-dynamic/who plan x '() '() "often" "1d" "0ns"
+                            'left 'left 'window #f)
+                      (list "expected leading integer" lazyframe-drop-count
+                            lazyframe-rolling/who plan x '() '() "1d" "late" 'right)
                       (list "selector" lazyframe-drop-count lazyframe-explode/who plan
                             (list not-selector) #t #t)
                       (list "selector" lazyframe-drop-count lazyframe-unnest/who plan
