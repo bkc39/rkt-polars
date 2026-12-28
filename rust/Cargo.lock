@@ -406,6 +406,7 @@ dependencies = [
  "polars-buffer",
  "polars-core",
  "polars-parquet-format",
+ "polars-plan",
  "proc-macro2",
  "rayon",
  "serde_json",

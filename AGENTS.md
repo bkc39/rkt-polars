@@ -71,8 +71,8 @@ stays `unwind`: `guard_panic` depends on it.
 
 Every polars crate comes from the branch `rkt-polars/0.55.2` of the fork
 bkc39/polars (#362): `rust/Cargo.toml` takes `polars`, `polars-async`,
-`polars-buffer` and `polars-core` from it by `git` and one `rev`, so no
-polars crate comes from crates.io. The branch is upstream's `0.55.2`
+`polars-buffer`, `polars-core` and `polars-plan` from it by `git` and one
+`rev`, so no polars crate comes from crates.io. The branch is upstream's `0.55.2`
 commit, then the crates.io release's `polars-io/src/cloud/options.rs`
 (published from a dirty tree, against crates.io's object_store), then one
 commit per change. In polars-stream, the streaming CSV source takes a slice

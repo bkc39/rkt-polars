@@ -7,10 +7,10 @@
            (only-in racket/list make-list)
            (only-in threading ~>)
            (only-in polars
-                    agg alias col dataframe dtype group-by over polars-null ref
+                    agg alias col dataframe dtype explain group-by lazy lit max over polars-null ref
                     rolling-kurtosis rolling-max rolling-mean rolling-median rolling-min
                     rolling-quantile rolling-rank rolling-skew rolling-std rolling-sum rolling-var
-                    select series series->list series-name sort with-columns)
+                    select series series->list series-name sort sum with-columns)
            (only-in polars/tests/generic/test-fixtures check-column check-floats))
 
   (define none polars-null)
@@ -212,6 +212,25 @@
                                             (,none 1 2 ,none ,none)))])
       (check-column (rolling-sum x "2i" #:by k #:closed closed) 'int64 sums)
       (check-floats (rolling-mean x "2i" #:by k #:closed closed) means)))
+
+  (test-case "a window over one value spreads it over the rows"
+    (define d (dataframe ["x" '(1 2 3)] ["k" '(1 2 3)] ["g" '(1 1 2)]))
+    (define total (sum "x"))
+    (define (spread e) (ref (with-columns d (alias e "out")) "out"))
+    (for ([e (in-list (list (rolling-median total 1) (rolling-quantile total 1/2 1)
+                            (rolling-mean total 1 #:weights '(2)) (rolling-median (lit 6) 1)))])
+      (check-column (spread e) 'float64 '(6.0 6.0 6.0)))
+    (check-column (spread (rolling-rank total 1 #:method 'min)) 'uint32 '(1 1 1))
+    (check-column (spread (rolling-rank total "1i" #:by (max "k"))) 'float64 '(1.0 1.0 1.0))
+    (check-column (only d (over (rolling-median total 1) "g")) 'float64 '(3.0 3.0 3.0))
+    (check-column (~> (group-by d "g") (agg (rolling-median total 1)) (ref "x"))
+                  'float64 '(3.0 3.0)))
+
+  (test-case "a plan names the function"
+    (define d (lazy (dataframe ["x" '(1 2)] ["k" '(1 2)])))
+    (check-regexp-match #rx"rolling_quantile" (explain (select d (rolling-median "x" 2))))
+    (check-regexp-match #rx"rolling_rank_by"
+                        (explain (select d (rolling-rank "x" "2i" #:by "k")))))
 
   (test-case "the by column may be unsorted, repeat itself and hold nulls"
     (check-column (rolling-sum x "2i" #:by (series '(5 4 3 2 1))) 'int64 '(3 5 7 9 5))

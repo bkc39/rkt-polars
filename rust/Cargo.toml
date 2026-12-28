@@ -24,6 +24,7 @@ polars = { git = "https://github.com/bkc39/polars", rev = "e397ea0e8f3a679f2ce9f
 polars-arrow = { git = "https://github.com/bkc39/polars", rev = "e397ea0e8f3a679f2ce9f596eadb405b068a110e", default-features = false }
 polars-async = { git = "https://github.com/bkc39/polars", rev = "e397ea0e8f3a679f2ce9f596eadb405b068a110e", default-features = false }
 polars-buffer = { git = "https://github.com/bkc39/polars", rev = "e397ea0e8f3a679f2ce9f596eadb405b068a110e", default-features = false }
+polars-plan = { git = "https://github.com/bkc39/polars", rev = "e397ea0e8f3a679f2ce9f596eadb405b068a110e", default-features = false }
 rayon = "1.10.0"
 serde_json = "1.0.122"
 tokio = { version = "1.53.1", default-features = false, features = ["rt"] }
