@@ -48,6 +48,7 @@
          polars/private/generic/lists
          (only-in polars/private/generic/literals lit)
          polars/private/generic/arrays
+         polars/private/generic/names
          polars/private/generic/structs
          (only-in polars/private/generic/dtype define-enum))
 
@@ -115,7 +116,9 @@
          arr-contains arr-any arr-all
          arr-sort arr-reverse arr-unique arr-join arr-eval arr->list
          struct-field struct-unnest struct-fields struct-rename-fields struct-json-encode
-         field struct-with-fields name-prefix-fields name-suffix-fields
+         field struct-with-fields
+         name-keep name-prefix name-suffix name-replace name-to-lowercase name-to-uppercase name-map
+         name-prefix-fields name-suffix-fields name-map-fields
          rename rename! clone series-clone
          then otherwise else-when
          all exclude

@@ -67,22 +67,19 @@
      (group-by decade (alias (< (col "height") 1.7) "short?"))
      (agg (col "name"))))
 
-;; API gaps: no multi-column col(...) and no name.prefix (alias each column).
 (displayln
  (~> df
      (group-by decade (alias (< (col "height") 1.7) "short?"))
      (agg (len)
           (~> (col "height") max (alias "tallest"))
-          (~> (col "weight") mean (alias "avg_weight"))
-          (~> (col "height") mean (alias "avg_height")))))
+          (~> (col "weight" "height") mean (name-prefix "avg_")))))
 
 (displayln
  (~> df
      (with-columns (~> (col "height") mean (over decade) (alias "decade_avg_height")))))
 
 ;; --- expression expansion ------------------------------------------------
-;; API gap: no name.suffix, so the expanded columns keep the matched names.
-(define expr (* (col 'float64) 1.1))
+(define expr (~> (col 'float64) (* 1.1) (name-suffix "*1.1")))
 (displayln (select df expr))
 
 (define df2
