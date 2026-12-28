@@ -1828,6 +1828,7 @@ version = "0.55.2"
 source = "git+https://github.com/bkc39/polars?rev=98db7eb0a589e0b405a316e652db571bdf7d0a87#98db7eb0a589e0b405a316e652db571bdf7d0a87"
 dependencies = [
  "bitflags",
+ "chrono-tz",
  "hashbrown 0.17.1",
  "num-traits",
  "polars-arrow",

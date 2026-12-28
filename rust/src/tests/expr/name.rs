@@ -350,6 +350,13 @@ fn a_name_is_taken_with_its_renamings() {
         ),
         ["WIDE", "HIGH"]
     );
+    let row = col("Wide").cast(DataType::Int32);
+    let step = Duration::parse("1i");
+    let sums = floats().name().to_uppercase().sum();
+    assert_eq!(
+        named(sums.rolling(row, step, -step, ClosedWindow::Right)),
+        ["WIDE", "HIGH"]
+    );
     assert_eq!(named(col("Wide").alias("z").name().keep()), ["Wide"]);
     assert_eq!(named(lit(2.0)), ["literal"]);
 }

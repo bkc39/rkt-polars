@@ -287,7 +287,9 @@ fn named_as(e: Expr, like: &Expr) -> Expr {
                     function: function.clone(),
                 }
             }
-            Expr::Over { function, .. } => return named_as(e, function),
+            Expr::Over { function, .. } | Expr::Rolling { function, .. } => {
+                return named_as(e, function)
+            }
             Expr::Column(_)
             | Expr::Alias(..)
             | Expr::KeepName(_)

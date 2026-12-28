@@ -340,3 +340,91 @@ fn rolling_entries_report_a_bad_argument() {
     refused(expr_ewm_mean_by(no_expr, &x, day), "expr is null");
     refused(expr_ewm_mean_by(&x, no_expr, day), "by is null");
 }
+
+fn windowed(e: Expr, period: &str, offset: Option<&str>, closed: u8) -> Expr {
+    let period = str_block(period);
+    let offset = offset.map(str_block);
+    let offset = offset.as_ref().map_or(ptr::null(), |block| block.as_ptr());
+    let day = col("day");
+    built(expr_rolling_index(
+        &e,
+        &day,
+        period.as_ptr(),
+        offset,
+        closed,
+    ))
+}
+
+fn sales() -> Vec<Series> {
+    vec![
+        Series::new("day".into(), [19752, 19753, 19756, 19783])
+            .cast(&DataType::Date)
+            .unwrap(),
+        ints("sold", &[1, 2, 3, 4]),
+        ints("shop", &[1, 2, 1, 1]),
+    ]
+}
+
+#[test]
+fn an_expression_reduces_each_rows_window() {
+    let sums = |offset, closed| {
+        let e = windowed(col("sold").sum(), "4d", offset, closed);
+        i64_values(&selected(sales(), e))
+    };
+    assert_eq!(sums(None, RIGHT), [1, 3, 5, 4].map(Some));
+    assert_eq!(sums(None, 1), [0, 1, 3, 0].map(Some));
+    assert_eq!(sums(Some("0d"), RIGHT), [5, 3, 0, 0].map(Some));
+    let above = col("sold") - windowed(col("sold").mean(), "4d", None, RIGHT);
+    assert_eq!(
+        floats(&selected(sales(), above)),
+        [0.0, 0.5, 0.5, 0.0].map(Some)
+    );
+}
+
+#[test]
+fn a_rolling_expression_runs_within_over() {
+    let sum = windowed(col("sold").sum(), "4d", None, RIGHT);
+    let by_shop = sum.clone().over([col("shop")]).unwrap();
+    assert_eq!(
+        i64_values(&selected(sales(), by_shop)),
+        [1, 2, 3, 4].map(Some)
+    );
+}
+
+#[test]
+fn a_plan_uses_one_rolling_expression_twice() {
+    let sum = windowed(col("sold").sum(), "4d", None, RIGHT);
+    let df = plan_of(sales())
+        .with_columns([
+            sum.clone().alias("x"),
+            (sum.clone() + lit(1)).alias("y"),
+        ])
+        .filter(col("sold").gt(lit(1)))
+        .with_columns([sum.alias("z")])
+        .collect()
+        .unwrap();
+    let column =
+        |name| i64_values(df.column(name).unwrap().as_materialized_series());
+    assert_eq!(column("x"), [3, 5, 4].map(Some));
+    assert_eq!(column("y"), [4, 6, 5].map(Some));
+    assert_eq!(column("z"), [2, 5, 4].map(Some));
+}
+
+#[test]
+fn a_rolling_expression_refuses_a_bad_argument() {
+    let x = col("x");
+    let no_expr: *const Expr = ptr::null();
+    let refused = |e, index, period: &str, offset: &str, closed, want: &str| {
+        let (period, offset) = (str_block(period), str_block(offset));
+        let (period, offset) = (period.as_ptr(), offset.as_ptr());
+        let built = expr_rolling_index(e, index, period, offset, closed);
+        assert!(built.is_null(), "{want}");
+        let reason = recorded_error().unwrap_or_default();
+        assert!(reason.contains(want), "{reason}");
+    };
+    refused(no_expr, &x, "2d", "0d", 2, "expr is null");
+    refused(&x, no_expr, "2d", "0d", 2, "index is null");
+    refused(&x, &x, "often", "0d", 2, "expected leading integer");
+    refused(&x, &x, "2d", "late", 2, "expected leading integer");
+    refused(&x, &x, "2d", "0d", 4, "unknown closed code 4");
+}

@@ -6,7 +6,7 @@ use crate::{
 use polars::lazy::dsl::{date_range, datetime_range, int_range};
 
 /// The ends a range keeps: code 0 is both, 1 left, 2 right, 3 neither.
-pub(super) fn closed_window(closed: u8) -> PolarsResult<ClosedWindow> {
+pub(crate) fn closed_window(closed: u8) -> PolarsResult<ClosedWindow> {
     Ok(match closed {
         0 => ClosedWindow::Both,
         1 => ClosedWindow::Left,
@@ -18,7 +18,7 @@ pub(super) fn closed_window(closed: u8) -> PolarsResult<ClosedWindow> {
 
 /// # Safety
 /// As for `name_arg`.
-pub(super) unsafe fn interval_arg(interval: StrArg) -> PolarsResult<Duration> {
+pub(crate) unsafe fn interval_arg(interval: StrArg) -> PolarsResult<Duration> {
     Duration::try_parse(unsafe { name_arg(interval, "the interval") }?)
 }
 
