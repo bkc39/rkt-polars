@@ -168,6 +168,20 @@
         (~> (cum-sum "sold") (over #:order-by '("day" "store")) (alias "all"))))
     (check-equal? (column running "to_date") '(40 60 30 40))
     (check-equal? (column running "all") '(80 100 30 70))
+    (define dated
+      (dataframe [store '("a" "b" "a" "a" "b")]
+                 [day (list 2 2 polars-null 1 1)]
+                 [sold '(10 20 30 40 50)]))
+    (define back
+      (with-columns dated
+        (~> (cum-sum "sold")
+            (over "store" #:order-by "day" #:descending #t)
+            (alias "undated_first"))
+        (~> (cum-sum "sold")
+            (over "store" #:order-by "day" #:descending #t #:nulls-last #t)
+            (alias "undated_last"))))
+    (check-equal? (column back "undated_first") '(40 20 30 80 70))
+    (check-equal? (column back "undated_last") '(10 20 80 50 70))
     (check-equal? (~> sales
                       (with-columns (~> "sold" (over "store" #:mapping-strategy 'join)
                                         (alias "of_store")))

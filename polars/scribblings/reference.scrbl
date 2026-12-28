@@ -1783,6 +1783,15 @@ stations
                          [sold '(10 20 30 40)]))
 (~> sales (with-columns (~> (cum-sum "sold") (over "store" #:order-by "day") (alias "to_date"))
                         (~> (cum-sum "sold") (over #:order-by '("day" "store")) (alias "all"))))
+(define dated (dataframe [store '("a" "b" "a" "a" "b")]
+                         [day (list 2 2 polars-null 1 1)]
+                         [sold '(10 20 30 40 50)]))
+(~> dated (with-columns (~> (cum-sum "sold")
+                            (over "store" #:order-by "day" #:descending #t)
+                            (alias "undated_first"))
+                        (~> (cum-sum "sold")
+                            (over "store" #:order-by "day" #:descending #t #:nulls-last #t)
+                            (alias "undated_last"))))
 (with-columns sales (~> "sold" (over "store" #:mapping-strategy 'join) (alias "of_store")))
 (~> sales (select (~> (all) (sort-by #:by "day") (over "store" #:mapping-strategy 'explode))))
 (eval:error (over (col "v")))
