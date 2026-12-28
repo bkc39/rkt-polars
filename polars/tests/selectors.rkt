@@ -218,6 +218,16 @@
     (define long (unpivot df #:on (cs:numeric) #:index (cs:string)))
     (check-equal? (column-names long) '("store" "quarter" "variable" "value"))
     (check-equal? (shape long) '(6 4))
+    (define flat (unpivot df #:on (cs:float) #:index "store"))
+    (check-equal? (column-names flat) '("store" "variable" "value"))
+    (check-equal? (shape flat) '(0 3))
+    (check-equal? (shape (unpivot df #:on (list (cs:float) (cs:empty)) #:index '())) '(0 2))
+    (check-equal? (shape (unpivot df #:on '() #:index '("store" "quarter"))) '(6 4))
+    (for ([columns (list '("n" "n") (list "n" "n" (cs:empty)) (list (cs:numeric) "n" "n"))])
+      (check-exn #rx"^drop: \"n\" named more than once"
+                 (lambda () (drop df columns))))
+    (check-equal? (column-names (drop df (list "n" (cs:numeric) (cs:integer) "m")))
+                  '("store" "quarter"))
     (define wide
       (pivot df #:on (cs:by-name "quarter") #:index (cs:first) #:values (cs:by-name "n")))
     (check-equal? (column-names wide) '("store" "q1" "q2"))

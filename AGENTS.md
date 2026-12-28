@@ -414,7 +414,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `dataframe_write_*` IO entry points, the `scan_*` family,
   `lazyframe_collect`, `lazyframe_explain_v2`, `dataframe_to_string_v2`,
   `expr_to_string_v2`, `series_cast`, `dataframe_pivot_v2`,
-  `dataframe_unpivot_v2`, `dataframe_sort_with_options_v2`,
+  `dataframe_unpivot_v2`, `dataframe_unpivot_only`,
+  `dataframe_sort_with_options_v2`,
   `series_sort_with_options`, `series_new_str_packed`, the nested constructors
   (`series_new_list`, `series_new_array`, `series_new_struct`), the `_v2`
   constructors (`series_new_<dtype>_v2` and `series_new_opt_<dtype>_v2` over
@@ -1100,7 +1101,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   aggregation, `len`, a literal) leaves it as it is: the fork carries
   upstream's fix for 0.55.2's `SortExpr`, which read out of bounds there,
   as Python 1.42.1's does (pola-rs/polars#30327, #167).
-- `unpivot #:on '()` melts every non-index column, as Python's `on=None`.
+- `unpivot #:on '()` melts every non-index column, as Python's `on=None`; a
+  selector that matches none melts none (`dataframe_unpivot_only`).
 - A column name, a frame's, an expression's or a plan's text and a failure
   reason come back from Rust with any NUL they hold, and print it raw, as
   Python's `str(df)` does (#165). A name or a string literal given to a verb
