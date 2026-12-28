@@ -411,7 +411,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   `series_enum_categories_v2`, `expr_lit_temporal_v2`, `expr_lit_scalar`,
   the three that take
   a dtype's text (`series_cast_text`, `expr_cast_text`,
-  `expr_dtype_col_text`), the nested copies and cell text
+  `expr_dtype_col_text`), the selectors (`expr_cols`, `expr_dtype_cols`,
+  `expr_exclude_selector`,
+  `selector_{by_name,by_index,matches,dtype_family,list,array,datetime,duration,combine}`),
+  the nested copies and cell text
   (`series_copy_list`, `series_copy_struct`, `series_cell_text`), the nested
   verbs (`lazyframe_explode`, `lazyframe_unnest`, `expr_explode`,
   `expr_implode`, `expr_as_struct`, `expr_concat_list`, `series_explode`,
