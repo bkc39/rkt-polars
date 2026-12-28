@@ -86,6 +86,28 @@
   (check-equal? (column-names (select iris (col "^sepal_.*$")))
                 '("sepal_length" "sepal_width"))
 
+  (check-equal? (column-names (select people (col "weight" "name"))) '("weight" "name"))
+  (check-equal? (column-names (select iris (col "species" #rx"^sepal_")))
+                '("sepal_length" "sepal_width" "species"))
+  (check-equal? (column-names (select iris (col "^petal_.*$" "species")))
+                '("petal_length" "petal_width" "species"))
+  (check-equal? (column-names (select people (col 'float64 'string))) '("name" "weight" "height"))
+  (check-equal? (column-names (select ints-only (col 'float64 'string))) '())
+  (check-exn #rx"^select: .*\"nope\" not found"
+             (lambda () (select people (col "weight" "nope"))))
+  (check-exn #rx"^col: contract violation\n names and dtypes cannot be mixed"
+             (lambda () (col "weight" 'string)))
+  (check-exn #rx"^exclude: contract violation\n names and dtypes cannot be mixed"
+             (lambda () (contracted:exclude (all) 'string "weight")))
+  (check-exn #rx"^col: contract violation" (lambda () (col "weight" 5)))
+  (check-equal? (column-names (select people (exclude (all) 'float64))) '("name" "birthdate"))
+  (check-equal? (column-names (select people (exclude (all) 'f64 '(datetime microseconds))))
+                '("name"))
+  (check-equal? (column-names (select people (exclude (col 'float64 'string) 'string)))
+                '("weight" "height"))
+  (check-equal? (column-names (select people (exclude (all) 'i64)))
+                '("name" "birthdate" "weight" "height"))
+
   (let ([out (select iris (p* (col #rx"^sepal_") 2))])
     (check-equal? (column-names out) '("sepal_length" "sepal_width"))
     (check-equal? (ref (ref out "sepal_length") 0) 10.2))
@@ -159,7 +181,7 @@
              (lambda () (contracted:exclude (col "value") "cost")))
   (check-exn #rx"^exclude: contract violation\n  expected: multi-column-expr\\?"
              (lambda () (contracted:exclude (sum "value") "cost")))
-  (check-exn #rx"^exclude: contract violation\n  expected: \\(or/c string\\? regexp\\?\\)\n  given: 'a"
+  (check-exn #rx"^exclude: contract violation\n  expected: \\(or/c string\\? regexp\\? dtype-spec\\?\\)\n  given: 'a"
              (lambda () (contracted:exclude (all) 'a)))
   (check-exn exn:fail:contract:arity? (lambda () (contracted:exclude (all))))
   (check-exn exn:fail:contract:arity? (lambda () (contracted:all 1)))
