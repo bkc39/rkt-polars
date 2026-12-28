@@ -224,4 +224,5 @@
 (module+ internal
   (provide call-with-plan collect-plan/who lazyframe-collect/who lazyframe-explain
            lazyframe-explode/who lazyframe-head lazyframe-join lazyframe-join/who lazyframe-slice
-           lazyframe-sort lazyframe-sort-by/who lazyframe-tail lazyframe-unnest/who))
+           lazyframe-sort lazyframe-sort-by/who lazyframe-sort-by-exprs/who
+           lazyframe-tail lazyframe-unnest/who))

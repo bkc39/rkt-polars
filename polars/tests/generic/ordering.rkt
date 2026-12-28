@@ -19,8 +19,9 @@
            (only-in polars/private/generic/core
                     column-names dtype height lazyframe? ref series)
            (only-in polars/private/generic/cumulative diff shift)
+           (prefix-in cs: polars/selectors)
            (only-in polars/private/generic/math p-abs [round p-round])
-           (only-in polars/private/generic/operators p+)
+           (only-in polars/private/generic/operators p* p+)
            (only-in polars/private/generic/reductions alias first last max mean sum)
            (only-in polars/private/generic/reshape
                     agg cast collect filter group-by head lazy select with-columns)
@@ -402,7 +403,7 @@
   (for ([frame (list ops-df (lazy ops-df))])
     (check-blame #rx"^sort: contract violation.*sorting a dataframe or lazyframe needs sort keys"
                  (contracted:sort frame)))
-  (for ([by (list '() 'group (col "group"))])
+  (for ([by (list '() 'group '("group" 1))])
     (check-blame #rx"^sort: contract violation.*expected: sort-keys/c" (contracted:sort ops-df by)))
   (check-blame (pregexp (string-append "^sort: contract violation.*" lengths-rx))
                (contracted:sort ops-df '("group" "value") #:nulls-last '(#t)))
@@ -505,4 +506,46 @@
                           "name")
                   '("ann" "dee" "cy" "bob"))
     (check-equal? (series->list (arg-sort (series '("b" "a" "c")))) '(1 0 2))
-    (check-exn #rx"^arg-sort: contract violation" (lambda () (arg-sort scores)))))
+    (check-exn #rx"^arg-sort: contract violation" (lambda () (arg-sort scores))))
+
+  (test-case "a frame sorts by expressions, names and selectors, eagerly and lazily"
+    (define frame
+      (dataframe [s '("b" "a" "b")] [x '(1 -3 2)] [y (list 2.0 1.0 polars-null)]))
+    (define-syntax-parse-rule (check-order expected:expr by:expr option ...)
+      (let ([keys by])
+        (check-equal? (~> frame (sort keys option ...) (column "x")) expected)
+        (check-equal? (~> frame lazy (sort keys option ...) collect (column "x")) expected)))
+    (check-order '(2 1 -3) (p* (col "x") -1))
+    (check-order '(-3 2 1) (p-abs (col "x")) #:descending #t)
+    (check-order '(-3 2 1) (list "s" (p* (col "x") -1)))
+    (check-order '(-3 2 1) (list "s" (col "x")) #:descending '(#f #t))
+    (check-order '(-3 1 2) (cs:numeric))
+    (check-order '(2 1 -3) (cs:numeric) #:descending '(#t))
+    (check-order '(1 -3 2) (col "y") #:descending #t #:nulls-last #t)
+    (check-order '(-3 2 1) (list (p* (col "x") 0) "s" (p* (col "x") -1)) #:maintain-order #t)
+    (check-order '(1 -3 2) (p* (col "x") 0) #:maintain-order #t)
+    (check-order '(-3 1 2) "^[xy]$")
+    (check-equal? (column-names (sort frame (p* (col "x") -1))) '("s" "x" "y"))
+    (define-syntax-parse-rule (check-refused rx:expr by:expr)
+      (let ([keys by])
+        (check-exn rx (lambda () (sort frame keys)))
+        (check-exn rx (lambda () (collect (sort (lazy frame) keys))))))
+    (check-refused #rx"^(sort|collect): .*unable to find column \"zz\"" (col "zz"))
+    (check-refused #rx"^(sort|collect): .*must have same length as DataFrame" (sum "x"))
+    (check-exn #rx"^sort: contract violation.*#:descending \\(2\\).*number of sort keys \\(1\\)"
+               (lambda () (contracted:sort frame (cs:numeric) #:descending '(#t #f)))))
+
+  (test-case "the reference's sorts by an expression"
+    (define flights
+      (dataframe [carrier '("UA" "AA" "UA" "AA" "B6")]
+                 ["delay" (list 12 polars-null 340 -3 polars-null)]))
+    (define (rows d) (vector->list (frame-rows d)))
+    (check-equal? (rows (sort flights (p* (col "delay") -1) #:nulls-last #t #:maintain-order #t))
+                  (list (vector "UA" 340) (vector "UA" 12) (vector "AA" -3)
+                        (vector "AA" polars-null) (vector "B6" polars-null)))
+    (check-equal? (rows (sort flights (list "carrier" (p-abs (col "delay")))
+                              #:descending '(#f #t) #:nulls-last #t))
+                  (list (vector "AA" -3) (vector "AA" polars-null) (vector "B6" polars-null)
+                        (vector "UA" 340) (vector "UA" 12)))
+    (check-exn #rx"^sort: .*must have same length as DataFrame"
+               (lambda () (sort flights (sum "delay"))))))
