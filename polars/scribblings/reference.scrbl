@@ -1715,6 +1715,101 @@ stations
     (group-by "k")
     (agg (alias (sum "v") "total")))]}
 
+@defproc[(group-by-dynamic [d (or/c dataframe? lazyframe?)]
+                           [index col-expr/c]
+                           [#:every every string?]
+                           [#:period period (or/c #f string?) #f]
+                           [#:offset offset (or/c #f string?) #f]
+                           [#:group-by group-by (or/c col-expr/c (listof col-expr/c)) '()]
+                           [#:closed closed (or/c 'both 'left 'right 'none) 'left]
+                           [#:label label (or/c 'left 'right 'datapoint) 'left]
+                           [#:start-by start-by
+                            (or/c 'window 'datapoint 'monday 'tuesday 'wednesday 'thursday
+                                  'friday 'saturday 'sunday)
+                            'window]
+                           [#:include-boundaries include-boundaries boolean? #f])
+         grouped?]{
+  Groups the rows by windows on the column @racket[index], for @racket[agg]
+  (@tt{DataFrame.group_by_dynamic}). A window starts every @racket[every] and is
+  @racket[period] long, by default @racket[every]. A row is in each window that
+  holds its index, and a window that holds no row gives no group.
+
+  A duration is a string of numbers and units: @tt{y}, @tt{q}, @tt{mo}, @tt{w},
+  @tt{d}, @tt{h}, @tt{m} (minutes), @tt{s}, @tt{ms}, @tt{us} and @tt{ns}, such as
+  @racket["1mo"] or @racket["1h30m"]. For an integer index the unit is @tt{i}, as
+  in @racket["10i"]. @racket[every] is more than zero, and @racket[period] is not
+  negative.
+
+  The index is a date, a datetime or a 32- or 64-bit signed integer. It is sorted,
+  within each group if there are keys, and has no nulls. With @racket[group-by],
+  one key or a list of them, the windows are those of each group.
+
+  @racket[offset] moves every window, and @racket[closed] says which ends belong to
+  it. The first window starts at a multiple of @racket[every]; with
+  @racket[start-by] it starts at the first row, or at the weekday before it.
+  @racket[label] is the index of a group in the result: the start of its window,
+  the end, or its first row. @racket[include-boundaries] adds the start and the end
+  as @tt{_lower_boundary} and @tt{_upper_boundary}, unless @racket[d] has no rows.
+
+  @examples[#:eval ev
+(define till
+  (dataframe [day (for/list ([d '(1 2 4 8 9)]) (date 2024 1 d))]
+             [shop '("a" "b" "a" "a" "b")]
+             [sold '(1 2 3 4 5)]))
+(~> till (group-by-dynamic "day" #:every "3d") (agg (sum "sold")))
+(~> till (group-by-dynamic "day" #:every "3d" #:start-by 'datapoint) (agg (sum "sold")))
+(~> till
+    (group-by-dynamic "day" #:every "1w" #:group-by "shop" #:include-boundaries #t)
+    (agg (sum "sold")))
+(~> till
+    (group-by-dynamic "day" #:every "1w" #:period "2d" #:offset "1d"
+                      #:closed 'both #:label 'right)
+    (agg (sum "sold")))
+(eval:error (~> till
+                (sort "sold" #:descending #t)
+                (group-by-dynamic "day" #:every "1w")
+                (agg (sum "sold"))))
+(eval:error (group-by-dynamic till "day" #:every "0d"))]}
+
+@defproc*[([(rolling [d (or/c dataframe? lazyframe?)]
+                     [index col-expr/c]
+                     [#:period period string?]
+                     [#:offset offset (or/c #f string?) #f]
+                     [#:closed closed (or/c 'both 'left 'right 'none) 'right]
+                     [#:group-by group-by (or/c col-expr/c (listof col-expr/c)) '()])
+            grouped?]
+           [(rolling [e col-expr/c]
+                     [index col-expr/c]
+                     [#:period period string?]
+                     [#:offset offset (or/c #f string?) #f]
+                     [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+            Expr-ptr?])]{
+  Gives each row a window on the column @racket[index]: the @racket[period] that
+  ends at the row, or that starts @racket[offset] from it. @racket[period] is more
+  than zero. Durations, @racket[index] and @racket[group-by] are as in
+  @racket[group-by-dynamic], but the index may also be an unsigned integer.
+
+  Of a frame, the windows are groups for @racket[agg], one for each row
+  (@tt{DataFrame.rolling}). Of an expression, the result is @racket[e] computed in
+  each row's window (@tt{Expr.rolling}); without an aggregate it is a list.
+
+  In @racket[over] and in @racket[agg], Polars does not check that an expression's
+  index is sorted. Inside windows that overlap or leave gaps, those of another
+  @racket[rolling] or of @racket[group-by-dynamic], its rolling expressions fail or
+  are wrong.
+
+  @examples[#:eval ev
+(~> till (rolling "day" #:period "3d") (agg (sum "sold")))
+(~> till
+    (rolling "day" #:period "3d" #:offset "0d" #:closed 'left #:group-by "shop")
+    (agg (sum "sold")))
+(with-columns till
+  (alias (rolling (sum "sold") "day" #:period "3d") "3-days")
+  (alias (- (col "sold") (rolling (mean "sold") "day" #:period "3d")) "above")
+  (alias (over (rolling (sum "sold") "day" #:period "7d") "shop") "shop-week"))
+(select till (rolling "sold" "day" #:period "3d" #:offset "-1d" #:closed 'both))
+(eval:error (rolling (sum "sold") "day" #:period "3d" #:group-by "shop"))]}
+
 @defproc[(implode [x (or/c series? col-expr/c)]
                   [#:maintain-order maintain-order boolean? #t])
          (or/c series? Expr-ptr?)]{
