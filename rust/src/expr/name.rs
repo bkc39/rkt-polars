@@ -83,12 +83,21 @@ static DROPPED: Mutex<BTreeMap<u64, Vec<u64>>> = Mutex::new(BTreeMap::new());
 /// An id is its owner in the high half and the owner's count in the low.
 const OWNER_SHIFT: u32 = 32;
 
-thread_local! {
-    /// The map `lazyframe_probe_names` is asking for every name, or 0.
-    static PROBING: Cell<u64> = const { Cell::new(0) };
+/// While `lazyframe_probe_names` runs, unanswered maps make up names.
+#[derive(Clone, Copy)]
+struct Probe {
+    /// The map that is to want every name.
+    id: u64,
+    /// Whether a map that may be inside `id` has made one up, so that a name
+    /// `id` is asked for may be made from it.
+    unsure: bool,
 }
 
-/// In every name a probe makes up; no answer is wanted for one.
+thread_local! {
+    static PROBE: Cell<Option<Probe>> = const { Cell::new(None) };
+}
+
+/// Starts a made-up name, which so does not repeat a column's.
 const PLACEHOLDER: char = '\u{0}';
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -111,19 +120,30 @@ impl NameMap {
         if let Some(answer) = answers.given.get(&name) {
             return Ok(answer.clone());
         }
-        let probing = PROBING.get();
-        let known = match probing {
-            0 => true,
-            probed => probed == self.id && !name.contains(PLACEHOLDER),
-        };
+        let probe = PROBE.get();
+        let known =
+            probe.is_none_or(|probe| probe.id == self.id && !probe.unsure);
         if known && !answers.wanted.contains(&name) {
             answers.wanted.push(name.clone());
         }
-        polars_ensure!(
-            probing != 0,
-            ComputeError: "name map #{} has no answer for {:?}", self.id, name.as_str()
-        );
+        let Some(probe) = probe else {
+            polars_bail!(
+                ComputeError: "name map #{} has no answer for {:?}", self.id, name.as_str()
+            );
+        };
+        if probe.id != self.id && !self.is_outside(probe.id) {
+            PROBE.set(Some(Probe {
+                unsure: true,
+                ..probe
+            }));
+        }
         Ok(format!("{PLACEHOLDER}{name}").into())
+    }
+
+    /// Whether this map cannot be inside the map `id`: an owner numbers an
+    /// inner map before the one around it.
+    fn is_outside(&self, id: u64) -> bool {
+        self.id >> OWNER_SHIFT == id >> OWNER_SHIFT && self.id > id
     }
 
     fn into_plan(self) -> PlanCallback<PlSmallStr, PlSmallStr> {
@@ -185,26 +205,53 @@ pub extern "C" fn name_map_answer(id: u64, name: StrArg, answer: StrArg) -> u8 {
     })
 }
 
-struct Probe;
+struct Probing;
 
-impl Drop for Probe {
-    fn drop(&mut self) {
-        PROBING.set(0);
+impl Probing {
+    fn start(id: u64) -> Self {
+        PROBE.set(Some(Probe { id, unsure: false }));
+        Probing
     }
 }
 
-/// Resolves the plan's schema so that the map `id` wants every name it will be
-/// asked at once, not only the first; 1, or 0 with a reason. The other maps
-/// want none, as one may see a name made from a placeholder. The plan is a new
-/// `LazyFrame`, as clones share the resolved plan a collect reuses.
+impl Drop for Probing {
+    fn drop(&mut self) {
+        PROBE.set(None);
+    }
+}
+
+/// Resolves the plan's schema, in a new `LazyFrame`, as clones share the
+/// resolved plan a collect reuses.
+fn resolve(plan: &DslPlan) -> PolarsResult<()> {
+    LazyFrame::from(plan.clone()).collect_schema().map(|_| ())
+}
+
+/// The first stage of `plan`, which does not resolve, that fails with all its
+/// inputs resolved. Iteration is a stage, then its inputs from the last; what
+/// is under one that resolves is skipped.
+fn first_failing(plan: &DslPlan) -> &DslPlan {
+    let mut failing = plan;
+    let mut stages = plan.into_iter().skip(1);
+    while let Some(stage) = stages.next() {
+        if resolve(stage).is_err() {
+            failing = stage;
+        } else if let Some(last) = stage.into_iter().count().checked_sub(2) {
+            stages.nth(last);
+        }
+    }
+    failing
+}
+
+/// Has the map `id` want every name the plan's first failing stage will ask it
+/// for, not only the first; 1, or 0 with a reason. A made-up name reaches no
+/// later stage, so only an inner map's can reach `id`.
 #[no_mangle]
 pub extern "C" fn lazyframe_probe_names(lf: *const LazyFrame, id: u64) -> u8 {
     scalar_result(0, || {
         let lf = unsafe { deref_arg(lf, "lazyframe") }?;
-        let mut fresh = LazyFrame::from(lf.logical_plan.clone());
-        PROBING.set(id);
-        let _probe = Probe;
-        fresh.collect_schema()?;
+        let stage = first_failing(&lf.logical_plan);
+        let _probing = Probing::start(id);
+        resolve(stage)?;
         Ok(1)
     })
 }

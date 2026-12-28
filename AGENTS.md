@@ -1679,9 +1679,10 @@ it. Racket side: `define-compat` with `#:c-id`.
   (`reason.rkt`), under every `call/foreign-error`, takes the names the map
   wants, asks the procedure (`name-maps.rkt`) and runs the thunk again; so a
   thunk given to `call/foreign-error` must be safe to run twice.
-  `lazyframe_probe_names` first has that map want all its names; the others
-  want none, as they may see a made-up one. The first answer to a name is kept,
-  whichever query asked. Each place owns its maps. A procedure is let go at the
+  `lazyframe_probe_names` first has that map want all the names one stage of
+  the plan asks it for: the first that fails, so no made-up name comes from an
+  earlier stage, and up to one an inner map makes up (an owner numbers inner
+  maps first). The first answer to a name is kept, whichever query asked. Each place owns its maps. A procedure is let go at the
   next `name-map` after Polars drops its map, and never if it refers to the
   expression or plan that holds the map.
 - `(/ e)` divides 1 by `e`, so Polars would name it after the literal;
