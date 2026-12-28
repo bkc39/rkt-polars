@@ -49,9 +49,9 @@
                 keyword (length flags) n))
       #t))
 
-(define (frame-sort/c frame? name)
+(define (frame-sort/c frame? name [key/c string?])
   (rename-contract
-   (->i ([frame frame?] [names (non-empty-listof string?)])
+   (->i ([frame frame?] [names (non-empty-listof key/c)])
         (#:descending [descending sort-flags/c]
          #:nulls-last [nulls-last sort-flags/c]
          #:maintain-order [maintain-order boolean?])

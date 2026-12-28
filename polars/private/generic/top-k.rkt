@@ -6,8 +6,9 @@
          (only-in syntax/parse/define define-syntax-parse-rule)
          (only-in polars/private/c-integer uint32/c)
          (only-in polars/private/expr
-                  Expr-ptr? lazyframe-drop lazyframe-head lazyframe-sort)
-         (only-in (submod polars/private/expr internal) expr-bottom-k/who expr-top-k/who)
+                  Expr-ptr? lazyframe-drop lazyframe-head)
+         (only-in (submod polars/private/expr internal) expr-bottom-k/who expr-top-k/who
+                  lazyframe-sort-by/who)
          (only-in polars/private/foreign sort-flags-mismatch sort-flags/c)
          (only-in polars/private/generic/core
                   dataframe? frame? lazyframe? series?)
@@ -37,9 +38,8 @@
 (provide (contract-out [top-k top-k/c]
                        [bottom-k top-k/c]))
 
-(define ((first-rows k by descending) plan)
-  (with-release ([sorted (lazyframe-sort plan (->keys by)
-                                         #:descending descending #:nulls-last #t)
+(define ((first-rows who k by descending) plan)
+  (with-release ([sorted (lazyframe-sort-by/who who plan (->keys by) descending #t #f)
                          lazyframe-drop])
     (lazyframe-head sorted k)))
 
@@ -50,7 +50,7 @@
   (define (name x [k 5] #:by [by #f] #:reverse [reverse #f])
     (define (of-column e)
       (column-op 'name e (literal->expr/who 'name k)))
-    (cond [(frame? x) (extend-frame 'name x (first-rows k by (descending reverse)))]
+    (cond [(frame? x) (extend-frame 'name x (first-rows 'name k by (descending reverse)))]
           [(series? x) (series-through-expr 'name x of-column)]
           [else (of-column (->col-expr 'name x))])))
 

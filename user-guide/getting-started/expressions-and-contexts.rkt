@@ -23,13 +23,10 @@
              (~> (col "birthdate") dt-year (alias "birth_year"))
              (~> (col "weight") (/ (pow (col "height") 2)) (alias "bmi")))))
 
-;; API gap: no multi-column col("weight", "height") and no name.suffix, so
-;; each column is spelled out.
 (displayln
  (~> df
      (select "name"
-             (~> (col "weight") (* 0.95) (round #:decimals 2) (alias "weight-5%"))
-             (~> (col "height") (* 0.95) (round #:decimals 2) (alias "height-5%")))))
+             (~> (col "weight" "height") (* 0.95) (round #:decimals 2) (name-suffix "-5%")))))
 
 ;; --- with-columns --------------------------------------------------------
 (displayln
@@ -65,13 +62,11 @@
           (~> (col "height") max (alias "tallest")))))
 
 ;; --- more complex queries ------------------------------------------------
-;; API gaps: no maintain_order (#116), so row order differs from Python's; no
-;; name.prefix (#51), so each column is aliased.
+;; API gap: no maintain_order (#116), so row order differs from Python's.
 (displayln
  (~> df
      (with-columns decade (~> "name" (str-split " ") list-first))
      (select (exclude (all) "birthdate"))
      (group-by "decade")
      (agg (col "name")
-          (~> (col "weight") mean (round #:decimals 2) (alias "avg_weight"))
-          (~> (col "height") mean (round #:decimals 2) (alias "avg_height")))))
+          (~> (col "weight" "height") mean (round #:decimals 2) (name-prefix "avg_")))))

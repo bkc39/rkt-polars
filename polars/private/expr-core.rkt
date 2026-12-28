@@ -6,7 +6,7 @@
          ffi/unsafe/alloc
          (only-in racket/contract
                   [-> ->/c] ->* ->i and/c any/c contract-name contract-out flat-named-contract
-                  integer-in non-empty-listof not/c or/c rename-contract)
+                  integer-in listof non-empty-listof not/c or/c rename-contract)
          racket/match
          syntax/parse/define
          (only-in polars/private/c-integer int32/c int64-max int64-min int64/c uint64-max uint64/c)
@@ -21,7 +21,7 @@
          (only-in (submod polars/private/foreign internal) define-reasoned)
          (only-in polars/private/dtype-spelling
                   dtype-spec? dtype-spec->text nested-dtype-spec? normalize-dtype)
-         (only-in polars/private/resource _str _str-list)
+         (only-in polars/private/resource _str _str-list with-release)
          (only-in polars/private/series zoned-temporal-encoder)
          (only-in polars/private/temporal temporal-value-dtype)
          (for-syntax racket/base
@@ -48,7 +48,11 @@
           [expr-lit-i64 (->/c int64/c Expr-ptr?)]
           [expr-lit-u64 (->/c uint64/c Expr-ptr?)]
           [lit (->/c lit-value/c Expr-ptr?)]
-          [col (->/c (and/c datetime-zone/c col-spec/c) Expr-ptr?)]
+          [col (->i ([spec column-spec/c])
+                    #:rest [more (listof column-spec/c)]
+                    #:pre/desc (spec more) (unmixed-specs? (cons spec more))
+                    [_ Expr-ptr?])]
+          [selector? (->/c any/c boolean?)]
           [expr-all (->/c Expr-ptr?)]
           [expr-dtype-col (->/c (and/c datetime-zone/c dtype-spec?) Expr-ptr?)]
           [expr-exclude (->/c multi-column-expr? (non-empty-listof column-pattern/c) Expr-ptr?)]
@@ -60,11 +64,18 @@
     #:c-id expr_drop
     #:wrap (deallocator)))
 
-(struct expr (ptr)
+(struct expr (ptr [selector? #:auto #:mutable])
   #:property prop:cpointer 0
   #:property prop:custom-write
   (write-owned 'expr expr-dropped
                (lambda (e) (printed-or-placeholder 'expr (lambda () (expr->string/raw e))))))
+
+(define (selector? v)
+  (and (expr? v) (expr-selector? v)))
+
+(define (as-selector e)
+  (set-expr-selector?! e #t)
+  e)
 
 (define-syntax-parse-rule (define-reasoned-expr (name:id formal:id ...) type:expr)
   #:with name/who (format-id #'name "~a/who" #'name)
@@ -247,8 +258,21 @@
   #:c-id expr_dtype_col
   #:wrap (allocator expr-drop))
 
-(define (expr-exclude/who who e names)
-  (call/foreign-error who (lambda () (expr-exclude/raw e (map ->column-pattern names)))))
+(define-reasoned-expr (expr-cols names) (_fun _str-list -> _Expr-ptr/null))
+(define-reasoned-expr (expr-dtype-cols dtypes) (_fun _str-list -> _Expr-ptr/null))
+(define-reasoned-expr (expr-exclude-selector e selector)
+  (_fun _Expr-ptr _Expr-ptr -> _Expr-ptr/null))
+
+(define (dtypes-col who dtypes)
+  (expr-dtype-cols/who who (map dtype-spec->text dtypes)))
+
+(define (expr-exclude/who who e specs)
+  (define excluded
+    (if (andmap dtype-spec? specs)
+        (with-release ([dtypes (dtypes-col who specs) expr-drop])
+          (expr-exclude-selector/who who e dtypes))
+        (call/foreign-error who (lambda () (expr-exclude/raw e (map ->column-pattern specs))))))
+  (if (selector? e) (as-selector excluded) excluded))
 
 (define (expr-exclude e names)
   (expr-exclude/who 'expr-exclude e names))
@@ -289,14 +313,23 @@
     [_ (or (expr-dtype-col/raw (->compat-dtype (normalize-dtype dtype)))
            (error who "operation failed"))]))
 
-(define (col spec)
-  (if (dtype-spec? spec)
-      (dtype-col 'col spec)
-      (expr-col (->column-pattern spec) 'col)))
+(define (col spec . more)
+  (match (cons spec more)
+    [(list (? dtype-spec?)) (dtype-col 'col spec)]
+    [(list _) (expr-col (->column-pattern spec) 'col)]
+    [(list (? dtype-spec? dtypes) ...) (dtypes-col 'col dtypes)]
+    [names (expr-cols/who 'col (map ->column-pattern names))]))
 
 (define col-spec/c
   (column-spec-contract '(or/c string? regexp? dtype-spec?)
                         (lambda (v) (or (string? v) (regexp? v) (dtype-spec? v)))))
+
+(define column-spec/c (and/c datetime-zone/c col-spec/c))
+
+(define (unmixed-specs? specs)
+  (or (andmap dtype-spec? specs)
+      (not (ormap dtype-spec? specs))
+      "names and dtypes cannot be mixed"))
 
 (define (->expr/who who v)
   (if (Expr-ptr? v) v (lit/who who v)))
@@ -320,7 +353,8 @@
    name))
 
 (module+ internal
-  (provide col define-reasoned-expr define-unary-exprs expr->string expr-all expr-drop
+  (provide as-selector col column-spec/c define-reasoned-expr define-unary-exprs dtypes-col
+           expr->string expr-all expr-drop unmixed-specs?
            expr-dtype-col expr-exclude expr-exclude/who lit lit-value/c
            multi-column-expr?
            expr-dtype-col-datetime-tz/raw expr-dtype-col-text/raw expr-lit-datetime-tz/raw

@@ -7,12 +7,13 @@
          syntax/parse/define
          (only-in polars/private/compat-ffi _rsstr define-compat)
          (only-in polars/private/enum-misses enum-cast-reason enum-misses-reason)
+         (only-in polars/private/name-maps answer-names! take-wanted-names unanswered-map)
          (only-in polars/private/owned _DataFrame-ptr/null _Series-ptr/null)
          (only-in (submod polars/private/owned internal) dataframe-drop series-drop)
          (for-syntax racket/base racket/syntax (only-in racket/string string-replace) syntax/parse))
 
 (provide (except-out (all-defined-out)
-                     call/reason define-reasoned expanded-reason no-problem spelling-rules))
+                     call/answered call/reason define-reasoned expanded-reason no-problem spelling-rules))
 
 (define-compat last-error-message
   (_fun -> _rsstr)
@@ -85,9 +86,25 @@
      (define result (thunk))
      (values result (and (not (ok? result)) (last-error-message))))))
 
+;; Runs the thunk again each time it lacks a name-map procedure's answers, with
+;; them given; `probe` has the maps want every name at once.
+(define (call/answered thunk ok? probe)
+  (define-values (result reason id wanted)
+    (call-as-atomic
+     (lambda ()
+       (define-values (result reason) (call/reason thunk ok?))
+       (define id (and reason (unanswered-map reason)))
+       (when id (probe))
+       (values result reason id (if id (take-wanted-names id) '())))))
+  (cond
+    [(null? wanted) (values result reason)]
+    [else
+     (answer-names! id wanted)
+     (call/answered thunk ok? probe)]))
+
 (define (call/foreign-error who thunk #:ok? [ok? values] #:problem [problem no-problem]
-                            #:cause [cause values] [fmt #f] . args)
-  (define-values (result reason) (call/reason thunk ok?))
+                            #:cause [cause values] #:probe [probe void] [fmt #f] . args)
+  (define-values (result reason) (call/answered thunk ok? probe))
   (define (cause-of reason) (cause (respell reason)))
   (cond
     [(ok? result) result]
