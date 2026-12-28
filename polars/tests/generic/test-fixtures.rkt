@@ -23,7 +23,8 @@
          (only-in gregor/period microseconds)
          (only-in gregor/time time)
          (only-in racket/list filter-not)
-         (only-in racket/match match match-define))
+         (only-in racket/match match match-define)
+         (only-in racket/math exact-round))
 
 (provide (all-defined-out)
          (all-from-out polars/tests/test-helpers)
@@ -97,6 +98,14 @@
 (define-check (check-column actual kind values)
   (check-equal? (dtype actual) kind)
   (check-equal? (series->list actual) values))
+
+(define (rounded values)
+  (for/list ([v (in-list values)])
+    (if (polars-null? v) v (/ (exact-round (* v 1000000)) 1000000))))
+
+(define-check (check-floats actual values)
+  (check-equal? (dtype actual) 'float64)
+  (check-equal? (rounded (series->list actual)) (rounded values)))
 
 (define (series-shape s)
   (list (dtype s) (series-cells s)))
