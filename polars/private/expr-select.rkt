@@ -28,7 +28,7 @@
          expr-count expr-n-unique expr-first expr-last expr-median
          expr-over
          expr-when
-         rank-method/c corr-method/c interpolation-method/c
+         rank-method/c corr-method/c interpolation-method/c mapping-strategy/c
          ->key-expr
          (contract-out
           [expr-rank (->* (Expr-ptr?)
@@ -324,6 +324,18 @@
 
 (define (expr-over e parts)
   (expr-over/c e (map ->key-expr parts)))
+
+(define mapping-strategies '(group-to-rows explode join))
+(define mapping-strategy/c (apply or/c mapping-strategies))
+
+(define-reasoned-expr (expr-over-with-options e keys order-by descending nulls-last mapping)
+  (_fun _Expr-ptr
+        (keys : (_list i _Expr-ptr)) (_size = (length keys))
+        (order-by : (_list i _Expr-ptr)) (_size = (length order-by))
+        _stdbool
+        _stdbool
+        _str
+        -> _Expr-ptr/null))
 
 (define-compat expr-sort/raw
   (_fun _Expr-ptr _stdbool _stdbool -> _Expr-ptr/null)
