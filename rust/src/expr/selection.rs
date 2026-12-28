@@ -177,6 +177,7 @@ pub extern "C" fn expr_over(
 /// `e` over the groups of `partitions`, or the whole frame if there are
 /// none, each group in `order_by`'s order if there is any. `mapping` is
 /// `group-to-rows`, `explode` or `join`.
+#[allow(clippy::too_many_arguments)]
 #[no_mangle]
 pub extern "C" fn expr_over_with_options(
     e: *const Expr,
