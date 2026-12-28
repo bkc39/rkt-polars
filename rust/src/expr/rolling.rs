@@ -3,6 +3,8 @@ use crate::prelude::*;
 use crate::{boxed_result, deref_arg, quantile_method, slice_or_empty, StrArg};
 use polars::polars_compute::rolling::RollingQuantileParams;
 
+const MICROSECONDS_IN_DAY: f64 = 86_400_000_000.0;
+
 #[derive(Clone, Copy)]
 enum Reduction {
     Mean,
@@ -33,11 +35,20 @@ impl Reduction {
         })
     }
 
-    /// The dtype `reduced` gives a column of dtype `of`.
+    /// Whether a reduction of dates or times is itself one.
+    fn keeps_time(self) -> bool {
+        matches!(self, Self::Mean | Self::Quantile(_))
+    }
+
+    /// The dtype of the reduction of a column of dtype `of`.
     fn dtype(self, of: &DataType) -> DataType {
         match (self, of) {
             (Self::Rank(RollingRankMethod::Average, _), _) => DataType::Float64,
             (Self::Rank(..), _) => IDX_DTYPE,
+            (_, DataType::Date) if self.keeps_time() => {
+                DataType::Datetime(TimeUnit::Microseconds, None)
+            }
+            (_, of) if self.keeps_time() && of.is_temporal() => of.clone(),
             (_, DataType::Float32) => DataType::Float32,
             _ => DataType::Float64,
         }
@@ -114,20 +125,46 @@ fn weighted_quantile(
     Ok(trailing.shift(-ahead))
 }
 
+/// `reduced`, the floats a mean or a quantile makes of the physical values of
+/// a column of dtype `of`, as a date or time where `of` is one.
+fn with_time(reduced: Series, of: &DataType) -> PolarsResult<Series> {
+    Ok(match of {
+        DataType::Date => (reduced * MICROSECONDS_IN_DAY)
+            .cast(&DataType::Int64)?
+            .into_datetime(TimeUnit::Microseconds, None),
+        DataType::Datetime(unit, zone) => reduced
+            .cast(&DataType::Int64)?
+            .into_datetime(*unit, zone.clone()),
+        DataType::Duration(unit) => {
+            reduced.cast(&DataType::Int64)?.into_duration(*unit)
+        }
+        DataType::Time => reduced.cast(&DataType::Int64)?.into_time(),
+        _ => reduced,
+    })
+}
+
 fn reduced(
     s: &Series,
     reduction: Reduction,
     mut options: RollingOptionsFixedWindow,
 ) -> PolarsResult<Series> {
-    if s.is_empty() {
-        let dtype = reduction.dtype(s.dtype());
-        return Ok(Series::new_empty(s.name().clone(), &dtype));
+    let of = s.dtype();
+    let ranks_nothing =
+        options.window_size == 0 && matches!(reduction, Reduction::Rank(..));
+    if s.is_empty() || ranks_nothing {
+        let dtype = reduction.dtype(of);
+        return Ok(Series::full_null(s.name().clone(), s.len(), &dtype));
+    }
+    if reduction.keeps_time() && of.is_temporal() {
+        let floats = reduced(&s.to_physical_repr(), reduction, options)?;
+        return with_time(floats, of);
     }
     let weighted = options.weights.is_some();
     let s = if weighted {
         polars_ensure!(
-            s.dtype().is_numeric() || s.dtype().is_bool(),
-            InvalidOperation: "weights take numbers, not dtype `{}`", s.dtype()
+            of.is_numeric() || of.is_bool(),
+            InvalidOperation: "weights take numbers, and dates and times only \
+                in a mean, median or quantile; got dtype `{}`", of
         );
         polars_ensure!(
             !s.has_nulls(),
@@ -156,7 +193,8 @@ fn reduced(
 }
 
 /// `reduced` as an expression: polars' own panics on weights beside a null,
-/// on the skew of an empty column, and on weighted integers within `over`.
+/// on the skew of an empty column, on weighted integers within `over`, and on
+/// the rank of a null in no rows, and allocates the window of a quantile.
 fn rolled(
     e: Expr,
     reduction: Reduction,
@@ -172,6 +210,30 @@ fn rolled(
             Ok(Field::new(field.name().clone(), dtype))
         },
         "rolling",
+    )
+}
+
+/// `Expr::rolling_rank_by`, but of the rank's dtype where no row has a rank:
+/// polars gives an empty column, or an all-null `by`, the dtype of `e`.
+fn ranked_by(
+    e: Expr,
+    by: Expr,
+    reduction: Reduction,
+    options: RollingOptionsDynamicWindow,
+) -> Expr {
+    e.apply_many(
+        move |columns| {
+            let s = columns[0].as_materialized_series();
+            let by = columns[1].as_materialized_series();
+            s.rolling_rank_by(by, options.clone())?
+                .cast(&reduction.dtype(s.dtype()))
+                .map(Column::from)
+        },
+        &[by],
+        move |_, fields| {
+            let dtype = reduction.dtype(fields[0].dtype());
+            Ok(Field::new(fields[0].name().clone(), dtype))
+        },
     )
 }
 
@@ -212,9 +274,6 @@ pub extern "C" fn expr_rolling(
             Reduction::Sum if native => e.rolling_sum(options),
             Reduction::Min if native => e.rolling_min(options),
             Reduction::Max if native => e.rolling_max(options),
-            Reduction::Quantile(q) if native => {
-                e.rolling_quantile(q.method, q.prob, options)
-            }
             Reduction::Std(_) if native => e.rolling_std(options),
             Reduction::Var(_) if native => e.rolling_var(options),
             _ => rolled(e, reduction, options),
@@ -257,7 +316,7 @@ pub extern "C" fn expr_rolling_by(
             }
             Reduction::Std(_) => e.rolling_std_by(by, options),
             Reduction::Var(_) => e.rolling_var_by(by, options),
-            Reduction::Rank(..) => e.rolling_rank_by(by, options),
+            Reduction::Rank(..) => ranked_by(e, by, reduction, options),
             Reduction::Skew { .. } | Reduction::Kurtosis { .. } => {
                 polars_bail!(ComputeError: "no rolling code {} by a column", code)
             }
