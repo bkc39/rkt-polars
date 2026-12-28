@@ -95,6 +95,24 @@ fn unpivot_with_no_on_melts_every_non_index_column() {
 }
 
 #[test]
+fn unpivot_only_melts_the_columns_named_or_none() {
+    let id = make_i32("id", &[1, 2]);
+    let a = make_i32("a", &[10, 20]);
+    let df = make_df(&[id, a]);
+    let on = str_list_block(&["a"]);
+    let idx = str_list_block(&["id"]);
+    for (on, height) in [(on.as_ptr(), 2), (ptr::null(), 0)] {
+        let out = dataframe_unpivot_only(df, on, idx.as_ptr());
+        assert_eq!(dataframe_height(out), height);
+        assert_eq!(read_column_names(out), ["id", "variable", "value"]);
+        dataframe_drop(out);
+    }
+    dataframe_drop(df);
+    series_drop(id);
+    series_drop(a);
+}
+
+#[test]
 fn unpivot_unknown_column_returns_null() {
     let (df, id, ty, v) = make_long();
     let on = str_list_block(&["nope"]);
