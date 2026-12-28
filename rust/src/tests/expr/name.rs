@@ -113,7 +113,7 @@ fn a_map_fails_a_query_until_it_has_its_answers() {
 fn a_probe_wants_every_name_and_leaves_the_plan_alone() {
     let (id, plan) = mapped(floats(), expr_name_map);
     assert!(schema_names(&plan).is_err());
-    assert_eq!(lazyframe_probe_names(&plan, id), 1);
+    assert_eq!(lazyframe_probe_names(&plan), 1);
     let names = wanted(id);
     assert_eq!(names, ["Wide", "high"]);
     assert!(schema_names(&plan).is_err());
@@ -126,7 +126,7 @@ fn a_probe_wants_no_name_it_made_up() {
     let id = name_map_next_id();
     let e = built(expr_name_map(&floats(), id));
     let twice = plan_of(frame()).select([e.clone()]).select([e]);
-    assert_eq!(lazyframe_probe_names(&twice, id), 1);
+    assert_eq!(lazyframe_probe_names(&twice), 1);
     let names = wanted(id);
     assert_eq!(names, ["Wide", "high"]);
     answer(id, &names);
@@ -134,28 +134,49 @@ fn a_probe_wants_no_name_it_made_up() {
     let names = wanted(id);
     assert_eq!(names, ["ediW"]);
     answer(id, &names);
-    assert_eq!(lazyframe_probe_names(&twice, id), 1);
+    assert_eq!(lazyframe_probe_names(&twice), 1);
     answer(id, &wanted(id));
     assert_eq!(schema_names(&twice).unwrap(), ["Wide", "high"]);
+}
+
+#[test]
+fn a_probe_asks_every_map_of_a_chain_for_the_names_it_can_know() {
+    let [inner, outer] = [name_map_next_id(), name_map_next_id()];
+    let e = built(expr_name_map(&floats(), inner));
+    let both = plan_of(frame()).select([
+        built(expr_name_map(&e, outer)),
+        built(expr_name_map(&col("At"), outer)),
+    ]);
+    assert_eq!(lazyframe_probe_names(&both), 1);
+    assert_eq!(wanted(outer), ["At"]);
+    let names = wanted(inner);
+    assert_eq!(names, ["Wide", "high"]);
+    answer(inner, &names);
+    answer(outer, &["At".to_string()]);
+    assert_eq!(lazyframe_probe_names(&both), 1);
+    let names = wanted(outer);
+    assert_eq!(names, ["ediW", "hgih"]);
+    answer(outer, &names);
+    assert_eq!(schema_names(&both).unwrap(), ["Wide", "high", "tA"]);
 }
 
 #[test]
 fn a_probe_that_fails_says_why_and_ends() {
     let (id, plan) = mapped(floats(), expr_name_map);
     let missing = plan.select([col("zz")]);
-    assert_eq!(lazyframe_probe_names(&missing, id), 0);
+    assert_eq!(lazyframe_probe_names(&missing), 0);
     let reason = recorded_error().unwrap();
     assert!(reason.contains("zz"), "{reason}");
     assert_eq!(wanted(id), ["Wide", "high"]);
     assert!(schema_names(&missing).is_err());
-    assert_eq!(lazyframe_probe_names(ptr::null(), id), 0);
+    assert_eq!(lazyframe_probe_names(ptr::null()), 0);
     assert_eq!(recorded_error().as_deref(), Some("lazyframe is null"));
 }
 
 #[test]
 fn a_map_names_each_struct_field() {
     let (id, plan) = mapped(col("At"), expr_name_map_fields);
-    assert_eq!(lazyframe_probe_names(&plan, id), 1);
+    assert_eq!(lazyframe_probe_names(&plan), 1);
     answer(id, &wanted(id));
     let df = plan.collect().unwrap();
     let fields = df

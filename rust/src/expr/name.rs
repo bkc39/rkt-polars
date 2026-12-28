@@ -80,8 +80,8 @@ static LIVE: Mutex<BTreeMap<u64, Answers>> = Mutex::new(BTreeMap::new());
 static DROPPED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 thread_local! {
-    /// The map `lazyframe_probe_names` asks every name of, or 0.
-    static PROBED: Cell<u64> = const { Cell::new(0) };
+    /// Whether `lazyframe_probe_names` is asking for every name.
+    static PROBING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// In every name a probe makes up; no answer is wanted for one.
@@ -112,7 +112,7 @@ impl NameMap {
             answers.wanted.push(name.clone());
         }
         polars_ensure!(
-            PROBED.get() == self.id,
+            PROBING.get(),
             ComputeError: "name map #{} has no answer for {:?}", self.id, name.as_str()
         );
         Ok(format!("{PLACEHOLDER}{name}").into())
@@ -172,19 +172,19 @@ struct Probe;
 
 impl Drop for Probe {
     fn drop(&mut self) {
-        PROBED.set(0);
+        PROBING.set(false);
     }
 }
 
-/// Resolves the plan's schema so that the map `id` wants every name it will
-/// be asked at once, not only the first; 1, or 0 with a reason. The plan is
-/// a new `LazyFrame`, as clones share the resolved plan a collect reuses.
+/// Resolves the plan's schema so that each map wants every name it will be
+/// asked at once, not only the first; 1, or 0 with a reason. The plan is a
+/// new `LazyFrame`, as clones share the resolved plan a collect reuses.
 #[no_mangle]
-pub extern "C" fn lazyframe_probe_names(lf: *const LazyFrame, id: u64) -> u8 {
+pub extern "C" fn lazyframe_probe_names(lf: *const LazyFrame) -> u8 {
     scalar_result(0, || {
         let lf = unsafe { deref_arg(lf, "lazyframe") }?;
         let mut fresh = LazyFrame::from(lf.logical_plan.clone());
-        PROBED.set(id);
+        PROBING.set(true);
         let _probe = Probe;
         fresh.collect_schema()?;
         Ok(1)
