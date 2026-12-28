@@ -424,7 +424,9 @@ it. Racket side: `define-compat` with `#:c-id`.
   and the element reductions it is composed with (`expr_unique`,
   `expr_bool_any`, `expr_bool_all`), the array namespace
   (`expr_arr_{len,sum,mean,min,max,to_list,get,slice,tail,contains,sort,join,eval,agg}`
-  and `expr_list_to_array`), the struct namespace (`expr_struct_field`,
+  and `expr_list_to_array`), the renames
+  (`expr_name_{prefix,suffix,replace,to_lowercase,to_uppercase,map,map_fields}`),
+  the struct namespace (`expr_struct_field`,
   `expr_struct_field_by_index`, `expr_struct_rename_fields`,
   `expr_struct_json_encode`), the struct results (`expr_value_counts`,
   `expr_rle`, `expr_rle_id`, `expr_str_extract_groups`,
