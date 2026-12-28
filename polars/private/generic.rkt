@@ -36,7 +36,7 @@
          polars/private/generic/bins
          polars/private/generic/ranges
          polars/private/generic/rolling
-         (except-in polars/private/generic/dynamic-groups positive-duration/c)
+         polars/private/generic/dynamic-groups
          polars/private/generic/upsample
          polars/private/generic/ewm
          polars/private/generic/replace

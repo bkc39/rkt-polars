@@ -1,6 +1,6 @@
 #lang racket/base
 
-;; Sales at every day, and at every day of each shop.
+;; Daily sales, overall and for each shop.
 ;;
 ;; Inside `nix develop`:
 ;;   racket examples/99-upsample.rkt

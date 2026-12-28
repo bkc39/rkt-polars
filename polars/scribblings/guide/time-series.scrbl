@@ -199,8 +199,7 @@ in a gap is in no group:
 }
 
 A group is labelled with its window's start. @racket[#:label 'datapoint] takes
-its first row's date instead, as upstream's @tt{truncate=False} did; the windows
-stay the same:
+its first row's date instead; the windows stay the same:
 
 @examples[#:eval ev #:label #f
 (~> by-date
@@ -211,8 +210,8 @@ stay the same:
 
 @subsection[#:tag "ts-grouping-expressions"]{Expressions in dynamic groups}
 
-@racket[agg] takes any expression. For each month of 2021, the days left at the
-start of its first three days and its number of days. API gap: no
+@racket[agg] takes any expression. For each month of 2021: the days left on
+each of its first three days, and how many days it has. API gap: no
 @tt{dt.total_days}, so the latter is the day of its last date:
 
 @examples[#:eval ev #:label #f

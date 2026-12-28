@@ -5,8 +5,7 @@
                   rename-contract)
          (only-in (submod polars/private/foreign internal) dataframe-upsample/who)
          (only-in polars/private/generic/core dataframe? wrap-dataframe)
-         (only-in polars/private/generic/dynamic-groups positive-duration/c)
-         (only-in polars/private/generic/expr-util ->keys)
+         (only-in polars/private/generic/expr-util ->keys positive-duration/c)
          (only-in polars/private/resource utf-8-name->string utf-8-name/c))
 
 (define utf-8-name? (flat-contract-predicate utf-8-name/c))

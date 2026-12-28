@@ -1823,12 +1823,12 @@ stations
   first column of the result.
 
   @racket[every] is a duration, more than zero, as in @racket[group-by-dynamic].
-  The index is a sorted column of dates, datetimes or 32- or 64-bit integers.
-  Steps of less than a day repeat dates.
+  The index is a column of dates, datetimes or 32- or 64-bit integers, and must be
+  sorted. On a column of dates, an @racket[every] of less than a day repeats dates.
 
-  With @racket[group-by], one name or a list of them without @racket[index], each
-  group is sorted, has its own first and last step, and keeps its keys in the new
-  rows. @racket[#:maintain-order #t] keeps the groups in the order they first
+  @racket[group-by] is one name or a list of them, none of them @racket[index].
+  Each group must be sorted by @racket[index]; it gets its own first and last
+  step, and its keys are filled in on the new rows. @racket[#:maintain-order #t] keeps the groups in the order they first
   appear.
 
   Fill the nulls with @racket[forward-fill], @racket[interpolate] or

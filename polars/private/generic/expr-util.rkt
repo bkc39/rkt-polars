@@ -27,9 +27,9 @@
 
 (provide ->col-expr ->keys ->operand-expr call-with-key closed-ends/c col-expr/c
          column-result/c column/c define-column-op define-column-unops define-expr-unop
-         define-math-unop define-named expr-input/c expr-inputs/c field-count/c field-names/c
-         finite-double? frame-only/c inputs->exprs like/c series-or-expr/c sort-keys/c spliced
-         spliced-of? spliced/c)
+         define-math-unop define-named duration/c expr-input/c expr-inputs/c field-count/c
+         field-names/c finite-double? frame-only/c inputs->exprs like/c nonnegative-duration/c
+         positive-duration/c series-or-expr/c sort-keys/c spliced spliced-of? spliced/c)
 
 ;; Lift a column-name string to an Expr; pass an Expr through unchanged.
 (define (->col-expr who x)
@@ -59,6 +59,20 @@
   (flat-named-contract 'field-count/c (integer-in 0 1024)))
 
 (define closed-ends/c (or/c 'both 'left 'right 'none))
+
+(define (duration? v)
+  (and (string? v) (regexp-match? #px"^[+-]?(?:[0-9]+(?:ns|us|ms|mo|[smhdwqyi]))+$" v)))
+
+(define (nonnegative-duration? v)
+  (and (duration? v) (not (regexp-match? #rx"^-" v))))
+
+(define (positive-duration? v)
+  (and (nonnegative-duration? v) (regexp-match? #rx"[1-9]" v)))
+
+(define duration/c (flat-named-contract 'duration/c duration?))
+(define nonnegative-duration/c
+  (flat-named-contract 'nonnegative-duration/c nonnegative-duration?))
+(define positive-duration/c (flat-named-contract 'positive-duration/c positive-duration?))
 
 (define (finite-double? v)
   (and (real? v) (rational? (real->double-flonum v))))

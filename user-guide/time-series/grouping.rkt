@@ -14,7 +14,9 @@
 (define-runtime-path data-dir "../../polars/scribblings/data")
 
 (define stock
-  (sort (read-csv (build-path data-dir "apple_stock.csv") #:try-parse-dates #t) "Date"))
+  (~> (build-path data-dir "apple_stock.csv")
+      (read-csv #:try-parse-dates #t)
+      (sort "Date")))
 
 ;; --- grouping by fixed windows -------------------------------------------
 (displayln
