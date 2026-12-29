@@ -274,7 +274,7 @@
     #:wrap (allocator series-drop)))
 
 (module+ internal
-  (provide _quantile-method quantile-method/c
+  (provide _quantile-method quantile-method/c quantile-methods
            series-drop-nulls/who series-explode/who series-head/who series-implode/who
            series-n-unique/who series-reverse/who
            series-slice/who series-sort/who series-std/who series-str-json-decode/who

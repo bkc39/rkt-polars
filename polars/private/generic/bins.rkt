@@ -6,10 +6,8 @@
          (only-in (submod polars/private/expr internal)
                   expr-cut/who expr-qcut-uniform/who expr-qcut/who)
          (only-in polars/private/generic/core series?)
-         (only-in polars/private/generic/expr-util column/c define-column-op series-or-expr/c))
-
-(define (finite-double? v)
-  (and (real? v) (rational? (real->double-flonum v))))
+         (only-in polars/private/generic/expr-util
+                  column/c define-column-op finite-double? series-or-expr/c))
 
 (define breaks/c
   (flat-named-contract 'breaks/c

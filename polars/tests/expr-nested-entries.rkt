@@ -13,21 +13,22 @@
                     expr-arr-tail/who expr-arr-to-list/who expr-bool-all/who expr-bool-any/who
                     expr-bottom-k/who expr-coalesce/who expr-concat-str/who expr-corr/who
                     expr-cov/who expr-cut/who expr-date-range/who expr-datetime-range/who
-                    expr-element/who expr-field/who expr-int-range/who expr-interpolate/who
-                    expr-len/who expr-list-agg/who expr-list-arg-max/who expr-list-arg-min/who
-                    expr-list-contains/who expr-list-diff/who expr-list-eval/who expr-list-get/who
-                    expr-list-item/who expr-list-join/who expr-list-len/who expr-list-max/who
-                    expr-list-mean/who expr-list-median/who expr-list-min/who expr-list-shift/who
-                    expr-list-slice/who expr-list-sort/who expr-list-std/who expr-list-sum/who
-                    expr-list-tail/who expr-list-to-array/who expr-list-to-struct/who
-                    expr-list-var/who expr-max-horizontal/who expr-mean-horizontal/who
-                    expr-min-horizontal/who expr-mode/who expr-name-map-fields-with/who
-                    expr-name-map-with/who expr-name-prefix-fields/who expr-name-prefix/who
-                    expr-name-replace/who expr-name-suffix-fields/who expr-name-suffix/who
-                    expr-name-to-lowercase/who expr-name-to-uppercase/who expr-named-as/who
-                    expr-over-with-options/who expr-qcut-uniform/who expr-qcut/who
-                    expr-quantile/who expr-replace-strict/who expr-replace/who expr-rle-id/who
-                    expr-rle/who expr-row-count/who expr-struct-field-by-index/who
+                    expr-element/who expr-ewm-mean-by/who expr-ewm/who expr-field/who
+                    expr-int-range/who expr-interpolate/who expr-len/who expr-list-agg/who
+                    expr-list-arg-max/who expr-list-arg-min/who expr-list-contains/who
+                    expr-list-diff/who expr-list-eval/who expr-list-get/who expr-list-item/who
+                    expr-list-join/who expr-list-len/who expr-list-max/who expr-list-mean/who
+                    expr-list-median/who expr-list-min/who expr-list-shift/who expr-list-slice/who
+                    expr-list-sort/who expr-list-std/who expr-list-sum/who expr-list-tail/who
+                    expr-list-to-array/who expr-list-to-struct/who expr-list-var/who
+                    expr-max-horizontal/who expr-mean-horizontal/who expr-min-horizontal/who
+                    expr-mode/who expr-name-map-fields-with/who expr-name-map-with/who
+                    expr-name-prefix-fields/who expr-name-prefix/who expr-name-replace/who
+                    expr-name-suffix-fields/who expr-name-suffix/who expr-name-to-lowercase/who
+                    expr-name-to-uppercase/who expr-named-as/who expr-over-with-options/who
+                    expr-qcut-uniform/who expr-qcut/who expr-quantile/who expr-replace-strict/who
+                    expr-replace/who expr-rle-id/who expr-rle/who expr-rolling-by/who
+                    expr-rolling/who expr-row-count/who expr-struct-field-by-index/who
                     expr-struct-field/who expr-struct-json-encode/who
                     expr-struct-rename-fields/who expr-struct-with-fields/who
                     expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who
@@ -41,19 +42,25 @@
            (only-in (submod polars/private/owned internal) series-drop)
            (only-in (submod polars/private/series-ops internal) series-str-json-decode/who)
            (only-in polars series)
-           (only-in polars/tests/test-helpers drops-during drops-once))
+           (only-in polars/tests/test-helpers drops-during drops-once settle!))
 
   (define (check-releases entries)
-    (for ([row (in-list entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry))
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
+    (define (release-each)
+      (define before (expr-drop-count))
+      (for ([row (in-list entries)] [released (in-naturals 1)])
+        (match-define (list entry args ...) row)
+        (expr-drop (apply entry 'test args))
+        (check-equal? (- (expr-drop-count) before) released (format "~a" entry)))
+      (settle!))
+    (check-equal? (drops-during expr-drop-count release-each) (length entries))
+    (define (refuse-each-argument)
+      (for ([row (in-list entries)])
+        (match-define (list entry args ...) row)
+        (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
           (check-exn exn:fail?
                      (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
+                     (format "~a ~a" entry position)))))
+    (check-equal? (drops-during expr-drop-count refuse-each-argument) 0))
 
   (test-case "the list entry points release their results once, and nothing when refused"
     (define x (col "x"))
@@ -83,18 +90,7 @@
             (list expr-unique/who x #t)
             (list expr-bool-any/who x #t)
             (list expr-bool-all/who x #t)))
-    (for ([row (in-list list-entries)])
-      (match-define (list entry args ...) row)
-      (check-equal? (drops-once expr-drop-count expr-drop (lambda () (apply entry 'test args))) 1
-                    (format "~a" entry)))
-    (for ([row (in-list (cdr list-entries))])
-      (match-define (list entry args ...) row)
-      (for ([position (in-naturals)] [arg (in-list args)] #:when (Expr-ptr? arg))
-        (define (refuse)
-          (check-exn exn:fail?
-                     (lambda () (apply entry 'test (list-set args position #f)))
-                     (format "~a ~a" entry position)))
-        (check-equal? (drops-during expr-drop-count refuse) 0 (format "~a ~a" entry position)))))
+    (check-releases list-entries))
 
   (test-case "array and struct entries release a result once, and nothing when refused"
     (define x (col "x"))
@@ -188,6 +184,26 @@
                           (list expr-cut/who x '() '() #t #t)
                           (list expr-qcut/who x '(1/2) '() #f #t #f)
                           (list expr-qcut-uniform/who x 4 '() #f #f #t))))
+
+  (test-case "the rolling and ewm entries release a result once, and nothing when refused"
+    (define x (col "x"))
+    (check-releases
+     (list (list expr-rolling/who x 'mean 0 0 #f 3 1 #t #f)
+           (list expr-rolling/who x 'quantile 1 1/2 #f 2 2 #f '(1 0.5))
+           (list expr-rolling/who x 'rank 4 0 '(7) 3 3 #f #f)
+           (list expr-rolling/who x 'kurtosis 3 0 #f 4 4 #f #f)
+           (list expr-rolling-by/who x x 'sum 0 0 #f "7d" 0 'right)
+           (list expr-rolling-by/who x x 'rank 4 0 '(7) "2i" 1 'both)
+           (list expr-ewm/who x 'var 0.5 #t #f 1 #f)
+           (list expr-ewm-mean-by/who x x "1d")))
+    (for ([refused (in-list
+                    (list (lambda () (expr-rolling/who 'test x 'quantile 9 0 #f 2 2 #f #f))
+                          (lambda () (expr-rolling-by/who 'test x x 'skew 1 0 #f "2d" 1 'right))
+                          (lambda () (expr-rolling-by/who 'test x x 'sum 0 0 #f "often" 1 'right))
+                          (lambda () (expr-ewm-mean-by/who 'test x x "often"))))])
+      (check-equal? (drops-during expr-drop-count
+                                  (lambda () (check-exn #rx"^test: " refused)))
+                    0)))
 
   (test-case "the naming entries release a result once, and nothing when refused"
     (define x (col "x"))

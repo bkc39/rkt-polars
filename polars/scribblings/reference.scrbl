@@ -2164,6 +2164,239 @@ stations
 (eval:error (qcut (series '(1 1 1 2)) 4))
 (qcut (series '(1 1 1 2)) 4 #:allow-duplicates #t)]}
 
+@deftogether[(@defproc[(rolling-mean [x (or/c series? col-expr/c)]
+                                     [window (or/c uint32/c string?)]
+                                     [#:by by (or/c #f series? col-expr/c) #f]
+                                     [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                     [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                     [#:center center boolean? #f]
+                                     [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(rolling-sum [x (or/c series? col-expr/c)]
+                                    [window (or/c uint32/c string?)]
+                                    [#:by by (or/c #f series? col-expr/c) #f]
+                                    [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                    [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                    [#:center center boolean? #f]
+                                    [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(rolling-min [x (or/c series? col-expr/c)]
+                                    [window (or/c uint32/c string?)]
+                                    [#:by by (or/c #f series? col-expr/c) #f]
+                                    [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                    [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                    [#:center center boolean? #f]
+                                    [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(rolling-max [x (or/c series? col-expr/c)]
+                                    [window (or/c uint32/c string?)]
+                                    [#:by by (or/c #f series? col-expr/c) #f]
+                                    [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                    [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                    [#:center center boolean? #f]
+                                    [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(rolling-median [x (or/c series? col-expr/c)]
+                                       [window (or/c uint32/c string?)]
+                                       [#:by by (or/c #f series? col-expr/c) #f]
+                                       [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                       [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                       [#:center center boolean? #f]
+                                       [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)])]{
+  The mean, sum, least value, greatest value or median of a window of rows, for
+  each row (@tt{Expr.rolling_mean}).
+
+  A number @racket[window] counts rows. The window ends at the current row, or is
+  centered on it with @racket[center]. A string is a duration such as
+  @racket["7d"], or @racket["7i"] for integers, measured back from the current
+  row along @racket[by], a date, datetime or 32- or 64-bit integer column
+  (@tt{Expr.rolling_mean_by}). It leaves out its start and keeps its end unless
+  @racket[closed] says otherwise. For a series @racket[x], @racket[by] is a series.
+
+  A window with fewer non-null values than @racket[min-samples] is null; the
+  default is @racket[window], or with @racket[by] 1 (0 for a sum).
+
+  @racket[weights] has a number for each row of the window, by which the row's
+  value is multiplied. A mean is then divided by the sum of the weights. A median
+  or a quantile multiplies nothing: a weight is how much its row counts, and every
+  window must be full. A weighted column has no nulls. It holds numbers; a mean, a
+  median or a quantile also takes dates and times.
+
+  @examples[#:eval ev
+(define visits (series '(1 4 2 9 3) #:name "visits"))
+(rolling-mean visits 3)
+(rolling-mean visits 3 #:center #t)
+(rolling-mean visits 3 #:min-samples 1)
+(rolling-mean visits 3 #:weights '(1 2 1))
+(define stall
+  (dataframe [day (for/list ([d '(1 2 4 5 9)]) (date 2024 3 d))]
+             [sold '(3 5 2 8 4)]))
+(with-columns stall
+  (alias (rolling-sum "sold" "3d" #:by "day") "3-days")
+  (alias (rolling-max "sold" "3d" #:by "day" #:closed 'left) "before"))
+(select stall
+  (alias (rolling-min "sold" 2) "min")
+  (alias (rolling-median "sold" 3) "median"))
+(rolling-sum (ref stall "sold") "3d" #:by (ref stall "day") #:min-samples 2)
+(eval:error (rolling-mean visits "3d"))
+(eval:error (rolling-mean visits 3 #:weights '(1 2)))]}
+
+@defproc[(rolling-quantile [x (or/c series? col-expr/c)]
+                           [q (real-in 0 1)]
+                           [window (or/c uint32/c string?)]
+                           [#:interpolation interpolation
+                            (or/c 'nearest 'linear 'lower 'higher 'midpoint 'equiprobable)
+                            'nearest]
+                           [#:by by (or/c #f series? col-expr/c) #f]
+                           [#:min-samples min-samples (or/c #f uint32/c) #f]
+                           [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                           [#:center center boolean? #f]
+                           [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+         (or/c series? Expr-ptr?)]{
+  The quantile @racket[q] over the same windows as @racket[rolling-mean]
+  (@tt{Expr.rolling_quantile}), interpolated as by @racket[quantile].
+
+  @examples[#:eval ev
+(rolling-quantile visits 0.25 3)
+(rolling-quantile visits 0.25 3 #:interpolation 'linear)]}
+
+@deftogether[(@defproc[(rolling-std [x (or/c series? col-expr/c)]
+                                    [window (or/c uint32/c string?)]
+                                    [#:ddof ddof uint8/c 1]
+                                    [#:by by (or/c #f series? col-expr/c) #f]
+                                    [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                    [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                    [#:center center boolean? #f]
+                                    [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(rolling-var [x (or/c series? col-expr/c)]
+                                    [window (or/c uint32/c string?)]
+                                    [#:ddof ddof uint8/c 1]
+                                    [#:by by (or/c #f series? col-expr/c) #f]
+                                    [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                    [#:weights weights (or/c #f (non-empty-listof rational?)) #f]
+                                    [#:center center boolean? #f]
+                                    [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+                       (or/c series? Expr-ptr?)])]{
+  The standard deviation or variance over the same windows as
+  @racket[rolling-mean] (@tt{Expr.rolling_std}). The divisor is the number of
+  values less @racket[ddof]. With @racket[weights], a row counts as many times as
+  its weight, and @racket[ddof] is ignored.
+
+  @examples[#:eval ev
+(rolling-std visits 3)
+(rolling-var visits 3 #:ddof 0)]}
+
+@defproc[(rolling-rank [x (or/c series? col-expr/c)]
+                       [window (or/c uint32/c string?)]
+                       [#:method method (or/c 'average 'min 'max 'dense 'random) 'average]
+                       [#:seed seed (or/c #f uint64/c) #f]
+                       [#:by by (or/c #f series? col-expr/c) #f]
+                       [#:min-samples min-samples (or/c #f uint32/c) #f]
+                       [#:center center boolean? #f]
+                       [#:closed closed (or/c 'both 'left 'right 'none) 'right])
+         (or/c series? Expr-ptr?)]{
+  The rank, from 1, of each row's own value among those of its window, the same
+  windows as for @racket[rolling-mean] (@tt{Expr.rolling_rank}). @racket[method]
+  ranks equal values as in @racket[rank]; @racket['random] ranks them in a random
+  order, which @racket[seed] fixes. With @racket[by], @racket[closed] is
+  @racket['right] or @racket['both].
+
+  @examples[#:eval ev
+(rolling-rank visits 3)
+(rolling-rank (series '(2 2 2)) 3 #:min-samples 1 #:method 'dense)
+(rolling-rank (series '(2 2 2)) 3 #:min-samples 1 #:method 'random #:seed 1)]}
+
+@deftogether[(@defproc[(rolling-skew [x (or/c series? col-expr/c)]
+                                     [window uint32/c]
+                                     [#:bias bias boolean? #t]
+                                     [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                     [#:center center boolean? #f])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(rolling-kurtosis [x (or/c series? col-expr/c)]
+                                         [window uint32/c]
+                                         [#:fisher fisher boolean? #t]
+                                         [#:bias bias boolean? #t]
+                                         [#:min-samples min-samples (or/c #f uint32/c) #f]
+                                         [#:center center boolean? #f])
+                       (or/c series? Expr-ptr?)])]{
+  The skewness or kurtosis of a window of rows, for each row
+  (@tt{Expr.rolling_skew}), corrected for sample bias when @racket[bias] is
+  @racket[#f]. A normal distribution has kurtosis 0, or 3 when @racket[fisher] is
+  @racket[#f].
+
+  @examples[#:eval ev
+(rolling-skew visits 3)
+(rolling-skew visits 3 #:bias #f)
+(rolling-kurtosis visits 4)
+(rolling-kurtosis visits 4 #:fisher #f #:bias #f)]}
+
+@deftogether[(@defproc[(ewm-mean [x (or/c series? col-expr/c)]
+                                 [#:com com (or/c #f (and/c rational? (>=/c 0))) #f]
+                                 [#:span span (or/c #f (and/c rational? (>=/c 1))) #f]
+                                 [#:half-life half-life (or/c #f (and/c rational? (>/c 0))) #f]
+                                 [#:alpha alpha (or/c #f (and/c (>/c 0) (<=/c 1))) #f]
+                                 [#:adjust adjust boolean? #t]
+                                 [#:min-samples min-samples uint32/c 1]
+                                 [#:ignore-nulls ignore-nulls boolean? #f])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(ewm-std [x (or/c series? col-expr/c)]
+                                [#:com com (or/c #f (and/c rational? (>=/c 0))) #f]
+                                [#:span span (or/c #f (and/c rational? (>=/c 1))) #f]
+                                [#:half-life half-life (or/c #f (and/c rational? (>/c 0))) #f]
+                                [#:alpha alpha (or/c #f (and/c (>/c 0) (<=/c 1))) #f]
+                                [#:adjust adjust boolean? #t]
+                                [#:bias bias boolean? #f]
+                                [#:min-samples min-samples uint32/c 1]
+                                [#:ignore-nulls ignore-nulls boolean? #f])
+                       (or/c series? Expr-ptr?)]
+              @defproc[(ewm-var [x (or/c series? col-expr/c)]
+                                [#:com com (or/c #f (and/c rational? (>=/c 0))) #f]
+                                [#:span span (or/c #f (and/c rational? (>=/c 1))) #f]
+                                [#:half-life half-life (or/c #f (and/c rational? (>/c 0))) #f]
+                                [#:alpha alpha (or/c #f (and/c (>/c 0) (<=/c 1))) #f]
+                                [#:adjust adjust boolean? #t]
+                                [#:bias bias boolean? #f]
+                                [#:min-samples min-samples uint32/c 1]
+                                [#:ignore-nulls ignore-nulls boolean? #f])
+                       (or/c series? Expr-ptr?)])]{
+  The mean, standard deviation or variance of the rows up to each one, where
+  older rows count for less (@tt{Expr.ewm_mean}). Each row weighs @math{1-α} times
+  the row after it. Exactly one keyword gives the decay: @racket[alpha] itself,
+  @racket[com] for @math{α = 1/(1+com)}, @racket[span] for @math{α = 2/(span+1)},
+  or @racket[half-life], the number of rows in which a weight halves.
+
+  With @racket[adjust] the weights are divided by their sum. Without it, each mean
+  is @math{α} times its row plus @math{1-α} times the mean before. The result is
+  null at a null, which still ages the rows before it unless @racket[ignore-nulls]
+  is true, and at each row before the @racket[min-samples]th value. A standard
+  deviation or variance is corrected for sample bias when @racket[bias] is
+  @racket[#f].
+
+  @examples[#:eval ev
+(ewm-mean visits #:com 1)
+(ewm-mean visits #:alpha 0.5)
+(ewm-mean visits #:span 3 #:adjust #f)
+(ewm-mean (series (list 1 polars-null 3)) #:half-life 1 #:ignore-nulls #t)
+(ewm-std visits #:com 1 #:min-samples 3)
+(ewm-var visits #:com 1 #:bias #t)
+(eval:error (ewm-mean visits #:com 1 #:span 3))]}
+
+@defproc[(ewm-mean-by [x (or/c series? col-expr/c)]
+                      [by (or/c series? col-expr/c)]
+                      [#:half-life half-life string?])
+         (or/c series? Expr-ptr?)]{
+  The exponentially weighted mean by time (@tt{Expr.ewm_mean_by}): a row's weight
+  halves for each @racket[half-life] that passes along @racket[by], a date,
+  datetime or 32- or 64-bit integer column. @racket[half-life] is a constant
+  duration such as @racket["2d"], or @racket["2i"] for integers. For a series
+  @racket[x], @racket[by] is a series.
+
+  @examples[#:eval ev
+(select stall (ewm-mean-by "sold" "day" #:half-life "2d"))
+(eval:error (select stall (ewm-mean-by "sold" "day" #:half-life "1mo")))]}
+
 @deftogether[(@defproc[(sum [v any/c] ...) any/c]
               @defproc[(mean [v any/c] ...+) any/c]
               @defproc[(min [v any/c] ...) any/c]

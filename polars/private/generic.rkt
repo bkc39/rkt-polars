@@ -35,6 +35,8 @@
          polars/private/generic/horizontal
          polars/private/generic/bins
          polars/private/generic/ranges
+         polars/private/generic/rolling
+         polars/private/generic/ewm
          polars/private/generic/replace
          polars/private/generic/predicates
          polars/private/generic/cumulative
@@ -82,6 +84,9 @@
          all-horizontal concat-str
          replace replace-strict cut qcut
          int-range date-range datetime-range
+         rolling-mean rolling-sum rolling-min rolling-max rolling-median rolling-quantile
+         rolling-std rolling-var rolling-rank rolling-skew rolling-kurtosis
+         ewm-mean ewm-std ewm-var ewm-mean-by
          is-in is-between
          is-unique is-duplicated is-first-distinct is-last-distinct
          cum-sum cum-prod cum-min cum-max cum-count shift diff

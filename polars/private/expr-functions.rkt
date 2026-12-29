@@ -59,3 +59,26 @@
 (define-reasoned-expr (expr-qcut-uniform e bins labels left-closed allow-duplicates
                                          include-breaks)
   (_fun _Expr-ptr _size _str-list _stdbool _stdbool _stdbool -> _Expr-ptr/null))
+
+(define (_numbers/null type)
+  (make-ctype _pointer (lambda (numbers) (and numbers (list->cblock numbers type))) #f))
+
+(define _reduction
+  (_enum '(mean sum min max quantile std var rank skew kurtosis) _uint8))
+
+(define-reasoned-expr (expr-rolling e reduction option quantile seed window min-samples center
+                                    weights)
+  (_fun _Expr-ptr _reduction _uint8 _double* (_numbers/null _uint64) _size _size _stdbool
+        (_numbers/null _double*) -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-rolling-by e by reduction option quantile seed window min-samples
+                                       closed)
+  (_fun _Expr-ptr _Expr-ptr _reduction _uint8 _double* (_numbers/null _uint64) _str _size
+        _closed-ends -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-ewm e reduction alpha adjust bias min-samples ignore-nulls)
+  (_fun _Expr-ptr (_enum '(mean std var) _uint8) _double* _stdbool _stdbool _size _stdbool
+        -> _Expr-ptr/null))
+
+(define-reasoned-expr (expr-ewm-mean-by e by half-life)
+  (_fun _Expr-ptr _Expr-ptr _str -> _Expr-ptr/null))

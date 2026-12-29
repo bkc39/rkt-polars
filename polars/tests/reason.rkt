@@ -23,4 +23,14 @@
                     ", hint: pass cast_options=pl.ScanCastOptions(integer_cast='upcast')")])
     (check-equal? (respell (string-append "encountered extra struct field: x" hint))
                   "encountered extra struct field: x"))
+  (for ([(python racket)
+         (in-hash
+          (hash "`window_size` must be strictly positive" "the window must be strictly positive"
+                "expected `half_life` to be a constant duration"
+                "expected #:half-life to be a constant duration"
+                (string-append "in `rolling_*_by` operation, `by` argument of dtype `time` is not"
+                               " supported (expected `Date/Datetime/Int64/Int32/UInt64/UInt32`)")
+                (string-append "a #:by column of dtype `time` is not supported"
+                               " (expected `Date/Datetime/Int64/Int32/UInt64/UInt32`)")))])
+    (check-equal? (respell python) racket))
   (check-equal? (respell "a `.` and a \\1 and a & survive") "a `.` and a \\1 and a & survive"))

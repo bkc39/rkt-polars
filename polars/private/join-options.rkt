@@ -1,9 +1,10 @@
 #lang racket/base
 
 (require (only-in racket/contract/base
-                  ->i and/c non-empty-listof not/c or/c rename-contract unsupplied-arg?)
+                  ->i and/c non-empty-listof not/c or/c rename-contract)
          racket/match
          (only-in polars/private/c-integer int64/c)
+         (only-in polars/private/io-contracts given)
          (only-in polars/private/resource utf-8-name/c utf-8-names/c))
 
 (provide asof-keys asof-strategy-symbol->code asof-tolerance->parts frame-join-asof/c
@@ -17,19 +18,16 @@
 (define (join-symbol->code how)
   (hash-ref join-kind-codes how))
 
-(define (supplied v)
-  (and (not (unsupplied-arg? v)) v))
-
 (define (join-keys how on left-on right-on)
   (cond
-    [(eq? (supplied how) 'cross) (values '() '())]
-    [(supplied on) (values on on)]
+    [(eq? (given how) 'cross) (values '() '())]
+    [(given on) (values on on)]
     [else (values left-on right-on)]))
 
 (define (join-keys-given how on left-on right-on)
-  (or (eq? (supplied how) 'cross)
-      (and (supplied on) #t)
-      (and (supplied left-on) (supplied right-on) #t)
+  (or (eq? (given how) 'cross)
+      (and (given on) #t)
+      (and (given left-on) (given right-on) #t)
       "must supply #:on, or #:left-on and #:right-on"))
 
 (define join-keys/c (or/c #f (non-empty-listof utf-8-name/c)))
@@ -65,7 +63,7 @@
     [_ (values compat-asof-tolerance/float 0 (exact->inexact tolerance))]))
 
 (define (asof-by-given by left-by right-by)
-  (match* ((supplied by) (supplied left-by) (supplied right-by))
+  (match* ((given by) (given left-by) (given right-by))
     [(#f #f #f) #t]
     [(_ #f #f) #t]
     [(#f (? list? l) (? list? r))
@@ -76,8 +74,8 @@
     [(_ _ _) "supply either #:by or #:left-by and #:right-by, not both"]))
 
 (define (asof-on-given on left-on right-on)
-  (or (and (supplied on) #t)
-      (and (supplied left-on) (supplied right-on) #t)
+  (or (and (given on) #t)
+      (and (given left-on) (given right-on) #t)
       "must supply #:on, or #:left-on and #:right-on"))
 
 (define (frame-join-asof/c frame/c name)

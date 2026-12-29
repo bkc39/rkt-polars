@@ -15,6 +15,7 @@ mod null_nan;
 mod over;
 mod range;
 mod replace;
+mod rolling;
 mod selectors;
 mod sort;
 mod string_split;

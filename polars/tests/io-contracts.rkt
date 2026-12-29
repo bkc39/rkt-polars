@@ -2,7 +2,7 @@
 
 (module+ test
   (require rackunit
-           (only-in racket/contract/base contract-name)
+           (only-in racket/contract/base contract-name the-unsupplied-arg)
            (only-in polars/private/io-contracts
                     column-index/c column-name/c columns->arguments columns/c distinct-names?
                     distinct? given positive-size/c row-index/c size-max size/c))
@@ -34,6 +34,8 @@
   (check-false (distinct-names? '(("a" . 1) ("a" . 2))))
   (check-equal? (given 3 0) 3)
   (check-equal? (given #f 0) #f)
+  (check-equal? (given the-unsupplied-arg 0) 0)
+  (check-equal? (given the-unsupplied-arg) #f)
   (check-equal? (map contract-name
                      (list size/c positive-size/c row-index/c column-index/c column-name/c))
                 `((integer-in 0 ,size-max) (integer-in 1 ,size-max) (integer-in 0 ,(sub1 (expt 2 32)))
