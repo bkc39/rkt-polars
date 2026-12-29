@@ -1,7 +1,7 @@
 //! What polars warns of, which it would print to stderr itself.  Racket reads
 //! `WAITING` after each call, and takes the warnings when it is not 0.
 
-use polars_core::error::{set_warning_function, PolarsWarning};
+use polars::error::{set_warning_function, PolarsWarning};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

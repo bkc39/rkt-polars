@@ -1,6 +1,6 @@
 use super::test_util::*;
 use super::*;
-use polars_core::error::polars_warn;
+use polars::error::polars_warn;
 
 #[test]
 fn a_warning_waits_once_until_it_is_taken() {
