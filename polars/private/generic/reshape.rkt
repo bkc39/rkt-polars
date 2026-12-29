@@ -240,18 +240,14 @@
                                  (->column-names 'unpivot d index))))
 
 ;; --- group-by / agg: the deferred, threading-compatible group handle --------
-(struct grouped (frame keys) #:reflection-name 'grouped)
+(struct grouped (frame aggregate) #:reflection-name 'grouped)
 
 (define (group-by frame . keys)
-  (grouped frame keys))
+  (grouped frame (lambda (plan aggs) (lazyframe-group-by-agg plan keys aggs))))
 
 (define (agg g . agg-exprs)
-  (define frame (grouped-frame g))
-  (define keys (grouped-keys g))
-  ;; dispatch on whether the grouped frame is eager or lazy
-  (if (lazyframe? frame)
-      (wrap-lazyframe (lazyframe-group-by-agg frame keys agg-exprs))
-      (collect-frame 'agg frame (lambda (plan) (lazyframe-group-by-agg plan keys agg-exprs)))))
+  (match-define (grouped frame aggregate) g)
+  (extend-frame 'agg frame (lambda (plan) (aggregate plan agg-exprs))))
 
 ;; --- lazy: a DataFrame's deferred query plan, and back ----------------------
 (define (lazy d)

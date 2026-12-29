@@ -28,7 +28,8 @@
                     expr-name-to-uppercase/who expr-named-as/who expr-over-with-options/who
                     expr-qcut-uniform/who expr-qcut/who expr-quantile/who expr-replace-strict/who
                     expr-replace/who expr-rle-id/who expr-rle/who expr-rolling-by/who
-                    expr-rolling/who expr-row-count/who expr-struct-field-by-index/who
+                    expr-rolling-index/who expr-rolling/who expr-row-count/who
+                    expr-struct-field-by-index/who
                     expr-struct-field/who expr-struct-json-encode/who
                     expr-struct-rename-fields/who expr-struct-with-fields/who
                     expr-sum-horizontal/who expr-top-k/who expr-unique/who expr-value-counts/who
@@ -194,12 +195,16 @@
            (list expr-rolling/who x 'kurtosis 3 0 #f 4 4 #f #f)
            (list expr-rolling-by/who x x 'sum 0 0 #f "7d" 0 'right)
            (list expr-rolling-by/who x x 'rank 4 0 '(7) "2i" 1 'both)
+           (list expr-rolling-index/who x x "7d" #f 'right)
+           (list expr-rolling-index/who x x "2i" "-1i" 'both)
            (list expr-ewm/who x 'var 0.5 #t #f 1 #f)
            (list expr-ewm-mean-by/who x x "1d")))
     (for ([refused (in-list
                     (list (lambda () (expr-rolling/who 'test x 'quantile 9 0 #f 2 2 #f #f))
                           (lambda () (expr-rolling-by/who 'test x x 'skew 1 0 #f "2d" 1 'right))
                           (lambda () (expr-rolling-by/who 'test x x 'sum 0 0 #f "often" 1 'right))
+                          (lambda () (expr-rolling-index/who 'test x x "often" #f 'right))
+                          (lambda () (expr-rolling-index/who 'test x x "7d" "late" 'right))
                           (lambda () (expr-ewm-mean-by/who 'test x x "often"))))])
       (check-equal? (drops-during expr-drop-count
                                   (lambda () (check-exn #rx"^test: " refused)))

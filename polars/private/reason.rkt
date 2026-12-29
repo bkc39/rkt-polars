@@ -61,6 +61,20 @@
     ("`window_size` duration" . "the window's duration")
     ("`window_size`" . "the window")
     ("`half_life`" . "#:half-life")
+    ("`every` duration" . "#:every")
+    ("`period` duration" . "#:period")
+    ("`offset` duration" . "#:offset")
+    (,(string-append "argument in operation 'group_by_dynamic' is not sorted,"
+                     " please sort the 'expr/series/column' first")
+     . "the index of group-by-dynamic is not sorted: sort the frame by it first")
+    ("argument in operation 'rolling' is not sorted, please sort the 'expr/series/column' first"
+     . "the index of rolling is not sorted: sort the frame by it first")
+    ("input data is not sorted"
+     . "the index is not sorted within each group: sort the frame by it first")
+    ("null values in dynamic group_by not supported, fill nulls."
+     . "the index of group-by-dynamic has nulls: fill or drop them")
+    ("null values in `rolling` not supported, fill nulls."
+     . "the index of rolling has nulls: fill or drop them")
     ("half_life cannot be negative" . "#:half-life cannot be negative")
     ("arguments for `ewm_mean_by`" . "arguments for `ewm-mean-by`")
     ("Pass a `default` value to set unmapped values" . "Pass #:default to set unmapped values")

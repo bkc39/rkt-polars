@@ -159,7 +159,15 @@ For #431, `list.agg` (and `arr.agg`) of a literal gives one value per list
 panics; `deposit` puts null rows back in a Null (F-A2) and a Struct (F-A3)
 column, where upstream panics; `diff` with `'drop` past a series' end drops
 every element (F-A4), where upstream raises; and `list.diff` gives the dtype
-its schema names for an all-null, empty or Decimal column (F-A5). Its
+its schema names for an all-null, empty or Decimal column (F-A5).
+For #40, a rolling or ewm expression works inside a group (`over`, `agg`,
+`list-eval`). A dynamic window's groups are marked as overlapping whenever
+they do, `rolling` looks behind only when the offset is minus the period, an
+empty frame's boundary columns keep their dtype, and `#:every` must be at
+least one unit of the index. Durations are checked: one longer than a date
+can move is refused when parsed, adding or truncating past the range of the
+column's unit is an error, and a range or a grid of windows ends there.
+Upstream wraps around, loops or panics on each. Its
 polars-expr and polars-parquet also carry upstream fixes (the `SortExpr` and
 `write-parquet` facts). The `polars-fork` flake check holds `Cargo.toml` and
 `Cargo.lock` to the one rev, and `polars/native-libs/BUILDING.md` has the
@@ -449,6 +457,8 @@ it. Racket side: `define-compat` with `#:c-id`.
   `expr_str_json_decode`, and `series_str_json_decode`, which infers),
   the rolling and exponentially weighted functions (`expr_rolling`,
   `expr_rolling_by`, `expr_ewm`, `expr_ewm_mean_by`),
+  the windows on an index column (`expr_rolling_index`,
+  `lazyframe_group_by_dynamic`, `lazyframe_rolling`),
   `expr_meta_output_name_v2`, the series-by-series
   operators (`series_add`, `series_sub`, `series_mul`, `series_div`,
   `series_mod`, `series_eq`, `series_ne`, `series_gt`, `series_ge`,

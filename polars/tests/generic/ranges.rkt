@@ -56,6 +56,18 @@
     (check-column (date-range (datetime 2024 1 31 5) (date 2024 2 1) #:eager #t) 'date
                   (list jan (date 2024 2 1))))
 
+  (test-case "a step past the last date ends a range"
+    (define start (date 2024 1 1))
+    (define (range every) (date-range start (date 2024 3 1) every #:eager #t))
+    (check-column (range "260000y") 'date (list start))
+    (for ([every (in-list '("4294967296y" "51539607552mo" "51539607553mo" "270000y"))])
+      (check-exn #rx"^date-range: .*is too large" (lambda () (range every))))
+    (define nanos '(datetime nanoseconds #f))
+    (for ([every (in-list '("300y" "110000d" "2562047h"))])
+      (check-column (datetime-range (datetime 2020 1 1) (datetime 2024 1 1) every
+                                    #:time-unit 'nanoseconds #:eager #t)
+                    nanos (list (datetime 2020 1 1)))))
+
   (test-case "datetime-range takes its unit from the interval or the caller"
     (define hours (list (datetime 2024 1 1) (datetime 2024 1 1 1) (datetime 2024 1 1 2)))
     (check-column (datetime-range (datetime 2024 1 1) (datetime 2024 1 1 2) "1h" #:eager #t)

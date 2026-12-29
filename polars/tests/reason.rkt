@@ -28,6 +28,26 @@
           (hash "`window_size` must be strictly positive" "the window must be strictly positive"
                 "expected `half_life` to be a constant duration"
                 "expected #:half-life to be a constant duration"
+                (string-append "`every` duration must be a parsed integer (i.e. use '2i', not '2d')"
+                               " when working with a numeric column")
+                (string-append "#:every must be a parsed integer (i.e. use '2i', not '2d')"
+                               " when working with a numeric column")
+                "`period` duration may not be a parsed integer"
+                "#:period may not be a parsed integer"
+                "`offset` duration may not be a parsed integer"
+                "#:offset may not be a parsed integer"
+                (string-append "argument in operation 'group_by_dynamic' is not sorted, please"
+                               " sort the 'expr/series/column' first")
+                "the index of group-by-dynamic is not sorted: sort the frame by it first"
+                (string-append "argument in operation 'rolling' is not sorted, please sort the"
+                               " 'expr/series/column' first")
+                "the index of rolling is not sorted: sort the frame by it first"
+                "input data is not sorted"
+                "the index is not sorted within each group: sort the frame by it first"
+                "null values in dynamic group_by not supported, fill nulls."
+                "the index of group-by-dynamic has nulls: fill or drop them"
+                "null values in `rolling` not supported, fill nulls."
+                "the index of rolling has nulls: fill or drop them"
                 (string-append "in `rolling_*_by` operation, `by` argument of dtype `time` is not"
                                " supported (expected `Date/Datetime/Int64/Int32/UInt64/UInt32`)")
                 (string-append "a #:by column of dtype `time` is not supported"

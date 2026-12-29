@@ -15,6 +15,7 @@ fn make_gx() -> (*mut DataFrame, *mut Series, *mut Series) {
 
 mod asof;
 mod csv;
+mod dynamic_groups;
 mod groupby;
 mod io;
 mod io_blocks;

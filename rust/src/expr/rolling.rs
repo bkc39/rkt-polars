@@ -400,3 +400,39 @@ pub extern "C" fn expr_ewm_mean_by(
         Ok(e.ewm_mean_by(by, unsafe { interval_arg(half_life) }?))
     })
 }
+
+/// `e` of the rows in each row's window on the column `index`: the `period`
+/// that starts `offset` from the row, or that ends at it if `offset` is NULL.
+#[no_mangle]
+pub extern "C" fn expr_rolling_index(
+    e: *const Expr,
+    index: *const Expr,
+    period: StrArg,
+    offset: StrArg,
+    closed: u8,
+) -> *mut Expr {
+    boxed_result(|| {
+        let e = unsafe { deref_arg(e, "expr") }?.clone();
+        let index = unsafe { deref_arg(index, "index") }?.clone();
+        let (period, offset) = unsafe { rolling_span(period, offset) }?;
+        Ok(e.rolling(index, period, offset, closed_window(closed)?))
+    })
+}
+
+/// The period and the offset of a rolling window, which ends at its row if
+/// `offset` is NULL.
+///
+/// # Safety
+/// As for `interval_arg`, but that `offset` may be NULL.
+pub(crate) unsafe fn rolling_span(
+    period: StrArg,
+    offset: StrArg,
+) -> PolarsResult<(Duration, Duration)> {
+    let period = unsafe { interval_arg(period) }?;
+    let offset = if offset.is_null() {
+        -period
+    } else {
+        unsafe { interval_arg(offset) }?
+    };
+    Ok((period, offset))
+}
