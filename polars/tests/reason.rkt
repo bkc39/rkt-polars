@@ -48,6 +48,11 @@
                 "the index of group-by-dynamic has nulls: fill or drop them"
                 "null values in `rolling` not supported, fill nulls."
                 "the index of rolling has nulls: fill or drop them"
+                (string-append "argument in operation 'upsample' is not sorted, please sort the"
+                               " 'expr/series/column' first")
+                "the index of upsample is not sorted: sort the frame by it first"
+                "cannot determine upsample boundaries: all elements are null"
+                "the index of upsample, or that of a group, has no values"
                 (string-append "in `rolling_*_by` operation, `by` argument of dtype `time` is not"
                                " supported (expected `Date/Datetime/Int64/Int32/UInt64/UInt32`)")
                 (string-append "a #:by column of dtype `time` is not supported"

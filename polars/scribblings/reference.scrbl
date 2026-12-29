@@ -1742,8 +1742,9 @@ stations
   @racket["36h"], not @racket["1d12h"].
 
   The index is a date, a datetime or a 32- or 64-bit signed integer. It is sorted,
-  within each group if there are keys, and has no nulls. With @racket[group-by],
-  one key or a list of them, the windows are those of each group.
+  within each group if there are keys, and has no nulls. A computed index replaces
+  the column of its name, for the aggregates too, as in Python. With
+  @racket[group-by], one key or a list of them, the windows are those of each group.
 
   @racket[offset] moves every window, and @racket[closed] says which ends belong to
   it. The first window starts at a multiple of @racket[every]; with
@@ -1809,6 +1810,42 @@ stations
   (~> (sum "sold") (rolling "day" #:period "7d") (over "shop") (alias "shop-week")))
 (select till (rolling "sold" "day" #:period "3d" #:offset "-1d" #:closed 'both))
 (eval:error (rolling (sum "sold") "day" #:period "3d" #:group-by "shop"))]}
+
+@defproc[(upsample [d dataframe?]
+                   [index utf-8-name/c]
+                   [#:every every string?]
+                   [#:group-by group-by (or/c utf-8-name/c (listof utf-8-name/c)) '()]
+                   [#:maintain-order maintain-order boolean? #f])
+         dataframe?]{
+  The rows of @racket[d] at every step of @racket[every] from the first
+  @racket[index] to the last, with a row of nulls where @racket[d] has none
+  (@tt{DataFrame.upsample}). A row between two steps is left out, and so is one
+  whose @racket[index] is null. Without @racket[group-by], @racket[index] is the
+  first column of the result.
+
+  @racket[every] is a duration, more than zero, as in @racket[group-by-dynamic].
+  The index is a column of dates, datetimes or 32- or 64-bit integers, and must be
+  sorted. On a column of dates, an @racket[every] of less than a day repeats dates.
+
+  @racket[group-by] is one name or a list of them, none of them @racket[index].
+  Each group must be sorted by @racket[index]; it gets its own first and last
+  step, and its keys are filled in on the new rows. @racket[#:maintain-order #t] keeps the groups in the order they first
+  appear.
+
+  Fill the nulls with @racket[forward-fill], @racket[interpolate] or
+  @racket[fill-null].
+
+  @examples[#:eval ev
+(define inventory
+  (dataframe [day (for/list ([d '(1 3 2 5)]) (date 2024 1 d))]
+             [shop '("a" "a" "b" "b")]
+             [on-hand '(9 7 4 1)]))
+(define daily
+  (upsample inventory "day" #:every "1d" #:group-by "shop" #:maintain-order #t))
+daily
+(with-columns daily (forward-fill "on-hand"))
+(upsample (head inventory 2) "day" #:every "2d")
+(eval:error (upsample inventory "day" #:every "1d"))]}
 
 @defproc[(implode [x (or/c series? col-expr/c)]
                   [#:maintain-order maintain-order boolean? #t])
