@@ -734,7 +734,7 @@ total
 
   Polars deprecates some casts, such as a string to a date. The call that runs
   one prints a warning to @racket[current-error-port], which names what to use
-  instead.
+  instead if there is something.
 
   A cast can make a date or datetime outside the years -262143 to 262142,
   or a zoned one whose local clock is outside them, which @racket[series]

@@ -1129,10 +1129,13 @@ it. Racket side: `define-compat` with `#:c-id`.
   schema names, row index and file path columns, `#:columns`); a path
   cannot hold one.
 - What Polars warns of is printed to `current-error-port` as `who: warning:
-  ...` by the call it came from (`warnings.rkt`, from `call/foreign-error`),
-  each text once a call. `warning-spellings` turns Python's spellings into
-  ours; a warning a verb can reach has a rule and a test there. Replace the
-  spelling a warning names (a string cast to `'date` is `str->date`).
+  ...` by the call it came from (`warnings.rkt`, from `call/answered`,
+  which takes them in the call's atomic section), each text once a call. The
+  queue is the process's, since polars warns from its workers: a call of one
+  place may print a warning of another's. `warning-spellings` turns Python's
+  spellings into ours; a warning a verb can reach that names one has a rule
+  and a test there. Replace the spelling a warning names (a string cast to
+  `'date` is `str->date`).
 - Error wording follows the crate version. A test matches our `who:` prefix
   and the name, pattern or path the error carries, not the crate's phrasing.
 - `dataframe` (#217, `generic/clauses.rkt`) is a macro of column clauses,
@@ -1925,15 +1928,14 @@ it. Racket side: `define-compat` with `#:c-id`.
   under its stderr rule (#365): every module but those `polars/info.rkt`'s
   `test-omit-paths` lists, the manual's `.scrbl` and their live examples
   included (no `-x`), each in its own process, failing on any write to
-  stderr (`-e`), a native one such as polars' `UserWarning` under
-  `#:ignore-errors` included. `test-omit-paths` leaves the manual's
-  examples to `scribblings/polars.scrbl`, which includes every chapter, so
+  stderr (`-e`): a native one, or a polars warning such as a read's under
+  `#:ignore-errors`. `test-omit-paths` leaves the manual's examples to `scribblings/polars.scrbl`, which includes every chapter, so
   each runs once. Unlike pkg-build it allows 600 s a module, where
   `--drdr`'s default is 90 s (`test-timeouts` aside), and it keeps the
   shell's `PLTUSERHOME`, `TMPDIR` and stdin, where pkg-build gives each
   module a fresh home and temporary directory and empty stdin. A single
   file given to `raco test` runs in-process, where `-e` sees only Racket's
-  port. A test of a read that warns runs it through
+  port. A test of a form's native stderr runs it through
   `call-each-in-child` (the `test` submodule of `generic/test-fixtures.rkt`),
   which returns each form's value and stderr, with the forms' stdout
   discarded, or `#f` and the number of forms that returned. The nix sandbox

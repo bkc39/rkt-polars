@@ -3,10 +3,11 @@
 (module+ test
   (require rackunit
            (only-in gregor date)
+           (only-in racket/list make-list)
            (only-in threading ~>)
            (only-in polars
-                    cast col collect concat-list dataframe implode is-in lazy ref select
-                    series series->list str->date)
+                    > and cast col collect concat-list dataframe head implode is-in lazy name-map
+                    or ref select series series->list str->date str->datetime xor)
            (only-in polars/private/warnings respell-warning))
 
   (define frame (dataframe [day '("2024-01-02" "2024-01-03")] [n '(0 1)]))
@@ -39,12 +40,29 @@
                  (format "select: warning: ~a\n" flat-is-in))
     (check-warns (lambda () (select frame (cast "n" '(list int64))))
                  (string-append "select: warning: casting from Int64 to list type is deprecated:"
-                                " use concat-list to turn the Int64 column into one-element"
-                                " lists\n"))
+                                " use concat-list, in a verb, on the column cast to the element"
+                                " dtype\n"))
+    (check-warns (lambda () (select frame (cast "day" '(list string))))
+                 (string-append "select: warning: casting from String to list type is deprecated:"
+                                " use concat-list, in a verb, on the column cast to the element"
+                                " dtype\n"))
     (check-warns (lambda () (select frame (cast "n" 'categorical)))
                  "select: warning: casting from Int64 to Categorical is deprecated\n")
     (check-warns (lambda () (select frame (cast (cast "day" 'categorical) 'int64)))
                  "select: warning: casting from Categorical to Int64 is deprecated\n"))
+
+  (test-case "and, or and xor of a boolean and a number"
+    (define flag (> (col "n") 0))
+    (for ([combined (in-list (list (and flag (col "n")) (or flag (col "n")) (xor flag (col "n"))))]
+          [name (in-list '(and or xor))])
+      (check-warns (lambda () (select frame combined))
+                   (format (string-append "select: warning: ~a on Boolean and Int64 is deprecated"
+                                          " and will be an error in Polars 2.0:"
+                                          " cast the Boolean to Int64\n")
+                           name)))
+    (check-warns (lambda () (select frame (and flag 1)))
+                 (string-append "select: warning: and on Boolean and a number is deprecated and"
+                                " will be an error in Polars 2.0: cast the Boolean to Int32\n")))
 
   (test-case "a warning is printed once, and before the error of the call it came from"
     (check-warns (lambda ()
@@ -56,20 +74,50 @@
                               (lambda ()
                                 (select frame (cast (cast "n" 'string) 'date) (col "nope")))))
                  "")
+    (define output
+      (warned (lambda ()
+                (with-handlers ([exn:fail? (lambda (e) (eprintf "raised ~a" (exn-message e)))])
+                  (select frame (~> "day" (cast 'date) (cast 'string) (cast '(enum a))))))))
+    (check-regexp-match
+     (string-append "^" (regexp-quote (format "select: warning: ~a\n" to-date)) "raised select: ")
+     output))
+
+  (test-case "a name-map procedure that calls a verb or raises leaves the warning to its own call"
+    (define warning (format "select: warning: ~a\n" flat-is-in))
+    (define (mapped procedure)
+      (select frame (name-map (is-in "n" (col "n")) procedure)))
+    (check-warns (lambda () (mapped (lambda (name) (head frame 1) name))) warning)
     (check-warns (lambda ()
-                   (check-exn #rx"^select: "
-                              (lambda ()
-                                (select frame (~> "day" (cast 'date) (cast 'string)
-                                                  (cast '(enum a)))))))
-                 (format "select: warning: ~a\n" to-date)))
+                   (check-exn #rx"boom" (lambda () (mapped (lambda (name) (error "boom")))))
+                   (head frame 1))
+                 warning))
+
+  (test-case "threads each print their own warnings"
+    (define (outputs thunk) (for/list ([_ (in-range 50)]) (warned thunk)))
+    (define quiet '())
+    (define other
+      (thread (lambda () (set! quiet (outputs (lambda () (sleep 0) (head frame 1)))))))
+    (define loud (outputs (lambda () (sleep 0) (cast (ref frame "day") 'date))))
+    (thread-wait other)
+    (check-equal? quiet (make-list 50 ""))
+    (check-equal? loud (make-list 50 (format "cast: warning: ~a\n" to-date))))
+
+  (test-case "a warning that cannot be written is lost, not the result"
+    (define closed (open-output-string))
+    (close-output-port closed)
+    (check-equal? (parameterize ([current-error-port closed])
+                    (series->list (cast (ref frame "day") 'date)))
+                  (list (date 2024 1 2) (date 2024 1 3))))
 
   (test-case "the spellings the warnings name give no warning"
-    (check-warns (lambda ()
-                   (check-equal? (series->list (str->date (ref frame "day")))
-                                 (list (date 2024 1 2) (date 2024 1 3)))
-                   (select frame (is-in "n" (implode "n")))
-                   (select frame (concat-list "n")))
-                 ""))
+    (for ([replacement
+           (in-list
+            (list (lambda () (str->date (ref frame "day")))
+                  (lambda () (str->datetime (ref frame "day") #:format "%Y-%m-%d"))
+                  (lambda () (select frame (is-in "n" (implode "n"))))
+                  (lambda () (select frame (concat-list (cast "n" 'float64))))
+                  (lambda () (select frame (and (cast (> (col "n") 0) 'int64) (col "n"))))))])
+      (check-warns replacement "")))
 
   (test-case "the reference's deprecated cast"
     (check-warns (lambda ()
