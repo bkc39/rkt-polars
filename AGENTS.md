@@ -190,8 +190,8 @@ roughly daily, not on each merge.
      (`define-compat`, string blocks, C strings), `compat-dtype.rkt` (the C
      dtype struct and its tags), `compat-opt.rkt` (`polars-null`, the
      optional-value structs), `owned.rkt` (the owned pointer types),
-     `reason.rkt` (failure reasons, `define-reasoned`), `series-core.rkt`
-     (names, dtypes, casts), `series-new.rkt` (constructors),
+     `reason.rkt` (failure reasons, `define-reasoned`), `warnings.rkt`
+     (Polars' warnings), `series-core.rkt` (names, dtypes, casts), `series-new.rkt` (constructors),
      `series-ref.rkt` (reads, copies), `series-ops.rkt` (operators,
      reductions, reshapes), `dataframe-core.rkt` (shape, columns, printing)
      and `dataframe-ops.rkt` (sorts, group-bys, joins, pivots);
@@ -1128,8 +1128,11 @@ it. Racket side: `define-compat` with `#:c-id`.
   `scan-csv`'s and `write-csv`'s, the JSON, NDJSON and Parquet readers'
   schema names, row index and file path columns, `#:columns`); a path
   cannot hold one.
-- A polars deprecation prints a warning to stderr: replace the spelling it
-  names (a string cast to `'date` is `str->date`).
+- What Polars warns of is printed to `current-error-port` as `who: warning:
+  ...` by the call it came from (`warnings.rkt`, from `call/foreign-error`),
+  each text once a call. `warning-spellings` turns Python's spellings into
+  ours; a warning a verb can reach has a rule and a test there. Replace the
+  spelling a warning names (a string cast to `'date` is `str->date`).
 - Error wording follows the crate version. A test matches our `who:` prefix
   and the name, pattern or path the error carries, not the crate's phrasing.
 - `dataframe` (#217, `generic/clauses.rkt`) is a macro of column clauses,

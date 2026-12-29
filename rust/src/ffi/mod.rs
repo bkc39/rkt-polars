@@ -3,6 +3,7 @@ mod results;
 mod schema;
 mod slices;
 mod strings;
+mod warnings;
 
 pub use self::errors::last_error_message_v2;
 pub(crate) use self::errors::{
@@ -28,3 +29,4 @@ pub use self::strings::{
     str_block_drop, str_block_drop_count, StrArg, StrListArg, StrListOut,
     StrOut,
 };
+pub use self::warnings::{warnings_keep, warnings_take};

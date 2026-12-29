@@ -732,6 +732,10 @@ total
   the precision becomes null. A boolean or a temporal value does not cast to
   a Decimal and raises.
 
+  Polars deprecates some casts, such as a string to a date. The call that runs
+  one prints a warning to @racket[current-error-port], which names what to use
+  instead.
+
   A cast can make a date or datetime outside the years -262143 to 262142,
   or a zoned one whose local clock is outside them, which @racket[series]
   and @racket[lit] refuse. @racket[ref], the
@@ -753,6 +757,7 @@ total
     (with-columns (cast "v" 'float64)))
 (cast (series '("UA" "AA" "UA")) 'categorical)
 (cast (series '(1 2 3)) 'f64)
+(cast (series '("2024-01-02")) 'date)
 (define prices (series '("1.25" "1.255" "soon" "123456789.12")))
 (cast prices '(decimal 10 2))
 (series->list (cast prices '(decimal 10 2)))

@@ -9,6 +9,7 @@
          (only-in polars/private/enum-misses enum-cast-reason enum-misses-reason)
          (only-in polars/private/name-maps answer-names! take-wanted-names unanswered-map)
          (only-in polars/private/owned _DataFrame-ptr/null _Series-ptr/null)
+         (only-in polars/private/warnings report-warnings)
          (only-in (submod polars/private/owned internal) dataframe-drop series-drop)
          (for-syntax racket/base racket/syntax (only-in racket/string string-replace) syntax/parse))
 
@@ -135,6 +136,7 @@
 (define (call/foreign-error who thunk #:ok? [ok? values] #:problem [problem no-problem]
                             #:cause [cause values] #:probe [probe void] [fmt #f] . args)
   (define-values (result reason) (call/answered thunk ok? probe))
+  (report-warnings who)
   (define (cause-of reason) (cause (respell reason)))
   (cond
     [(ok? result) result]
