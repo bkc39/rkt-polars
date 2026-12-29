@@ -1742,8 +1742,9 @@ stations
   @racket["36h"], not @racket["1d12h"].
 
   The index is a date, a datetime or a 32- or 64-bit signed integer. It is sorted,
-  within each group if there are keys, and has no nulls. With @racket[group-by],
-  one key or a list of them, the windows are those of each group.
+  within each group if there are keys, and has no nulls. A computed index replaces
+  the column of its name, for the aggregates too, as in Python. With
+  @racket[group-by], one key or a list of them, the windows are those of each group.
 
   @racket[offset] moves every window, and @racket[closed] says which ends belong to
   it. The first window starts at a multiple of @racket[every]; with

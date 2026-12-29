@@ -134,7 +134,12 @@
     (check-equal? (~> sales (group-by-dynamic next #:every "3i") (agg total) (index-and-sold "k"))
                   '((0 3 9) (1 5 4)))
     (check-equal? (~> sales (rolling next #:period "3i") (agg total) (index-and-sold "k"))
-                  '((2 3 5 10) (1 3 5 4))))
+                  '((2 3 5 10) (1 3 5 4)))
+    (define (ks index)
+      (~> sales (rolling index #:period "3i") (agg (alias (sum "k") "ks")) (ref "ks")
+          series->list))
+    (check-equal? (ks next) '(2 5 8 10))
+    (check-equal? (ks (alias next "next")) '(1 3 6 9)))
 
   (test-case "a lazyframe's groups aggregate to a lazyframe"
     (for ([grouped (in-list (list (group-by-dynamic (lazy sales) "day" #:every "1mo")
