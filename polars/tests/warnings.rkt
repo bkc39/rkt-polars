@@ -67,7 +67,8 @@
     (check-warns (lambda ()
                    (check-equal? (series->list (str->date (ref frame "day")))
                                  (list (date 2024 1 2) (date 2024 1 3)))
-                   (select frame (is-in "n" (implode "n")) (concat-list "n")))
+                   (select frame (is-in "n" (implode "n")))
+                   (select frame (concat-list "n")))
                  ""))
 
   (test-case "the reference's deprecated cast"
