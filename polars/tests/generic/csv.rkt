@@ -336,7 +336,7 @@
              `(frame=? (collect (,verb ,scan ,n)) (,verb (collect ,scan) ,n))
              #t))))
   (define batch-height-warning
-    #px"^UserWarning: CSV malformed: expected \\d+ rows, actual \\d+ rows, in chunk ")
+    #px"^(?:collect|read-csv): warning: CSV malformed: expected \\d+ rows, actual \\d+ rows, in chunk ")
   (define-values (warned-status warned-runs warned-completed warned-errors)
     (call-each-in-child '((only-in polars/tests/generic/test-fixtures column frame=?))
                         warned-forms))

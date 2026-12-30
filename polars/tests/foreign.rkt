@@ -1559,7 +1559,8 @@
   (check-equal? (for/list ([form (in-list bindings)]
                            #:unless (releases-result? form))
                   (cadr form))
-                '())
+                ;; the address of a Rust static, which nothing frees
+                '(warnings-keep))
   (with-planted-sources (root ["tests/planted.rkt"
                                (format "#lang racket/base\n~s"
                                        `(,compat planted (_fun -> _DataFrame-ptr)))])

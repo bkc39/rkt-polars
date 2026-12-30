@@ -78,7 +78,7 @@ in_container() {
         say "the modules that failed, with their failure counts:"
         release_matches -E '^[1-9][0-9]* +[0-9]+ /' /work/test.log
         release_matches -B3 -A15 -E '^(FAILURE|ERROR)$|^non-empty stderr$' /work/test.log >/work/failures.log
-        sed '/^UserWarning/d' /work/failures.log | sed -n 1,120p
+        sed '/^[^ ]*: warning: /d' /work/failures.log | sed -n 1,120p
         exit 1
       }
       ;;
