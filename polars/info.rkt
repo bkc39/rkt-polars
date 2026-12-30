@@ -6,7 +6,7 @@
 
 (define name "polars")
 
-(define native-version "0.5")
+(define native-version "0.6")
 (define deps
   `("base" "gregor-lib" "threading-lib"
     ("polars-x86_64-linux" #:platform "x86_64-linux" #:version ,native-version)
